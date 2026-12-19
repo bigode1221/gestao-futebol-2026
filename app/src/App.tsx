@@ -1,3 +1,4 @@
+import {observeMarketStories} from './engine/marketStories';
 import {observeClubStories} from './engine/clubStories';
 import { CareerScenes } from './components/CareerScenes';
 import { venuePlan } from './engine/venue/model';
@@ -253,7 +254,7 @@ export default function App() {
 
   const commitSave = (next: GameSave) => {
     next={...next,schemaVersion:11,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
-    if(activeSave){observeClubStories(activeSave,next);next=observeAction(activeSave,next);}
+    if(activeSave){observeClubStories(activeSave,next);observeMarketStories(activeSave,next);next=observeAction(activeSave,next);}
     checkCrisis(next);
     setActiveSave(next);
     setSavedOnDisk(next);

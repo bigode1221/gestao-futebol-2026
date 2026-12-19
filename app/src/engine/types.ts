@@ -796,6 +796,8 @@ export interface GameSave {
   youthIntakeDoneSeason?: number;
   activePackMeta: CommunityPackMeta;
   clubs: Club[];
+  shirtArchive?: import('./marketStories').ShirtRecord[];
+  marketSceneIds?: string[];
   clubStoryLog?: {stamp:string;seen:string[]};
   travelScenes?: { season:number; clubId:string; seen:string[] };
   ctVisits?: {clubId:string; guest:string; date:string}[];
