@@ -1,8 +1,8 @@
-# Gestão de Futebol 26 · 0.20.1
+# Gestão de Futebol 26 · 0.21.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [Baixar APK de teste](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
 
-O código-fonte fica em [app](app). Esta publicação usa a cópia de desenvolvimento 0.17.8 com as novas cenas de carreira. A versão web anterior 0.20.0 está no commit 9743def.
+O código-fonte fica em [app](app). Esta versão (branch `feat/etapas-4-5`) implementa integralmente as **Etapas 4 (Consequências no campo)** e **5 (Mundo ampliado)** sobre a base `0.20.1`, preservando saves anteriores e sem alterar cutscenes.
 
 ## Continuar o desenvolvimento
 

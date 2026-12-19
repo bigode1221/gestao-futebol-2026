@@ -2,6 +2,7 @@ import { addDays, calendarDays, canBeSelected } from './clubWeek';
 import { suspended } from './phase2Match';
 import {pressReply} from './pressReplies';
 import { nextPressQuestion } from './pressBank';
+import { buildReputationClubOffers } from './careerMemory';
 import type {
   Club,
   ClubOffer,
@@ -52,21 +53,44 @@ export function getBargainingPower(level: ManagerExperienceLevel): {
 
 export function getDefaultSeasonObjective(club: Club): SeasonObjective {
   let goalType: SeasonGoalType = 'permanencia';
-  let label = 'Garantir permanência na elite (Top 16)';
-  let targetMaxRank = 16;
+  const div = club.division ?? 'A';
+  let label = div === 'A' ? 'Garantir permanência na elite (Top 16)' : div === 'B' ? 'Garantir permanência na Série B (Top 16)' : 'Consolidar campanha na Série C (Top 14)';
+  let targetMaxRank = div === 'C' ? 14 : 16;
 
-  if (club.reputation >= 85) {
-    goalType = 'titulo';
-    label = 'Brigar pelo Título (Top 2)';
-    targetMaxRank = 2;
-  } else if (club.reputation >= 81) {
-    goalType = 'g4';
-    label = 'Classificar no G4 Continental';
-    targetMaxRank = 4;
-  } else if (club.reputation >= 75) {
-    goalType = 'metade_superior';
-    label = 'Terminar na Metade Superior (Top 10)';
-    targetMaxRank = 10;
+  if (div === 'A') {
+    if (club.reputation >= 85) {
+      goalType = 'titulo';
+      label = 'Brigar pelo Título (Top 2)';
+      targetMaxRank = 2;
+    } else if (club.reputation >= 81) {
+      goalType = 'g4';
+      label = 'Classificar no G4 Continental';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 75) {
+      goalType = 'metade_superior';
+      label = 'Terminar na Metade Superior (Top 10)';
+      targetMaxRank = 10;
+    }
+  } else if (div === 'B') {
+    if (club.reputation >= 73) {
+      goalType = 'g4';
+      label = 'Brigar pelo Acesso à Série A (Top 4)';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 69) {
+      goalType = 'metade_superior';
+      label = 'Campanha segura na Série B (Top 10)';
+      targetMaxRank = 10;
+    }
+  } else {
+    if (club.reputation >= 63) {
+      goalType = 'g4';
+      label = 'Brigar pelo Acesso à Série B (Top 4)';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 60) {
+      goalType = 'metade_superior';
+      label = 'Metade superior na Série C (Top 10)';
+      targetMaxRank = 10;
+    }
   }
 
   return {
@@ -328,7 +352,7 @@ export function generatePressConference(
   isDerby: boolean
 ): PressConferenceItem | null {
   if (!nextOpponent) return null;
-  const nextFixture=[...(save.cupFixtures??[]),...save.fixtures].find(f=>!f.played&&f.round===save.currentRound&&((f.homeClubId===userClub.id&&f.awayClubId===nextOpponent.id)||(f.awayClubId===userClub.id&&f.homeClubId===nextOpponent.id)));
+  const nextFixture=[...(save.cupFixtures??[]),...(save.continentalFixtures??[]),...save.fixtures].find(f=>!f.played&&f.round===save.currentRound&&((f.homeClubId===userClub.id&&f.awayClubId===nextOpponent.id)||(f.awayClubId===userClub.id&&f.homeClubId===nextOpponent.id)));
   const alreadyThisRound=save.pressConferences.some(p=>nextFixture&&p.fixtureId?p.fixtureId===nextFixture.id&&p.seasonYear===save.seasonYear:p.round===save.currentRound&&(p.seasonYear===save.seasonYear||(!p.seasonYear&&!p.answered)));
   if(alreadyThisRound)return null;
   const ctx=getPressContextKind(save,userClub,nextOpponent,isDerby);
@@ -578,6 +602,7 @@ export function evaluatePressPostMatch(
 }
 
 export function generateClubOffers(save: GameSave, mode: 'promotion' | 'rebuild'): ClubOffer[] {
+  if (save.careerMemory) return buildReputationClubOffers(save, mode);
   const userClub = save.clubs.find((c) => c.id === save.userClubId);
   const myRep = userClub?.reputation ?? 75;
 

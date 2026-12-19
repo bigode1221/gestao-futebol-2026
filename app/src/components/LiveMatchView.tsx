@@ -7,7 +7,7 @@ import { RatingBadge } from './RatingBadge';
 import { GoalReplayArchive } from '../engine/goalReplay';
 import { GoalReplayPlayer } from './GoalReplayPlayer';
 import { PostMatchSummary } from './PostMatchSummary';
-import { benchAvailability, orient, SHOUTS, ORDERS } from '../engine/phase2Match';
+import { benchAvailability, orient, orientTimedOrder, SHOUTS, ORDERS, TIMED_ORDERS } from '../engine/phase2Match';
 import { MatchRatingsView } from './MatchRatingsView';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -53,6 +53,7 @@ interface LiveMatchViewProps {
   seasonYear: number;
   autoGoalReplay: boolean;
   onAutoGoalReplayChange: (enabled:boolean)=>void;
+  onSaveVariation?: (finalState: LiveMatchState, applyNow: boolean) => void;
 }
 
 interface PenaltyAttempt {
@@ -65,7 +66,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   homeClub,
   awayClub,
   userClubId,
-  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,
+  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,onSaveVariation,
 }) => {
   const [initialCopy]=useState(()=>structuredClone(initialState));
   const matchRef = useRef<LiveMatchState>(initialCopy);
@@ -479,25 +480,27 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     const hTaker = homeGroup.takers[roundIdx % homeGroup.takers.length];
     const aTaker = awayGroup.takers[roundIdx % awayGroup.takers.length];
 
-    const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+roundIdx*31),{state:match,side:'home'});
+    const hStudied = Boolean(match.matchPrep?.awayStudiedTakers.includes(hTaker.id));
+    const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+roundIdx*31),{state:match,side:'home',studiedByKeeper:hStudied});
     const nextH = [...penHomeList, { takerName: hTaker.name.split(' ').slice(-1)[0], scored: hScored }];
 
     if (checkPenaltyWinner(nextH, penAwayList)) {
       setPenHomeList(nextH);
       setPenLog(
-        `${match.homeShort}: ${hTaker.name} ${hScored ? 'CONVERTEU! ⚽' : 'PERDEU! 🧤'} — Disputa encerrada!`
+        `${match.homeShort}: ${hTaker.name} ${hScored ? 'CONVERTEU! ⚽' : 'PERDEU! 🧤'}${hStudied ? ' (goleiro estudou)' : ''} — Disputa encerrada!`
       );
       finalizePenalties(nextH, penAwayList);
       return;
     }
 
-    const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+roundIdx*31),{state:match,side:'away'});
+    const aStudied = Boolean(match.matchPrep?.homeStudiedTakers.includes(aTaker.id));
+    const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+roundIdx*31),{state:match,side:'away',studiedByKeeper:aStudied});
     const nextA = [...penAwayList, { takerName: aTaker.name.split(' ').slice(-1)[0], scored: aScored }];
 
     setPenHomeList(nextH);
     setPenAwayList(nextA);
     setPenLog(
-      `Rodada ${roundIdx + 1}: ${hTaker.name} (${match.homeShort}) ${hScored ? '⚽ GOL' : '❌ ERROU'} • ${aTaker.name} (${match.awayShort}) ${aScored ? '⚽ GOL' : '❌ ERROU'}`
+      `Rodada ${roundIdx + 1}: ${hTaker.name} (${match.homeShort}) ${hScored ? '⚽ GOL' : '❌ ERROU'}${hStudied ? ' 📋' : ''} • ${aTaker.name} (${match.awayShort}) ${aScored ? '⚽ GOL' : '❌ ERROU'}${aStudied ? ' 📋' : ''}`
     );
 
     if (checkPenaltyWinner(nextH, nextA)) {
@@ -515,12 +518,12 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     while (!checkPenaltyWinner(nextH, nextA) && guard < 18) {
       const idx = nextH.length;
       const hTaker = homeGroup.takers[idx % homeGroup.takers.length];
-      const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+idx*31),{state:match,side:'home'});
+      const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+idx*31),{state:match,side:'home',studiedByKeeper:Boolean(match.matchPrep?.awayStudiedTakers.includes(hTaker.id))});
       nextH.push({ takerName: hTaker.name.split(' ').slice(-1)[0], scored: hScored });
       if (checkPenaltyWinner(nextH, nextA)) break;
 
       const aTaker = awayGroup.takers[idx % awayGroup.takers.length];
-      const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+idx*31),{state:match,side:'away'});
+      const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+idx*31),{state:match,side:'away',studiedByKeeper:Boolean(match.matchPrep?.homeStudiedTakers.includes(aTaker.id))});
       nextA.push({ takerName: aTaker.name.split(' ').slice(-1)[0], scored: aScored });
       guard++;
     }
@@ -551,7 +554,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const skipLabel = match.minute < 45 ? "Pular p/ 45'" : match.minute < 75 ? "Pular p/ 75'" : "Pular p/ 90'";
 
   const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
-  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onFinish={()=>onFinishMatch({...base,microSteps:[]})}/>{goalOverlay}</div>;}
+  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[]})}/>{goalOverlay}</div>;}
   return (
     <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 flex flex-col overflow-hidden relative">
       {/* Placar TV Superior */}
@@ -1142,6 +1145,19 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           return <button key={name} aria-pressed={active} className={`rounded border border-slate-700 px-2 py-1.5 text-left ${active ? 'bg-emerald-800' : 'bg-[#111929]'}`}
             onClick={() => editMatch(s => orient(s, userSide, 'order', name))}>
             <b>{name}</b><span className="block text-slate-300">{['Recua o bloco e protege a área.', 'Reduz o ritmo. Use com vantagem após 60′.', 'Busca profundidade com lançamentos.', 'Abre o jogo para cruzar mais cedo.'][i]}</span>
+          </button>;
+        })}</div>
+        <h3 className="font-bold text-sky-300">Ajuste temporário (10 min · comparado no pós-jogo)</h3>
+        {match.timedOrder?.[userSide] && (
+          <p className="rounded bg-sky-950/60 border border-sky-700 px-2 py-1 text-sky-200">
+            Ativo agora: <b>{match.timedOrder[userSide]!.label}</b> até os {match.timedOrder[userSide]!.expiresMinute}&apos;.
+          </p>
+        )}
+        <div className="grid grid-cols-3 gap-2">{TIMED_ORDERS.map(item => {
+          const active = match.timedOrder?.[userSide]?.kind === item.kind;
+          return <button key={item.kind} aria-pressed={active} className={`rounded border border-slate-700 px-2 py-1.5 text-left ${active ? 'bg-sky-800 border-sky-400' : 'bg-[#111929]'}`}
+            onClick={() => editMatch(s => orientTimedOrder(s, userSide, item.kind))}>
+            <b>{item.label}</b><span className="block text-slate-300">{item.desc}</span>
           </button>;
         })}</div>
       </div>}

@@ -5,7 +5,8 @@ import type { PlayerActions } from './types';
 import { preparedClub, restDays, travelLoad, canBeSelected } from './clubWeek';
 import type { LiveEdit } from './spatialMatch';
 import { refreshLiveRatings, STARTING_RATING, type RatingSnapshot } from './playerRatings';
-import { ticketEconomics,gameType } from './phase2Finance';
+import { simulateSectorAttendance, type SectorMatchReport } from './sectorAttendance';
+import { buildMatchPrepContext, type LiveTimedOrder, type MatchPreparationContext } from './tacticalIntel';
 import { suspended, type BenchState } from './phase2Match';
 import { workloadFactor } from './fitness';
 import { BETA_ENGINE_AUDIT_ENABLED, probabilityTrace, type ProbabilityTrace, type MatchAuditEntry } from './matchAudit';
@@ -26,6 +27,7 @@ import type {
   Club,
   Fixture,
   FormationId,
+  GameSave,
   MatchEvent,
   MatchTeamStats,
   Mentality,
@@ -113,10 +115,25 @@ export interface LiveMatchState {
   venue?: VenuePlan;
   venueLight?: CampusLight;
   fixtureId: string;
-  competition: 'league' | 'cup';
+  competition: Fixture['competition'];
   cupStage?: Fixture['cupStage'];
+  continentalTier?: Fixture['continentalTier'];
+  continentalStage?: Fixture['continentalStage'];
   isDerby: boolean;
   matchConditions?: { homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
+  matchPrep?: MatchPreparationContext;
+  sectorReport?: SectorMatchReport;
+  timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
+  timedOrderReport?: Partial<Record<'home' | 'away', {
+    orderLabel: string;
+    minuteWindow: string;
+    beforeErrors: number;
+    afterErrors: number;
+    beforeChances: number;
+    afterChances: number;
+    weakSideReceptionsGain: number;
+    staminaCost: number;
+  }>>;
   round: number;
   minute: number;
   finished: boolean;
@@ -616,45 +633,62 @@ export function createLiveMatch(
   fixture: Fixture,
   home: Club,
   away: Club,
-  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number }
+  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave; cpuOnly?: boolean }
 ): LiveMatchState {
   const awayTravel = travelLoad(away, home);
   const homeRest = restDays(home, fixture.dateIso), awayRest = restDays(away, fixture.dateIso);
-  home = preparedClub(home, fixture.dateIso);
-  away = preparedClub(away, fixture.dateIso);
-  for (const p of away.players) p.stamina = Math.max(0, p.stamina - awayTravel);
+  if (!options?.cpuOnly || home.preparationThrough !== fixture.dateIso || home.sleepLoss?.date === fixture.dateIso) {
+    home = preparedClub(home, fixture.dateIso);
+  }
+  if (!options?.cpuOnly || away.preparationThrough !== fixture.dateIso || away.sleepLoss?.date === fixture.dateIso) {
+    away = preparedClub(away, fixture.dateIso);
+  }
   const homeLineup=availableLineup(home,fixture.competition),awayLineup=availableLineup(away,fixture.competition);
-  const initStam = (players: Player[]) => Object.fromEntries(players.map((p) => [p.id, p.stamina]));
+  const initStam = (players: Player[], penalty = 0) => Object.fromEntries(players.map((p) => [p.id, Math.max(0, p.stamina - penalty)]));
   const initRatings = (players: Player[]) => Object.fromEntries(players.map((p) => [p.id, STARTING_RATING]));
   const kickoffPlayer = home.players.find((p) => p.id === home.tactic.slots[9]?.playerId) ?? home.players[9];
 
   const isDerby = Boolean(fixture.isDerby) || home.rivalClubIds?.includes(away.id);
-  const ticketEcon = ticketEconomics(home,gameType(fixture,options?.leagueClubCount??20),options?.userClubId===home.id?options.fanConfidence??72:72);
+  const homeFan = options?.userClubId === home.id ? (options.fanConfidence ?? 72) : 72;
+  const sectorReport = simulateSectorAttendance({
+    home,
+    away,
+    fixture,
+    leagueClubCount: options?.leagueClubCount ?? 20,
+    fanConfidence: homeFan,
+  });
+  const matchPrep = buildMatchPrepContext(options?.save, fixture, home, away);
 
   const userClub = options?.userClubId === home.id ? home : options?.userClubId === away.id ? away : undefined;
   const compTitle =
     fixture.competition === 'cup'
       ? `Copa Nacional (${fixture.cupStage ?? 'Mata-Mata'})`
-      : `Rodada ${fixture.round}`;
+      : fixture.competition === 'continental'
+        ? `${fixture.continentalTier === 'sul_americana' ? 'Sul-Continental' : 'Libertadores Continental'} (${fixture.continentalStage ?? 'Grupos'})`
+        : `Rodada ${fixture.round}`;
 
   const kits = resolveMatchKitColors(home, away);
   const state: LiveMatchState = {
     fixtureId: fixture.id,
-    venue: venuePlan(home),
-    venueLight: kickoffLight(fixtureKickoff(fixture)),
+    venue: options?.cpuOnly ? undefined : venuePlan(home),
+    venueLight: options?.cpuOnly ? undefined : kickoffLight(fixtureKickoff(fixture)),
     bonusSide:options?.bonusM&&options.userClubId?(options.userClubId===home.id?'home':'away'):undefined,
     bonusPct:options?.bonusM?Math.min(5,options.bonusM/Math.max(1,userClub?.budgetMillions??1)*100):0,
     competition: fixture.competition ?? 'league',
     cupStage: fixture.cupStage,
+    continentalTier: fixture.continentalTier,
+    continentalStage: fixture.continentalStage,
     isDerby,
+    matchPrep,
+    sectorReport,
     round: fixture.round,
     minute: 0,
     finished: false,
     isHalftime: false,
     needsPenalties: false,
-    attendance: ticketEcon.expectedAttendance,
-    stadiumCapacity: ticketEcon.capacity,
-    ticketRevenueM: ticketEcon.expectedRevenueM,
+    attendance: sectorReport.totalAttendance,
+    stadiumCapacity: sectorReport.totalCapacity,
+    ticketRevenueM: sectorReport.totalRevenueM,
     homeClubId: home.id,
     awayClubId: away.id,
     homeName: home.name,
@@ -667,9 +701,9 @@ export function createLiveMatch(
     awayManagerName: away.manager.name,
     homeManagerStars: home.manager.stars,
     awayManagerStars: away.manager.stars,
-    homeAdvantageBonus: 1 + (ticketEcon.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
+    homeAdvantageBonus: 1 + (sectorReport.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
     homePitchQuality: projectState(home,'pitch').level,
-    matchConditions: { homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: ticketEcon.occupancyPct },
+    matchConditions: { homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
     initialHomeIds:homeLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     initialAwayIds:awayLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     homeGymLv: home.facilities?.gym.level ?? 1,
@@ -687,7 +721,7 @@ export function createLiveMatch(
     homePlayers: home.players,
     awayPlayers: away.players,
     homeStamina: initStam(home.players),
-    awayStamina: initStam(away.players),
+    awayStamina: initStam(away.players, awayTravel),
     homeRatings: initRatings(home.players),
     awayRatings: initRatings(away.players),
     homeSentOff: [],
@@ -730,7 +764,7 @@ export function createLiveMatch(
       {
         minute: 0,
         type: 'kickoff',
-        text: `${isDerby ? '🔥 CLÁSSICO! ' : ''}Apita o árbitro! ${home.name} x ${away.name} (${compTitle}) — Público: ${ticketEcon.expectedAttendance.toLocaleString('pt-BR')} torcedores.`,
+        text: `${isDerby ? '🔥 CLÁSSICO! ' : ''}Apita o árbitro! ${home.name} x ${away.name} (${compTitle}) — Público: ${sectorReport.totalAttendance.toLocaleString('pt-BR')} torcedores.`,
         zoneX: 50,
         zoneY: 50,
       },
@@ -748,9 +782,11 @@ export function createLiveMatch(
   };
 
   refreshLiveRatings(state);
-  state.spatial = initSpatial(state);
-  state.ballCarrierId = null; state.ballCarrierName = '';
-  state.dots = spatialDots(state,state.spatial);
+  if (!options?.cpuOnly) {
+    state.spatial = initSpatial(state);
+    state.ballCarrierId = null; state.ballCarrierName = '';
+    state.dots = spatialDots(state,state.spatial);
+  }
   return state;
 }
 
@@ -1105,7 +1141,7 @@ function stepLegacyMinute(
     });
     runManagerAI(state, 'home', userClubId);
     runManagerAI(state, 'away', userClubId);
-    state.dots = computeDynamicPitchDots(state);
+    if (!options?.skipMicroSteps) state.dots = computeDynamicPitchDots(state);
     return state;
   } else {
     state.isHalftime = false;
@@ -1693,7 +1729,8 @@ function stepLegacyMinute(
   state.momentumHistory = [...state.momentumHistory.slice(-44), minuteMomentum];
 
   if (state.minute >= 90) {
-    if (state.competition === 'cup' && state.homeGoals === state.awayGoals) {
+    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
+    if (isKnockout && state.homeGoals === state.awayGoals) {
       state.needsPenalties = true;
       state.finished = false;
       state.phaseLabel = '⚖️ Empate no mata-mata! Vamos para a DISPUTA DE PÊNALTIS!';
@@ -1731,7 +1768,7 @@ function stepLegacyMinute(
     }
   }
 
-  if (!options?.skipMicroSteps || state.finished || state.needsPenalties) state.dots = computeDynamicPitchDots(state, microSteps.length);
+  if (!options?.skipMicroSteps) state.dots = computeDynamicPitchDots(state, microSteps.length);
   if (!options?.skipMicroSteps) {
     microSteps.push({
       ballFromX: state.ballFromX,
@@ -1780,13 +1817,43 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
   state.minute++;
   if([30,55,62,70,76,82].includes(state.minute)){runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);}
   playSpatialMinute(state,!options?.skipMicroSteps,options?.edits);
+  // Finalize any 10-minute timed tactical order once its window closes or at 90'
+  for (const side of ['home', 'away'] as const) {
+    const timed = state.timedOrder?.[side];
+    if (timed && (state.minute >= timed.expiresMinute || state.minute >= 90)) {
+      const st = side === 'home' ? state.homeStats : state.awayStats;
+      const tel = state.spatial?.telemetry[side];
+      const stamVals = Object.values(side === 'home' ? state.homeStamina : state.awayStamina);
+      const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 70;
+      const exposed = side === 'home' ? state.matchPrep?.homeExposedFlank : state.matchPrep?.awayExposedFlank;
+      const weakNow = exposed === 'right' ? (tel?.left ?? 0) : exposed === 'left' ? (tel?.right ?? 0) : Math.min(tel?.left ?? 0, tel?.right ?? 0);
+      const totalErrorsNow = Math.max(0, st.passesAttempted - st.passesCompleted);
+      state.timedOrderReport = {
+        ...state.timedOrderReport,
+        [side]: {
+          orderLabel: timed.label,
+          minuteWindow: `${timed.startedMinute}'–${state.minute}'`,
+          beforeErrors: timed.beforeBuildUpErrors,
+          afterErrors: Math.max(0, totalErrorsNow - timed.beforeBuildUpErrors),
+          beforeChances: timed.beforeChances,
+          afterChances: Math.max(0, st.shots - timed.beforeChances),
+          weakSideReceptionsGain: Math.max(0, Math.round(weakNow - timed.beforeWeakSideReceptions)),
+          staminaCost: Math.max(0, Math.round(timed.beforeAvgStamina - avgStam)),
+        },
+      };
+      delete state.timedOrder![side];
+    }
+  }
   if(state.minute===45){
     state.isHalftime=true;state.assistantTip=buildAssistantHalftimeTip(state,userClubId);
     state.events.push({minute:45,type:'halftime',text:`Intervalo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:45,kind:'halftime',title:'INTERVALO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#F59E0B'};
     runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);
   }
-  if(state.minute>=90){state.needsPenalties=state.competition==='cup'&&state.homeGoals===state.awayGoals;state.finished=!state.needsPenalties;
+  if(state.minute>=90){
+    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
+    state.needsPenalties=isKnockout&&state.homeGoals===state.awayGoals;
+    state.finished=!state.needsPenalties;
     state.events.push({minute:90,type:'fulltime',text:state.needsPenalties?'Empate: disputa de pênaltis':`Fim de jogo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:90,kind:'fulltime',title:state.needsPenalties?'PÊNALTIS':'FIM DE JOGO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#10B981'};
   }
@@ -1797,9 +1864,10 @@ function penaltyAudit(state:LiveMatchState|undefined,side:'home'|'away',trace:Pr
   if(!state?.auditEntries)return;
   state.auditEntries.push({id:(state.auditEntries.at(-1)?.id??0)+1,minute:90,second:0,teamSide:side,kind:'shot',actorId:taker?.id,actorName:taker?.name,targetId:keeper?.id,targetName:keeper?.name,defenders:keeper?[{id:keeper.id,name:keeper.name}]:[],zone:'Grande área',...trace,roll,outcome:scored?'gol':'pênalti perdido',summary:`Pênalti${taker?' de '+taker.name:''}: ${scored?'converteu':'perdeu'}`,rule:'Disputa de pênaltis; sorteio contínuo menor que a chance final.'});
 }
-export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: number, rng:()=>number=Math.random, audit?:{state:LiveMatchState;side:'home'|'away'}): boolean {
+export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: number, rng:()=>number=Math.random, audit?:{state:LiveMatchState;side:'home'|'away';studiedByKeeper?:boolean}): boolean {
   const pers = PERSONALITIES[taker.personality];
-  const modifiers=[{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
+  const studied = Boolean(audit?.studiedByKeeper);
+  const modifiers=[{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
   const trace=probabilityTrace(72,modifiers,42,94), roll=rng()*100, scored=roll<trace.finalPct;
   if(audit)penaltyAudit(audit.state,audit.side,trace,roll,scored,taker,goalkeeper);
   return scored;
@@ -1809,11 +1877,12 @@ export function simulateFullMatchFast(
   fixture: Fixture,
   home: Club,
   away: Club,
-  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number }
+  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave }
 ): LiveMatchState {
-  const state = createLiveMatch(fixture, home, away, options);
+  const cpuOnly = !options?.userClubId;
+  const state = createLiveMatch(fixture, home, away, cpuOnly ? { ...options, cpuOnly: true } : options);
   // CPU-only matches retain the inexpensive macro approximation; the watched match never switches to this path.
-  if(!options?.userClubId){delete state.spatial;state.dots=computeDynamicPitchDots(state);}
+  if (cpuOnly) { delete state.spatial; }
   while (!state.finished && !state.needsPenalties) {
     if(options?.userClubId)stepMatchMinute(state,options.userClubId,{skipMicroSteps:true});else stepLegacyMinute(state, null, { skipMicroSteps: true });
   }

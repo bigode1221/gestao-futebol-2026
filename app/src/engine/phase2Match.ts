@@ -1,6 +1,7 @@
 import { matchAttributes } from './matchSkills';
 import type { Player, PlayerAttributes, Fixture } from './types';
 import type { LiveMatchState } from './matchEngine';
+import type { LiveTimedOrder } from './tacticalIntel';
 import { probabilityTrace, type MatchAuditEntry } from './matchAudit';
 export type Side = 'home'|'away';
 export type SetPieceKey = 'captainId'|'penaltyTakerId'|'freeKickTakerId'|'cornerTakerId';
@@ -14,6 +15,11 @@ export function settleDiscipline(p:Player,competition:Fixture['competition'],yel
 export function shotChoiceTrace(shot:number,pass:number,carry:number,third:boolean,box:boolean, minimum = 75){const base=shot/(shot+pass+carry||1)*100;const after=shot*(third?1.5:1)/(shot*(third?1.5:1)+pass+carry||1)*100;return probabilityTrace(base,[{label:'Último terço: peso de chute ×1,5',deltaPct:after-base},{label:`Área com ângulo e espaço: mínimo ${minimum}%`,deltaPct:box?Math.max(0,minimum-after):0}]);}
 export const SHOUTS=['Incentivar','Cobrar mais','Pilhar o time','Concentração','Elogiar','Acalmar'] as const;
 export const ORDERS=['Fechar a casinha','Fazer cera','Ligação direta','Chuveirinho'] as const;
+export const TIMED_ORDERS: Array<{ kind: LiveTimedOrder['kind']; label: string; desc: string }> = [
+  { kind: 'inverter_lado', label: 'Atrair e inverter (10 min)', desc: 'Foge do encaixe rival e vira a bola para o lado livre.' },
+  { kind: 'lateral_construtor', label: 'Lateral por dentro (10 min)', desc: 'Cria superioridade na saída com lateral invertido.' },
+  { kind: 'buscar_centroavante', label: 'Ligação no centroavante (10 min)', desc: 'Salta a pressão rival acionando o pivô em profundidade.' },
+];
 export type Shout=typeof SHOUTS[number];export type Order=typeof ORDERS[number];
 export type BenchState = {
   last?: number;
@@ -114,6 +120,47 @@ export function orient(s: LiveMatchState, side: Side, kind: 'shout' | 'order', n
       id, minute: s.minute, second: 0, teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
       basePct: null, modifiers: [], finalPct: null, roll: null, outcome: text, benchReason: reason,
       summary: `${name} · ${reason} · ${delta} p.p. nos duelos`, rule: 'Decisão do treinador, sem sorteio.',
+    }];
+  }
+  return next;
+}
+
+/** Issues a 10-minute tactical adjustment with before/after telemetry tracking for the post-match report. */
+export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedOrder['kind']): LiveMatchState {
+  const def = TIMED_ORDERS.find(o => o.kind === kind);
+  if (!def) return s;
+  const st = side === 'home' ? s.homeStats : s.awayStats;
+  const tel = s.spatial?.telemetry[side];
+  const stamMap = side === 'home' ? s.homeStamina : s.awayStamina;
+  const stamVals = Object.values(stamMap);
+  const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 80;
+  const exposed = side === 'home' ? s.matchPrep?.homeExposedFlank : s.matchPrep?.awayExposedFlank;
+  const weakSide = exposed === 'right' ? (tel?.left ?? 0) : exposed === 'left' ? (tel?.right ?? 0) : Math.min(tel?.left ?? 0, tel?.right ?? 0);
+
+  const order: LiveTimedOrder = {
+    kind,
+    label: def.label,
+    startedMinute: s.minute,
+    expiresMinute: Math.min(90, s.minute + 10),
+    beforeBuildUpErrors: Math.max(0, st.passesAttempted - st.passesCompleted),
+    beforeChances: st.shots,
+    beforeWeakSideReceptions: weakSide,
+    beforeAvgStamina: avgStam,
+  };
+  const teamId = side === 'home' ? s.homeClubId : s.awayClubId;
+  const text = `Ordem de 10 min: ${def.label} (até ${order.expiresMinute}').`;
+  const next: LiveMatchState = {
+    ...s,
+    timedOrder: { ...s.timedOrder, [side]: order },
+    events: [...s.events, { minute: s.minute, type: 'ai_tactic', teamId, text, zoneX: 50, zoneY: 50 }],
+  };
+  if (s.auditEntries && s.spatial) {
+    const id = s.spatial.seq + 1;
+    next.spatial = { ...s.spatial, seq: id };
+    next.auditEntries = [...s.auditEntries, {
+      id, minute: s.minute, second: 0, teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
+      basePct: null, modifiers: [], finalPct: null, roll: null, outcome: text, benchReason: 'ordem',
+      summary: text, rule: 'Ajuste tático temporário (10 min); efeito medido no relatório pós-jogo.',
     }];
   }
   return next;

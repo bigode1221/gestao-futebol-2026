@@ -54,6 +54,10 @@ import {
   getDefaultSeasonObjective,
   resolvePressConferenceAnswer,
 } from './engine/careerEvents';
+import { resolveContinentalClub } from './engine/continentalEngine';
+import { recordYouthPromotion, transitionManagerToClub } from './engine/careerMemory';
+import { buildOpponentDossier, MATCH_PREP_DRILLS, saveTacticalVariationFromMatch, type MatchPrepDrill } from './engine/tacticalIntel';
+import type { DivisionId } from './engine/worldDivisions';
 import { createLiveMatch, simulateFullMatchFast, type LiveMatchState } from './engine/matchEngine';
 import {
   calculateStandings,
@@ -165,6 +169,7 @@ const NAV_ITEMS: Array<{
     subTabs: [
       { id: 'tabela', label: 'Classificação' },
       { id: 'copa', label: 'Copa Nacional' },
+      { id: 'continental', label: 'Continental' },
       { id: 'rodadas', label: 'Rodadas' },
       ...(BETA_ENGINE_AUDIT_ENABLED ? [{ id: 'auditoria', label: 'Histórico de partidas' }] : []),
       { id: 'artilharia', label: 'Artilharia & Líderes' },
@@ -239,7 +244,7 @@ export default function App() {
   };
 
   const commitSave = (next: GameSave) => {
-    next={...next,schemaVersion:10,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
+    next={...next,schemaVersion:11,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
     if(activeSave)next=observeAction(activeSave,next);
     checkCrisis(next);
     setActiveSave(next);
@@ -282,6 +287,7 @@ export default function App() {
     managerAvatar?: AvatarConfig;
     userClubId: string;
     customPack?: CommunityPackData | null;
+    startingDivision?: DivisionId;
   }) => {
     if(params.managerName.trim().length<2)return;
     const fresh = createNewGameSave({...params,managerName:params.managerName.trim()});
@@ -479,8 +485,8 @@ export default function App() {
   const processingOverlay=processing?<div className="fixed inset-0 z-[100] bg-[#090d16]/95 flex flex-col gap-3 items-center justify-center" role="status"><div className="w-8 h-8 border-2 border-slate-600 border-t-emerald-400 rounded-full animate-spin"/><b>{advancing?'Avançando calendário…':'Processando rodada…'}</b><span className="text-xs text-slate-400">Calculando partidas, finanças e notícias.</span></div>:null;
   const sectionFallback = <div className="h-full w-full flex flex-col gap-2 items-center justify-center bg-[#090D16] text-slate-300 text-xs"><div className="w-6 h-6 border-2 border-slate-600 border-t-emerald-400 rounded-full animate-spin"/>Carregando tela…</div>;
   if (liveMatch) {
-    const homeClub = activeSave.clubs.find((c) => c.id === liveMatch.homeClubId);
-    const awayClub = activeSave.clubs.find((c) => c.id === liveMatch.awayClubId);
+    const homeClub = activeSave.clubs.find((c) => c.id === liveMatch.homeClubId) ?? resolveContinentalClub(activeSave, liveMatch.homeClubId);
+    const awayClub = activeSave.clubs.find((c) => c.id === liveMatch.awayClubId) ?? resolveContinentalClub(activeSave, liveMatch.awayClubId);
     if (!homeClub || !awayClub) {
       setLiveMatch(null);
       return null;
@@ -488,7 +494,7 @@ export default function App() {
     return <>
       <ErrorBoundary label="a partida ao vivo" onReset={() => setLiveMatch(null)}>
         <React.Suspense fallback={sectionFallback}>
-          <LiveMatchView initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
+          <LiveMatchView initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onSaveVariation={(st,applyNow)=>{const res=saveTacticalVariationFromMatch(activeSave,st,applyNow);commitSave(res.save);}} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
         </React.Suspense>
       </ErrorBoundary>
       {processingOverlay}
@@ -499,8 +505,8 @@ export default function App() {
   const startLiveMatch = () => {
     setPreMatch(null);
     if (!nextFixture) return;
-    const home = activeSave.clubs.find((c) => c.id === nextFixture.homeClubId);
-    const away = activeSave.clubs.find((c) => c.id === nextFixture.awayClubId);
+    const home = activeSave.clubs.find((c) => c.id === nextFixture.homeClubId) ?? resolveContinentalClub(activeSave, nextFixture.homeClubId);
+    const away = activeSave.clubs.find((c) => c.id === nextFixture.awayClubId) ?? resolveContinentalClub(activeSave, nextFixture.awayClubId);
     if (!home || !away) return;
     try {
       setLiveMatch(
@@ -509,7 +515,7 @@ export default function App() {
           fanConfidence: activeSave.fanConfidence,
           pressEffect: activeSave.activePressEffect ?? null,
           showEngineAuditLog: activeSave.showEngineAuditLog,
-          bonusM:promisedBonus(activeSave,nextFixture),leagueClubCount:activeSave.clubs.length,
+          bonusM:promisedBonus(activeSave,nextFixture),leagueClubCount:activeSave.clubs.length,save:activeSave,
         })
       );
     } catch (e) {
@@ -819,7 +825,9 @@ export default function App() {
   };
 
   const handleAcceptClubOffer = (newClubId: string) => {
-    const next = structuredClone(activeSave);
+    const bringAssistant = window.confirm('Deseja levar seu Auxiliar Técnico atual para o novo clube (há multa de liberação; facilita a adaptação tática)? Clique em Cancelar para manter a comissão local.');
+    const { save: transitioned, assistantFeeM } = transitionManagerToClub(activeSave, newClubId, { bringAssistant });
+    const next = structuredClone(transitioned);
     const newClub = next.clubs.find((c) => c.id === newClubId);
     if (!newClub) return;
 
@@ -855,7 +863,7 @@ export default function App() {
       accountId: 'acc-globobola',
       dateLabel: `Rodada ${next.currentRound}`,
       headline: `OFICIAL! ${next.managerName} é o novo técnico do ${newClub.name}!`,
-      body: `O treinador assumiu o comando imediatamente e já se reúne com o presidente ${newClub.presidentName} para traçar as metas.`,
+      body: `O treinador assumiu o comando imediatamente${assistantFeeM > 0 ? ` trazendo seu auxiliar (custo R$ ${assistantFeeM}M)` : ' mantendo a comissão técnica local'} e já se reúne com ${newClub.presidentName}.`,
       hashtags: [`#${newClub.shortName}`, '#NovoTécnico'],
       likes: 4120,
       reposts: 980,
@@ -890,16 +898,25 @@ export default function App() {
         (activeSave.stories?.length || (activeSave.trip && !activeSave.trip.hotel)) ?
         <CareerScenes key={activeSave.stories?.[0]?.id??'booking'} save={activeSave} club={userClub} commit={commitSave}/> : null}
       {preMatch&&nextFixture&&!activeSave.stories?.length&&!activeCutscene&&!activeSave.needsBoardMeeting&&!activeSave.needsEmergencyMeeting&&(()=>{
-        const rival=activeSave.clubs.find(c=>c.id===(nextFixture.homeClubId===userClub.id?nextFixture.awayClubId:nextFixture.homeClubId));
+        const rivalId = nextFixture.homeClubId===userClub.id?nextFixture.awayClubId:nextFixture.homeClubId;
+        const rival=activeSave.clubs.find(c=>c.id===rivalId) ?? resolveContinentalClub(activeSave, rivalId) ?? undefined;
+        const dossier = rival ? buildOpponentDossier(activeSave, userClub, rival, nextFixture) : null;
         const prepared = preparedClub(userClub, nextFixture.dateIso);
         const travel = rival && nextFixture.awayClubId === userClub.id ? travelLoad(userClub, rival) : 0;
         const starters=prepared.tactic.slots.map(slot=>({slot,player:prepared.players.find(p=>p.id===slot.playerId)}));
         const unavailable=starters.filter(({player})=>!player||!canBeSelected(player)||suspended(player,nextFixture.competition));
         const tired=starters.filter(({player})=>player&&player.stamina-travel<65).length;
         return <div className="prematch-overlay" role="dialog" aria-modal="true" aria-label="Preparação da partida"><section className="prematch-card">
-          <header><div><small>PREPARAÇÃO DA PARTIDA</small><h2>{userClub.shortName} × {rival?.shortName??'Adversário'}</h2><p>{nextFixture.homeClubId===userClub.id?'Em casa':'Fora de casa'} · {formatBrDate(nextFixture.dateIso)}</p></div><button onClick={()=>setPreMatch(null)}>Fechar</button></header>
+          <header><div><small>{nextFixture.competition==='continental'?(nextFixture.continentalTier==='sul_americana'?'SUL-CONTINENTAL':'LIBERTADORES CONTINENTAL'):'PREPARAÇÃO DA PARTIDA'}</small><h2>{userClub.shortName} × {rival?.shortName??'Adversário'}</h2><p>{nextFixture.homeClubId===userClub.id?'Em casa':'Fora de casa'} · {formatBrDate(nextFixture.dateIso)}</p></div><button onClick={()=>setPreMatch(null)}>Fechar</button></header>
           <div className="prematch-scroll"><div className="prematch-mode"><strong>{preMatch==='live'?'Acompanhar ao vivo':'Simular sem assistir'}</strong><p>{preMatch==='live'?'Você poderá pausar, mudar a tática e fazer substituições durante o jogo.':'A partida será calculada com a tática e escalação atuais, sem acompanhamento ou alterações manuais durante o jogo.'}</p><div className="prematch-mode-options"><button aria-pressed={preMatch==='live'} onClick={()=>setPreMatch('live')}>Ao vivo</button><button aria-pressed={preMatch==='quick'} onClick={()=>setPreMatch('quick')}>Simulação rápida</button></div></div>
           <div className="prematch-summary"><span>Formação <b>{userClub.tactic.formation}</b></span><span>Postura <b>{userClub.tactic.mentality.replaceAll('_',' ')}</b></span><span>Familiaridade <b>{Math.round(userClub.tactic.familiarity)}%</b></span></div>
+          {dossier && <div className="rounded border border-slate-700 bg-[#0B111E] p-2 text-xs space-y-1">
+            <div className="flex items-center justify-between"><b className="text-sky-300">Dossiê Rival · Confiança {dossier.confidencePct}%</b><span className="text-slate-400">Obs: {dossier.observedMatches}j</span></div>
+            {dossier.observed[0] && <p className="text-slate-200">✓ {dossier.observed[0]}</p>}
+            {dossier.hypotheses[0] && <p className="text-slate-400">? {dossier.hypotheses[0]}</p>}
+            {dossier.rivalLearnedOurPattern.detected && <p className="text-amber-300 font-bold">⚠️ {dossier.rivalLearnedOurPattern.explanation}</p>}
+            <label className="flex items-center justify-between gap-2 pt-1 border-t border-slate-800"><span>Ensaio tático da semana</span><select className="bg-slate-900 rounded px-2 py-1 text-white" value={userClub.matchPrepDrill ?? 'nenhum'} onChange={e => commitSave({ ...activeSave, clubs: activeSave.clubs.map(c => c.id === userClub.id ? { ...c, matchPrepDrill: e.target.value as MatchPrepDrill } : c) })}>{(Object.keys(MATCH_PREP_DRILLS) as MatchPrepDrill[]).map(k => <option key={k} value={k}>{MATCH_PREP_DRILLS[k].shortLabel}{k === dossier.rivalLearnedOurPattern.recommendedDrill ? ' ★' : ''}</option>)}</select></label>
+          </div>}
           {unavailable.length>0&&<p className="prematch-warning">Indisponíveis — {unavailable.map(({slot,player})=>slot.label+' · '+(player?.name??'Vaga livre')).join(', ')}. A troca vale apenas para esta partida.</p>}{tired>0&&<p className="prematch-warning">{tired} titular(es) com condição abaixo de 65%. Considere poupar esses atletas.</p>}
           {importantFixture(activeSave,nextFixture)&&<div className="rounded border border-amber-700 p-2 text-xs"><b>Mensagem de {userClub.presidentName}: partida importante</b><p>Prometer bônus é opcional. Só será pago se vencer ou avançar.</p><div className="flex flex-wrap gap-1">{bonusOptions(activeSave).map((amount,i)=><button key={i} className={`rounded px-2 py-1 ${((activeSave.bonuses?.[nextFixture.id]??0)===amount)?'bg-emerald-700':'bg-slate-800'}`} onClick={()=>commitSave({...activeSave,bonuses:{...activeSave.bonuses,[nextFixture.id]:amount}})}>{['Sem bônus','Baixo','Médio','Alto'][i]} · R$ {amount} mi</button>)}</div></div>}
           {nextFixture.homeClubId===userClub.id&&commerce(userClub).presets.length>0&&<div className="rounded border border-slate-700 bg-[#0B111E] p-2 text-xs flex flex-wrap items-center gap-1.5"><b className="text-emerald-300">Bilheteria (Preços salvos):</b>{commerce(userClub).presets.map(pr=><button key={pr.name} type="button" className="rounded bg-slate-800 hover:bg-emerald-700 px-2 py-0.5 text-[11px]" onClick={()=>{const next=structuredClone(activeSave);const c=next.clubs.find(x=>x.id===userClub.id)!;c.commerce={...commerce(c),prices:structuredClone(pr.prices)};commitSave(next);}}>{pr.name}</button>)}</div>}
@@ -1084,7 +1101,7 @@ export default function App() {
           <div className="flex items-center gap-2 shrink-0">
             <div className="text-right leading-tight">
               <div className="text-[10px] font-bold text-slate-400 uppercase">
-                {nextFixture?.competition === 'cup' ? `Copa • ${nextFixture.cupStage}` : `Rodada ${activeSave.currentRound}`}
+                {nextFixture?.competition === 'cup' ? `Copa • ${nextFixture.cupStage}` : nextFixture?.competition === 'continental' ? `${nextFixture.continentalTier === 'sul_americana' ? 'Sul-Cont.' : 'Libertadores'} • ${nextFixture.continentalStage}` : `Série ${userClub.division ?? 'A'} • Rod ${activeSave.currentRound}`}
               </div>
               <div className="text-xs font-extrabold text-white">{formatBrDate(activeSave.currentDateIso)}</div>
             </div>
@@ -1197,10 +1214,16 @@ export default function App() {
                 if(principal){
                   c.players.push(p);
                   ensureClubShirtNumbers(c);
+                  recordYouthPromotion(next, p.name);
+                  if(p.academyCohortYear){
+                    const coh=next.academyCohorts?.find(x=>x.clubId===c.id&&x.cohortYear===p.academyCohortYear);
+                    if(coh)coh.promotedCount+=1;
+                  }
                 }else (c.youthSub20??=[]).push(p);
                 commitSave(next);
               }}
               onUpdateMentoring={handleUpdateMentoring}
+              onUpdateSave={commitSave}
               onMedicalPlan={(id, plan) => {
                 const next = structuredClone(activeSave), club = next.clubs.find(c => c.id === userClub.id);
                 const p = club?.players.find(player => player.id === id);

@@ -14,10 +14,14 @@ import {
 } from './characterDNA';
 import { createInitialFacilities } from './facilities';
 import { DEFAULT_MANAGER_AVATAR, generateCupRoundOf16 } from './seasonEngine';
+import { initCareerMemory } from './careerMemory';
+import { createInitialWorldState } from './worldDivisions';
+import { compactSaveForStorage } from './performance';
 import type { CommunityPackData, GameSave } from './types';
 
 import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
 function encode(save:GameSave){
+  compactSaveForStorage(save);
   const bytes=deflateSync(strToU8(JSON.stringify(save)),{level:1});
   let data='';
   for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384));
@@ -142,12 +146,26 @@ export function migrateSave(raw: GameSave): GameSave {
     save.cupFixtures = generateCupRoundOf16(save.clubs, save.userClubId, save.currentDateIso);
   }
 
-  for(const f of [...save.fixtures,...save.cupFixtures])f.kickoffTime=fixtureKickoff(f);
+  for(const f of [...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])])f.kickoffTime=fixtureKickoff(f);
   expireOldPress(save);
   const through = save.payroll?.through;
   if (!through || !/^\d{4}-\d{2}-\d{2}$/.test(through) || !Number.isFinite(Date.parse(through)))
     save.payroll = { through: save.currentDateIso.slice(0, 10), accrued: {} };
   else save.payroll!.accrued = Object.fromEntries(Object.entries(save.payroll!.accrued ?? {}).filter(([, value]) => Number.isFinite(value) && value >= 0));
+
+  // Migração segura Etapa 4/5 (sem inventar memórias falsas para saves antigos!)
+  if (!save.world) {
+    save.world = createInitialWorldState({
+      activeClubs: save.clubs,
+      userDivision: userClub.division ?? 'A',
+      seasonYear: save.seasonYear,
+      isCustomMod: !save.activePackMeta?.isOfficialDefault,
+    });
+  }
+  for (const c of save.clubs) c.division ??= save.world.userDivision;
+  if (!Array.isArray(save.continentalFixtures)) save.continentalFixtures = [];
+  if (!save.careerMemory) initCareerMemory(save);
+  save.schemaVersion = 11;
   return save;
 }
 

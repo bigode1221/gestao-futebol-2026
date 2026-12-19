@@ -10,6 +10,8 @@ import type { Player, PlayerActions, TacticSlot, TeamTactic, MatchEvent } from '
 import { phaseAnchor, type TacticalPhase } from './tacticalShape';
 import { ROLES, calculateRoleAffinity } from './roles';
 import { createSeededRng, rollD100, type DiceLog } from './playChain';
+import { MATCH_PREP_DRILLS } from './tacticalIntel';
+import { resolveOnPitchCaptain } from './mentoring';
 export const FIELD = { length: 105, width: 68 };
 export const STEP = .25, ACTIVE_SECONDS = 18, FRAMES_PER_MINUTE = ACTIVE_SECONDS / STEP;
 type Side = 'home' | 'away';
@@ -192,11 +194,23 @@ function attrMods(q:Context,key:keyof Player['attributes'],factor:number,label:s
 export function effectiveLiveTactic(s: LiveMatchState, side: Side): TeamTactic {
     let t = tactic(s, side);
     const order = s.bench?.[side]?.order;
+    const timed = s.timedOrder?.[side];
     const diff = (s.homeGoals - s.awayGoals) * (side === 'home' ? 1 : -1);
     if (s.minute >= 75 && diff > 0 && t.setPieces.gamePlanProtectLead)
         t = { ...t, mentality: 'defensiva', inPossession: { ...t.inPossession, tempo: 'lento', timeWasting: 'as_vezes' }, inTransition: { ...t.inTransition, whenBallLost: 'reagrupar', whenBallWon: 'manter_posse' } };
     if (s.minute >= 75 && diff < 0 && t.setPieces.gamePlanChaseGoal)
         t = { ...t, mentality: 'ofensiva', inPossession: { ...t.inPossession, tempo: 'elevado' }, outOfPossession: { ...t.outOfPossession, pressingIntensity: 'alta' } };
+    if (timed && s.minute <= timed.expiresMinute) {
+        if (timed.kind === 'inverter_lado') {
+            const exposed = side === 'home' ? s.matchPrep?.homeExposedFlank : s.matchPrep?.awayExposedFlank;
+            const flipped: TeamTactic['inPossession']['focusPlay'] = exposed === 'right' ? 'esquerda' : exposed === 'left' ? 'direita' : 'equilibrado';
+            t = { ...t, inPossession: { ...t.inPossession, switchPlay: true, width: 'larga', focusPlay: flipped } };
+        } else if (timed.kind === 'lateral_construtor') {
+            t = { ...t, inPossession: { ...t.inPossession, playOutFromBack: true, underlap: true, passingDirectness: 'curto' } };
+        } else if (timed.kind === 'buscar_centroavante') {
+            t = { ...t, inPossession: { ...t.inPossession, passingDirectness: 'direto', runPreference: 'profundidade', focusPlay: 'meio' } };
+        }
+    }
     if (order === 'Fechar a casinha') return { ...t, mentality: 'muito_defensiva', outOfPossession: { ...t.outOfPossession, defensiveLine: 'baixa', engagementBlock: 'bloco_baixo' }, inTransition: { ...t.inTransition, whenBallLost: 'reagrupar' } };
     if (order === 'Fazer cera') return { ...t, inPossession: { ...t.inPossession, timeWasting: 'sempre', tempo: 'lento' } };
     if (order === 'Ligação direta') return { ...t, inPossession: { ...t.inPossession, passingDirectness: 'direto' }, inTransition: { ...t.inTransition, gkDistribution: 'longo' } };
@@ -632,7 +646,19 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
     if (local(b, side).x >= 84.29 && Math.abs(local(b, side).y - 50) <= 29.65) z.telemetry[side].shotsInBox++;
 
     const lastCross = z.lastPass?.to === q.p.id && z.time - z.lastPass.time <= STEP && (z.lastPass.aerialHeight ?? 0) >= .4;
-    const shotTrace=probabilityTrace(penalty ? 68 : 25,[{label:'Compostura sob pressão',deltaPct:(attr(q,'compostura')-12)*.75},{label:'Técnica do cabeceio',deltaPct:lastCross?(attr(q,'cabeceio')-attr(q,'finalizacao'))*1.4:0},{label:'Finalização base',deltaPct:q.p.attributes.finalizacao*1.55},...attrMods(q,'finalizacao',1.55,'Finalização'),{label:'Falta direta: 60% Faltas + 40% Finalização',deltaPct:directFreeKick?(extraAttributes(q.p.attributes).faltas-q.p.attributes.finalizacao)*.6*1.55:0},{label:'Qualidade da oportunidade (xG)',deltaPct:quality*33},{label:'Energia direta',deltaPct:(q.stam-80)*.08},{label:'Moral direta',deltaPct:(q.p.morale-70)*.03}],26,85);
+    const prepDrill = MATCH_PREP_DRILLS[(side === 'home' ? s.matchPrep?.homeDrill : s.matchPrep?.awayDrill) ?? 'nenhum'];
+    const trainFocus = (side === 'home' ? s.matchPrep?.homeTrainingFocus : s.matchPrep?.awayTrainingFocus) ?? 'balanceado';
+    const extraList = (side === 'home' ? s.matchPrep?.homeExtraSpecialists : s.matchPrep?.awayExtraSpecialists) ?? [];
+    const extraFocus = side === 'home' ? s.matchPrep?.homeExtraFocus : s.matchPrep?.awayExtraFocus;
+    const extraShotBonus = extraList.includes(q.p.id) && (
+      (directFreeKick && extraFocus === 'faltas') ||
+      (penalty && extraFocus === 'penaltis') ||
+      (!penalty && !directFreeKick && extraFocus === 'finalizacao')
+    ) ? 3.2 : 0;
+    const setPieceShotBonus = (directFreeKick || lastCross) ? prepDrill.setPieceBonusPct * 0.5 : 0;
+    const trailingOrDerby = s.isDerby || (side === 'home' ? s.homeGoals < s.awayGoals : s.awayGoals < s.homeGoals);
+    const focusShotBonus = trainFocus === 'tecnico' ? 0.9 : trainFocus === 'mental' && trailingOrDerby ? 1.3 : 0;
+    const shotTrace=probabilityTrace(penalty ? 68 : 25,[{label:'Compostura sob pressão',deltaPct:(attr(q,'compostura')-12)*.75},{label:'Técnica do cabeceio',deltaPct:lastCross?(attr(q,'cabeceio')-attr(q,'finalizacao'))*1.4:0},{label:'Finalização base',deltaPct:q.p.attributes.finalizacao*1.55},...attrMods(q,'finalizacao',1.55,'Finalização'),{label:'Falta direta: 60% Faltas + 40% Finalização',deltaPct:directFreeKick?(extraAttributes(q.p.attributes).faltas-q.p.attributes.finalizacao)*.6*1.55:0},{label:'Preparação & treino da semana',deltaPct:prepDrill.shotBonusPct+setPieceShotBonus+focusShotBonus+extraShotBonus},{label:'Qualidade da oportunidade (xG)',deltaPct:quality*33},{label:'Energia direta',deltaPct:(q.stam-80)*.08},{label:'Moral direta',deltaPct:(q.p.morale-70)*.03}],26,85);
     const onPct=shotTrace.finalPct;
     const sightlineThreat = penalty ? .76 : Math.min(.87, quality * onPct / 100 * .94);
     z.telemetry[side].shotThreat += sightlineThreat;
@@ -734,12 +760,28 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe ${short(opt.receiver.p)} como alvo`,b,{actorId:q.p.id,targetId:opt.receiver.p.id,trace:probabilityTrace(ws[idx]/candidateTotal*100,[]),outcome:'alvo escolhido',rule:'Sorteio contínuo ponderado entre opções contextuais (não é teste binário).'},candidateRoll*100,candidates.map((v,i)=>({label:v.receiver.p.name,weight:ws[i],pct:ws[i]/candidateTotal*100})));
     const skillKey = q.slot.macroHint === 'GOL' ? 'jogoComPes' : opt.cross ? 'cruzamento' : 'passe';
     const tempo = ['lento', 'normal', 'elevado', 'altissimo'].indexOf(ip.tempo);
-    const captain = all.find(a => a.a.side === q.a.side && a.p.id === t.setPieces.captainId);
-    const leadership = captain ? (setPieceScore(captain.p,'captainId') - 10) * .18 : 0;
+    const activeCap = resolveOnPitchCaptain(t, players(s, q.a.side), sent(s, q.a.side));
+    const leadership = activeCap ? (setPieceScore(activeCap,'captainId') - 10) * .18 : 0;
     const foot= q.p.preferredFoot==='Ambidestro'?0:opt.cross&&((localBForFoot(q.a,q.a.side)<50)===(q.p.preferredFoot==='Esquerdo'))?1.2:0;
     const simple = opt.length <= 16 && !opt.cross && !opt.air && opt.laneDistance >= 3.5 && opt.receiverSpace >= 3.5 && pressure >= 3.5;
     const pressers = all.filter(o => o.a.side !== q.a.side && d(o.a, b) < 4).length;
-    const passTrace = simple ? shortPassTrace(attr(q, skillKey), attr(q, 'decisoes'), q.stam) : probabilityTrace(92,[{label:'Gramado',deltaPct:opt.air?0:(s.homePitchQuality??0)*.55},{label:'Pé preferido',deltaPct:foot},{label:'Liderança do capitão',deltaPct:leadership},{label:'Familiaridade tática',deltaPct:(t.familiarity-75)*.07},{label:'Decisões base',deltaPct:(q.p.attributes.decisoes-12)*.35},...attrMods(q,'decisoes',.35,'Decisões'),{label:'Afinidade da função direta',deltaPct:(q.fit-65)*.045},{label:'Moral direta',deltaPct:(q.p.morale-70)*.025},{label:'Mando',deltaPct:q.a.side==='home'?(s.homeAdvantageBonus-1)*15:0},{label:'Escanteio / falta lateral: 60% Escanteios + 40% Cruzamento',deltaPct:(restartKind==='corner'||restartKind==='free_kick'&&opt.cross)?(extraAttributes(q.p.attributes).escanteios-q.p.attributes.cruzamento)*.6*1.2:0},{label:'Atributo de execução base',deltaPct:(q.p.attributes[skillKey]-12)*1.2},...attrMods(q,skillKey,1.2,'Execução'),{label:'Distância',deltaPct:-Math.max(0,opt.length-18)*.36},{label:'Corredor de passe ocupado',deltaPct:-Math.max(0,3.5-opt.laneDistance)*1.85},{label:'Pressão dupla',deltaPct:-Math.max(0,pressers-1)*3},{label:'Passe aéreo',deltaPct:opt.air?-3:0},{label:'Pressão rival',deltaPct:-Math.max(0,4-pressure)*3},{label:'Ritmo tático',deltaPct:-tempo*1.3},{label:'Energia direta',deltaPct:-(100-q.stam)*.055}],52,98);
+    const myDrill = MATCH_PREP_DRILLS[(q.a.side === 'home' ? s.matchPrep?.homeDrill : s.matchPrep?.awayDrill) ?? 'nenhum'];
+    const myFocus = (q.a.side === 'home' ? s.matchPrep?.homeTrainingFocus : s.matchPrep?.awayTrainingFocus) ?? 'balanceado';
+    const rivalRead = q.a.side === 'home' ? (s.matchPrep?.awayReadOfHome ?? 0) : (s.matchPrep?.homeReadOfAway ?? 0);
+    const exposedFlank = q.a.side === 'home' ? s.matchPrep?.homeExposedFlank : s.matchPrep?.awayExposedFlank;
+    const timedActive = s.timedOrder?.[q.a.side];
+    const invertedLive = Boolean(timedActive && s.minute <= timedActive.expiresMinute && timedActive.kind === 'inverter_lado');
+    const locPass = local(b, q.a.side);
+    const inExposedZone = exposedFlank
+      ? (exposedFlank === 'left' ? locPass.y < 36 : exposedFlank === 'right' ? locPass.y > 64 : locPass.y >= 34 && locPass.y <= 66)
+      : true;
+    const rivalPatternPenalty = !invertedLive && rivalRead > 0 && locPass.x < 55 && inExposedZone ? -rivalRead * 4.5 : 0;
+    const isSetPiecePass = restartKind === 'corner' || (restartKind === 'free_kick' && opt.cross);
+    const extraSpecList = (q.a.side === 'home' ? s.matchPrep?.homeExtraSpecialists : s.matchPrep?.awayExtraSpecialists) ?? [];
+    const extraSpecFocus = q.a.side === 'home' ? s.matchPrep?.homeExtraFocus : s.matchPrep?.awayExtraFocus;
+    const extraSetPieceBonus = isSetPiecePass && extraSpecList.includes(q.p.id) && (extraSpecFocus === 'escanteios' || extraSpecFocus === 'faltas') ? 3.5 : 0;
+    const prepPassDelta = myDrill.passBonusPct + (isSetPiecePass ? myDrill.setPieceBonusPct + extraSetPieceBonus : 0) + (myFocus === 'tatico' ? 0.8 : myFocus === 'tecnico' ? 0.6 : 0) + (invertedLive && opt.length > 22 ? 2.5 : 0);
+    const passTrace = simple ? shortPassTrace(attr(q, skillKey), attr(q, 'decisoes'), q.stam) : probabilityTrace(92,[{label:'Gramado',deltaPct:opt.air?0:(s.homePitchQuality??0)*.55},{label:'Pé preferido',deltaPct:foot},{label:'Liderança do capitão',deltaPct:leadership},{label:'Familiaridade tática',deltaPct:(t.familiarity-75)*.07},{label:'Preparo semanal & bola parada',deltaPct:prepPassDelta},{label:'Leitura rival da sua saída',deltaPct:rivalPatternPenalty},{label:'Decisões base',deltaPct:(q.p.attributes.decisoes-12)*.35},...attrMods(q,'decisoes',.35,'Decisões'),{label:'Afinidade da função direta',deltaPct:(q.fit-65)*.045},{label:'Moral direta',deltaPct:(q.p.morale-70)*.025},{label:'Mando',deltaPct:q.a.side==='home'?(s.homeAdvantageBonus-1)*15:0},{label:'Escanteio / falta lateral: 60% Escanteios + 40% Cruzamento',deltaPct:isSetPiecePass?(extraAttributes(q.p.attributes).escanteios-q.p.attributes.cruzamento)*.6*1.2:0},{label:'Atributo de execução base',deltaPct:(q.p.attributes[skillKey]-12)*1.2},...attrMods(q,skillKey,1.2,'Execução'),{label:'Distância',deltaPct:-Math.max(0,opt.length-18)*.36},{label:'Corredor de passe ocupado',deltaPct:-Math.max(0,3.5-opt.laneDistance)*1.85},{label:'Pressão dupla',deltaPct:-Math.max(0,pressers-1)*3},{label:'Passe aéreo',deltaPct:opt.air?-3:0},{label:'Pressão rival',deltaPct:-Math.max(0,4-pressure)*3},{label:'Ritmo tático',deltaPct:-tempo*1.3},{label:'Energia direta',deltaPct:-(100-q.stam)*.055}],52,98);
     const accuracy = passTrace.finalPct;
     const exec = rollD100(rng);
     const accurate = exec <= accuracy;
@@ -773,9 +815,13 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
     const travel = segmentDistance(keeper?.a ?? at, f.origin, at).dist;
     const reach = 1.95 + (keeper ? attr(keeper,'alcance') : skill) * .13 + Math.min(1.2, f.age) * 1.25;
     const reachModifier = keeper ? 1 + c((travel - reach) * .23, -.18, 1.1) : 1;
+    const studiedList = opp === 'home' ? (s.matchPrep?.homeStudiedTakers ?? []) : (s.matchPrep?.awayStudiedTakers ?? []);
+    const keeperStudiedPenalty = f.finishType === 'pênalti' && studiedList.includes(f.from);
+    const studiedMod = keeperStudiedPenalty ? 0.91 : 1;
     const goalTrace = keeper ? traceStages(goalBase, [
         { label: 'Reflexos efetivos do goleiro', value: keeperSkill },
         { label: 'Posição e tempo de reação do goleiro', value: keeperSkill * reachModifier },
+        ...(keeperStudiedPenalty ? [{ label: 'Goleiro estudou o cobrador (garrafa de análise)', value: keeperSkill * reachModifier * studiedMod }] : []),
     ], 2, 96) : probabilityTrace(100, [{ label: 'Gol vazio', deltaPct: 0 }]);
     const goalPct = goalTrace.finalPct;
     const roll = f.goalRoll ?? rollD100(rng);
@@ -938,6 +984,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         const own = q.a.side === f.side, base = own ? (f.simple && f.precise && q.p.id === f.target ? 105 : 93) : 60;
         const receptionTrace = probabilityTrace(base, [
             {label:'Antecipação base',deltaPct:(q.p.attributes.antecipacao-12)*1.3}, ...attrMods(q,'antecipacao',1.3,'Antecipação'),
+            {label:'Preparo defensivo / estudo rival',deltaPct:!own ? MATCH_PREP_DRILLS[(q.a.side==='home'?s.matchPrep?.homeDrill:s.matchPrep?.awayDrill)??'nenhum'].defenseBonusPct + ((q.a.side==='home'?s.matchPrep?.homeReadOfAway:s.matchPrep?.awayReadOfHome)??0)*2.5 : 0},
             {label:'Controle / marcação base',deltaPct:((own ? (q.p.attributes.primeiroToque ?? q.p.attributes.drible) : q.p.attributes.marcacao)-12)*.65}, ...attrMods(q,own?'primeiroToque':'marcacao',.65,'Primeiro toque / marcação'),
             {label:'Passe / desarme base',deltaPct:(q.p.attributes[own?'passe':'desarme']-12)*.45}, ...attrMods(q,own?'passe':'desarme',.45,'Passe / desarme'),
             {label:'Velocidade da bola',deltaPct:-speed*(f.simple && f.precise ? .12 : .32)}, {label:'Bola aérea',deltaPct:f.z>0?-8:0},
@@ -1037,7 +1084,8 @@ function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rn
     const def = defenders[0], op = def.t.outOfPossession;
     const intensity = op.pressingIntensity === 'extrema' ? .88 : op.pressingIntensity === 'alta' ? .65 : op.pressingIntensity === 'menor' ? .25 : .46;
     const insideBlock=local(b,def.a.side).x<=blockLimit(def.t)||d(def.a,b)<1.1;
-    const pressBase=intensity*STEP*2.4*100*(insideBlock?1:.52), determination=pressBase*(.85+def.p.attributes.determinacao*.0125), pressChance=determination*(s.pressEffect&&s.pressEffectSide===def.a.side?s.pressEffect.pressMult:1), pressRoll=rng();
+    const defDrill = MATCH_PREP_DRILLS[(def.a.side === 'home' ? s.matchPrep?.homeDrill : s.matchPrep?.awayDrill) ?? 'nenhum'];
+    const pressBase=intensity*STEP*2.4*100*(insideBlock?1:.52), determination=pressBase*(.85+def.p.attributes.determinacao*.0125), pressChance=determination*(s.pressEffect&&s.pressEffectSide===def.a.side?s.pressEffect.pressMult:1)*(1+defDrill.pressBonusPct/100), pressRoll=rng();
     if(s.auditEntries)recordAudit(s,z,def.a.side,'duel','Tentativa de iniciar desarme',b,{actorId:def.p.id,targetId:q.p.id,trace:traceStages(pressBase,[{label:'Determinação',value:determination},{label:'Efeito de coletiva',value:pressChance}]),outcome:pressRoll*100<=pressChance?'duelo iniciado':'não iniciou',rule:'Sorteio contínuo em %.'},pressRoll*100);
     if (pressRoll*100>pressChance) return false;
     const atk = (attr(q,'drible') + attr(q,'forca') * .50 + attr(q,'equilibrio') * .20 + attr(q,'decisoes') * .6);

@@ -2,6 +2,7 @@ import type { Club, Player, PlayerAttributes, TeamTactic } from './types';
 import { matchAttributes, matchReadiness } from './matchSkills';
 import { injuryRiskFor, recoveryFor } from './fitness';
 import { ROLES } from './roles';
+import { MATCH_PREP_DRILLS } from './tacticalIntel';
 
 const DAY = 86_400_000;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -103,7 +104,8 @@ function prepareInterval(club: Club, date: string) {
   const days = calendarDays(previous, through);
   club.preparationThrough = through;
   const intensity = plannedIntensity(club, through);
-  const workload = intensity === 'intensa' ? 1.35 : intensity === 'leve' ? .63 : 1;
+  const drillLoad = MATCH_PREP_DRILLS[club.matchPrepDrill ?? 'nenhum'].extraLoad;
+  const workload = (intensity === 'intensa' ? 1.35 : intensity === 'leve' ? .63 : 1) + drillLoad * 0.025;
   const medical = club.facilities.hospital.level;
   for (const p of club.players) {
     p.attributes = { ...matchAttributes(p.attributes), ...p.attributes };

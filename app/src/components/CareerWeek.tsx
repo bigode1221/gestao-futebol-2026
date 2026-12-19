@@ -9,18 +9,27 @@ export function CareerWeek({save, club, fixture, advance, update}: {
 }) {
   const [selected, select] = useState('');
   const today = save.currentDateIso;
-  const fixtures = [...save.fixtures,...save.cupFixtures].filter(f=>!f.played && [f.homeClubId,f.awayClubId].includes(club.id));
+  const fixtures = [...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])].filter(f=>!f.played && [f.homeClubId,f.awayClubId].includes(club.id));
+  const clubMeta = (id: string) =>
+    save.clubs.find(c=>c.id===id)
+    ?? save.world?.foreignClubs.find(c=>c.id===id)
+    ?? save.continentalState?.libertadores.participants.find(p=>p.clubId===id)
+    ?? save.continentalState?.sulAmericana.participants.find(p=>p.clubId===id);
   const days = Array.from({length:7},(_,i)=>{
     const date = addDays(today,i);
     const game = fixtures.find(f=>f.dateIso===date);
-    const rival = game && save.clubs.find(c=>c.id!==club.id && [game.homeClubId,game.awayClubId].includes(c.id));
+    const rivalId = game && (game.homeClubId===club.id?game.awayClubId:game.homeClubId);
+    const rival = rivalId ? clubMeta(rivalId) : undefined;
     const events:string[]=[];
-    if(game) events.push((game.competition==='cup'?'Copa':'Liga')+' · '+rival?.shortName+(game.homeClubId===club.id?' em casa':' fora'));
+    if(game){
+      const compLabel = game.competition==='cup'?'Copa':game.competition==='continental'?(game.continentalTier==='sul_americana'?'Sul-Cont.':'Libertadores'):'Liga';
+      events.push(compLabel+' · '+(rival?.shortName??'Rival')+(game.homeClubId===club.id?' em casa':' fora'));
+    }
     else if(date===club.lastMatchIso) events.push('Pós-jogo');
     else events.push('Treino · carga '+plannedIntensity(club,date));
     const trip = fixtures.find(f=>f.awayClubId===club.id && f.dateIso===addDays(date,1));
-    const host = trip && save.clubs.find(c=>c.id===trip.homeClubId);
-    if(host && host.city!==club.city) events.unshift('Viagem · '+host.city);
+    const host = trip && (save.clubs.find(c=>c.id===trip.homeClubId) ?? save.world?.foreignClubs.find(c=>c.id===trip.homeClubId));
+    if(host && host.city!==club.city) events.unshift('Viagem · '+host.city+(host.country!==club.country?` (${host.country})`:''));
     if(date.endsWith('-01')) events.push('Fechamento da folha');
     if(save.scoutAssignments?.some(j=>j.due===date)) events.push('Relatório de olheiro');
     for(const p of club.players) if(p.medical?.expected===date) events.push('Retorno previsto de '+p.name);

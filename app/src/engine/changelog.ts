@@ -4,6 +4,15 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.21.0',date:'2026-12-19',title:'Consequências no campo e Mundo ampliado (Etapas 4 e 5)',changes:[
+    'Análise inteligente de adversários (observações vs hipóteses, leitura rival de padrões repetidos, estudo de pênaltis pelo goleiro) e ensaios pré-jogo com tradeoffs ligados diretamente ao motor da partida.',
+    'Ordens táticas ao vivo de 10 minutos com comparativo antes/depois no relatório pós-jogo e sessões extras de especialistas no CT com controle de carga.',
+    'Mentoria expandida para até 3 grupos simultâneos, papel de Mentor Veterano, linhagens de gerações, ordem de capitães em campo e mentoria ativa nos clubes da IA.',
+    'Torcida por setor ligada às arquibancadas, cálculo real de retorno (ROI) de obras, setor ocioso para popular, mosaico incompleto e financiamento de obra via treino de portões abertos.',
+    'Memória completa da carreira: passagens, tags de reputação, Museu de Taças e Finais com destino dos elencos, rivalidades dinâmicas, projetos pessoais, Rever uma Escolha e Histórias Fixadas.',
+    'Mundo ampliado: pirâmide nacional com Série A, B e C (60 clubes com acesso e rebaixamento 4×4), Libertadores Continental e Sul-Continental integradas ao calendário, mercado internacional com 35 clubes estrangeiros e cláusulas de mais-valia na revenda.',
+    'Equilíbrio financeiro de longo prazo com premiação por mérito, diretrizes financeiras da IA, gerações da base, Centro de Excelência, ex-atletas virando comissão técnica e compactação de saves para celulares.',
+  ]},
   {version:'0.20.1',date:'2026-12-19',title:'Cenas da carreira',changes:[
     'Novas cenas de hotel, assinatura e despedida. Cenários, personagens e legendas renovados nas cenas do técnico.',
   ]},

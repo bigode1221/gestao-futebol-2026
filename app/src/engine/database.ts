@@ -130,11 +130,14 @@ const NATIONALITIES: Record<FaceRegion, string[]> = {
   asia: ['Japão', 'Coreia do Sul'],
 };
 
-interface SeedClubConfig {
+export interface SeedClubConfig {
   id: string;
   name: string;
   shortName: string;
   city: string;
+  country?: string;
+  stateUf?: string;
+  division?: 'A' | 'B' | 'C';
   stadium: string;
   primaryColor: string;
   secondaryColor: string;
@@ -142,7 +145,7 @@ interface SeedClubConfig {
   reputation: number;
   budgetMillions: number;
   managerName: string;
-  managerNationality: string;
+  managerNationality?: string;
   managerStars: 1 | 2 | 3 | 4 | 5;
   managerStyle: ManagerProfile['style'];
   formation: FormationId;
@@ -706,7 +709,7 @@ export function createDefaultClubs(): Club[] {
     const manager: ManagerProfile = {
       id: `mgr-${cfg.id}`,
       name: cfg.managerName,
-      nationality: cfg.managerNationality,
+      nationality: cfg.managerNationality ?? 'Brasil',
       stars: cfg.managerStars,
       style: cfg.managerStyle,
       preferredFormation: cfg.formation,
@@ -974,4 +977,68 @@ export function initializeAcademy(club: Club, year: number) {
   club.youthSub18 ??= academy(false);
   club.youthSub20 ??= academy(true);
   return ensureClubShirtNumbers(club);
+}
+
+export function buildClubFromSeed(cfg: SeedClubConfig, seedIndex: number, year: number, customPlayers?: Player[]): Club {
+  const players = customPlayers?.length ? customPlayers : generateSquad(cfg.id, cfg.reputation, seedIndex + 101);
+  const savedTactics = createSavedTactics(cfg.formation, players);
+  const tactic = savedTactics[0];
+  const usedDNAs: AvatarConfig[] = [];
+  const presAvatar = makePresidentAvatar(seedIndex, cfg.primaryColor, usedDNAs);
+  const mgrAvatar = generateUniqueCharacterDNA({
+    role: 'manager',
+    seed: (seedIndex + 1) * 547 + 19,
+    accentColor: cfg.primaryColor,
+    usedDNAs,
+  });
+  usedDNAs.push(mgrAvatar);
+  const asstAvatar = generateUniqueCharacterDNA({
+    role: 'assistant',
+    seed: (seedIndex + 1) * 823 + 37,
+    accentColor: cfg.primaryColor,
+    usedDNAs,
+  });
+  const specialties: Array<'Tática' | 'Defesa' | 'Ataque' | 'Transição'> = ['Tática', 'Defesa', 'Ataque', 'Transição'];
+  const club: Club = {
+    id: cfg.id,
+    name: cfg.name,
+    shortName: cfg.shortName,
+    city: cfg.city,
+    country: cfg.country ?? 'Brasil',
+    stateUf: cfg.stateUf,
+    division: cfg.division,
+    stadium: cfg.stadium,
+    primaryColor: cfg.primaryColor,
+    secondaryColor: cfg.secondaryColor,
+    badgeStyle: cfg.badgeStyle,
+    reputation: cfg.reputation,
+    budgetMillions: cfg.budgetMillions,
+    ticketPrice: Math.max(20, Math.round(45 + (cfg.reputation - 65) * 1.2)),
+    facilities: createInitialFacilities(cfg.reputation, cfg.budgetMillions),
+    trainingFocus: 'balanceado',
+    assistant: {
+      name: ASSISTANT_NAMES[seedIndex % ASSISTANT_NAMES.length],
+      stars: Math.max(2, Math.min(5, cfg.managerStars)) as 2 | 3 | 4 | 5,
+      specialty: specialties[seedIndex % specialties.length],
+      avatar: asstAvatar,
+    },
+    rivalClubIds: [],
+    presidentName: PRESIDENT_NAMES[seedIndex % PRESIDENT_NAMES.length],
+    presidentAvatar: presAvatar,
+    manager: {
+      id: `mgr-${cfg.id}`,
+      name: cfg.managerName,
+      nationality: cfg.managerNationality ?? 'Brasil',
+      stars: cfg.managerStars,
+      style: cfg.managerStyle,
+      preferredFormation: cfg.formation,
+      adaptability: cfg.managerStars * 4,
+      avatar: mgrAvatar,
+    },
+    players,
+    tactic,
+    savedTactics,
+    activeTacticIndex: 0,
+  };
+  return initializeAcademy(club, year);
 }

@@ -18,7 +18,7 @@ import type { Club, FormationId, IndividualInstruction, Mentality, Player, RoleI
 
 interface TacticsViewProps {
   club: Club;
-  competition?: 'league'|'cup';
+  competition?: 'league'|'cup'|'continental';
   subTab: string;
   onUpdateTactic: (tactic: TeamTactic) => void;
   onSwitchTacticPreset?: (index: number) => void;
@@ -1196,6 +1196,37 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               </select>
             </div>
           ))}
+          <div className="border-t border-slate-800 pt-2.5 space-y-2">
+            <div className="text-[10px] font-bold uppercase text-sky-400">Ordem da Braçadeira (2º e 3º Capitães)</div>
+            {[0, 1].map((idx) => {
+              const currentOrder = sp.captainOrder ?? [];
+              const val = currentOrder[idx] ?? '';
+              return (
+                <div key={idx} className="flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-slate-400">{idx + 2}º Capitão (assume se o titular sair)</span>
+                  <select
+                    value={val}
+                    onChange={(e) => {
+                      const nextOrder = [currentOrder[0] ?? '', currentOrder[1] ?? ''];
+                      nextOrder[idx] = e.target.value;
+                      updateSetPieces({ captainOrder: nextOrder.filter(Boolean) });
+                    }}
+                    className="bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-xs text-white w-52"
+                  >
+                    <option value="">Automático (maior liderança)</option>
+                    {[...club.players]
+                      .filter(p => p.id !== sp.captainId)
+                      .sort((a, b) => setPieceScore(b, 'captainId') - setPieceScore(a, 'captainId'))
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} ({p.macroPosition} · Lid {p.attributes.lideranca})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         <section className="bg-[#111929] border border-slate-800 rounded-xl p-4 space-y-2 text-xs">
