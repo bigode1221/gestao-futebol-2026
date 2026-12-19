@@ -59,7 +59,13 @@ import {
   enforceAntiCloneAcrossClubs,
   normalizeAvatarConfig,
 } from './characterDNA';
-import { buildClubsFromCommunityPack, createDefaultClubs, OFFICIAL_DEFAULT_PACK_META } from './database';
+import {
+  buildClubsFromCommunityPack,
+  createDefaultClubs,
+  getPackDivisionClubs,
+  OFFICIAL_DEFAULT_PACK_META,
+  packHasDivisions,
+} from './database';
 import {
   FACILITY_LIST,
   generateYouthIntakePlayers,
@@ -258,10 +264,28 @@ export function createNewGameSave(params: {
   customPack?: CommunityPackData | null;
   startingDivision?: DivisionId;
 }): GameSave {
-  const startDiv: DivisionId = params.customPack ? 'A' : (params.startingDivision ?? 'A');
-  const rawClubs = params.customPack
-    ? buildClubsFromCommunityPack(params.customPack)
-    : createClubsForDivision(startDiv, 2026);
+  const multiDivMod = Boolean(params.customPack && packHasDivisions(params.customPack));
+  const packUserClub = multiDivMod
+    ? params.customPack!.clubs.find((c) => c.id === params.userClubId)
+    : undefined;
+  const startDiv: DivisionId = multiDivMod
+    ? packUserClub?.division === 'A' || packUserClub?.division === 'B' || packUserClub?.division === 'C'
+      ? packUserClub.division
+      : (params.startingDivision ?? 'A')
+    : params.customPack
+    ? 'A'
+    : (params.startingDivision ?? 'A');
+  const rawClubs = (() => {
+    if (!params.customPack) return createClubsForDivision(startDiv, 2026);
+    if (multiDivMod) {
+      const divPackClubs = getPackDivisionClubs(params.customPack, startDiv);
+      if (divPackClubs.length >= 4 && divPackClubs.length % 2 === 0) {
+        return buildClubsFromCommunityPack(params.customPack, new Set(divPackClubs.map((c) => c.id)));
+      }
+      return createClubsForDivision(startDiv, 2026);
+    }
+    return buildClubsFromCommunityPack(params.customPack);
+  })();
   const activePackMeta = params.customPack ? params.customPack.meta : OFFICIAL_DEFAULT_PACK_META;
   const userClubSeed = rawClubs.find((c) => c.id === params.userClubId) ?? rawClubs[0];
 
@@ -324,7 +348,11 @@ export function createNewGameSave(params: {
     managerAvatar: avatar,
     use3DAvatars: false,
     userClubId: userClub.id,
-    leagueName: params.customPack ? activePackMeta.leagueName : DIVISION_META[startDiv].name,
+    leagueName: params.customPack
+      ? multiDivMod
+        ? `${activePackMeta.name} · ${DIVISION_META[startDiv].shortName}`
+        : activePackMeta.leagueName
+      : DIVISION_META[startDiv].name,
     seasonYear,
     currentDateIso: preparationStart,
     payroll: { through: preparationStart, accrued: {} },
@@ -369,6 +397,7 @@ export function createNewGameSave(params: {
     userDivision: startDiv,
     seasonYear,
     isCustomMod: Boolean(params.customPack),
+    customPack: params.customPack,
   });
   const cont = generateContinentalSeason(save, startIso);
   save.continentalState = cont?.state;
@@ -1201,8 +1230,13 @@ export function startNextSeason(save: GameSave): GameSave {
   // 4. Mercado internacional: evolução de clubes estrangeiros, compras e mais-valias (cláusulas de revenda!)
   rolloverForeignClubs(nextSave);
 
-  // 5. Pirâmide de divisões: concluir 38 rodadas em background, capturar G4 da Série A e aplicar acesso & rebaixamento 4x4!
-  simulateBackgroundDivisionsUpToRound(nextSave, 38, finalStandings);
+  // 5. Pirâmide de divisões: concluir todas as rodadas em background, capturar G4 da Série A e aplicar acesso & rebaixamento 4x4!
+  const maxDivRounds = Math.max(
+    38,
+    (nextSave.clubs.length - 1) * 2,
+    ...(['A', 'B', 'C'] as DivisionId[]).map((d) => Math.max(0, ((nextSave.world?.divisions[d]?.clubs.length ?? 20) - 1) * 2))
+  );
+  simulateBackgroundDivisionsUpToRound(nextSave, maxDivRounds, finalStandings);
   const prevSerieAStandings = nextSave.world?.userDivision === 'A'
     ? finalStandings
     : structuredClone(nextSave.world?.divisions.A.standings ?? []);

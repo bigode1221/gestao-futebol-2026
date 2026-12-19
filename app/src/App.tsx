@@ -207,7 +207,14 @@ export default function App() {
   useEffect(()=>{const fn=(e:Event)=>{const status=(e as CustomEvent).detail;setSaveWarning(status?.ok?'':status?.message??'Falha ao gravar.');};window.addEventListener('gestao-save-status',fn);return()=>window.removeEventListener('gestao-save-status',fn);},[]);
   const [savedOnDisk, setSavedOnDisk] = useState<GameSave | null>(() => loadSavedGame());
   const [activeSave, setActiveSave] = useState<GameSave | null>(null);
-  const [communityPacks, setCommunityPacks] = useState<CommunityPackData[]>(() => loadCommunityPacks());
+  const [communityPacks, setCommunityPacks] = useState<CommunityPackData[]>([]);
+  useEffect(() => {
+    let active = true;
+    void loadCommunityPacks()
+      .then((packs) => { if (active) setCommunityPacks((prev) => (prev.length ? prev : packs)); })
+      .catch(() => { if (active) setSaveWarning('Falha ao abrir a biblioteca de mods.'); });
+    return () => { active = false; };
+  }, []);
 
   const [section, setSection] = useState<SectionId>('inicio');
   const [subTab, setSubTab] = useState<string>('visao');
@@ -272,10 +279,11 @@ export default function App() {
     finally{busy.current=false;}
   };
   const checkpoint=async(save:GameSave,label:string)=>{try{await writeCheckpoint(save,'auto',label);}catch(e){setSaveWarning(`Checkpoint não gravado: ${e instanceof Error?e.message:String(e)}. Exporte o JSON em Meus saves.`);}};
-  const handleImportPack = (pack: CommunityPackData): boolean => {
-    // Persist first: never claim success when the mobile browser storage is full.
-    const next = [pack, ...loadCommunityPacks().filter(p => p.meta.id !== pack.meta.id)];
-    if (!saveCommunityPacks(next)) return false;
+  const handleImportPack = async (pack: CommunityPackData): Promise<boolean> => {
+    // Persist first in IndexedDB (with localStorage fallback): never claim success when storage fails.
+    const existing = await loadCommunityPacks();
+    const next = [pack, ...existing.filter(p => p.meta.id !== pack.meta.id)];
+    if (!(await saveCommunityPacks(next))) return false;
     setCommunityPacks(next);
     return true;
   };

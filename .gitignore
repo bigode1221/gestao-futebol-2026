@@ -3,6 +3,7 @@ dist/
 *.tsbuildinfo
 .env*
 !.env.workshop.example
+!.env.production
 *.keystore
 *.jks
 local.properties
