@@ -4,7 +4,9 @@ import {bookHotel} from '../src/engine/careerScenes';
 import {completeScene,order,queueMoment,rememberMoment,setFavorite,trainingGain} from '../src/engine/moments';
 import {briefing,recordMatchPage,promiseStatus} from '../src/engine/diary';
 import {createLiveMatch} from '../src/engine/matchEngine';
-import {migrateSave} from '../src/engine/storage';
+import {deflateSync,inflateSync,strToU8} from 'fflate';
+import {compressCareer,measureSaveFootprint} from '../src/engine/performance';
+import {loadSavedGame,migrateSave,saveGameNow} from '../src/engine/storage';
 import {addDays,advancePreparation,plannedIntensity} from '../src/engine/clubWeek';
 const s=createNewGameSave({managerName:'Lucas',managerNationality:'Brasil',userClubId:''});
 const f=getNextUserFixture(s)!;
@@ -74,4 +76,23 @@ club.tactic.familiarity=62;
 advancePreparation(club,visit);
 advancePreparation(club,visit);
 assert.equal(club.tactic.familiarity,62+trainingGain(club,morning)/2);
+// O formato de gravação anterior deve abrir, e o novo deve preservar todos os dados.
+const memory=new Map<string,string>();
+Object.defineProperty(globalThis,'localStorage',{value:{
+  getItem:(key:string)=>memory.get(key)??null,
+  setItem:(key:string,value:string)=>memory.set(key,value)
+}});
+Object.defineProperty(globalThis,'window',{value:{dispatchEvent:()=>true}});
+const slot='gestao_futebol_save_v1';
+const bytes=strToU8(JSON.stringify(history));
+const old=deflateSync(bytes,{level:1});
+memory.set(slot,'z:'+Buffer.from(old).toString('base64'));
+const restored=loadSavedGame()!;
+assert.deepEqual(restored.moments,JSON.parse(JSON.stringify(history.moments)));
+const packed=compressCareer(bytes);
+assert.equal(packed.length,measureSaveFootprint(history).compressedBytes);
+assert.deepEqual(inflateSync(packed),bytes);
+assert(saveGameNow(restored).ok);
+assert.equal(Buffer.from(memory.get(slot)!.slice(2),'base64').length,measureSaveFootprint(restored).compressedBytes);
+assert.deepEqual(loadSavedGame()?.moments,restored.moments);
 console.log('OK · diário, migração, repetição, promessas, treino compartilhado e decisões únicas');

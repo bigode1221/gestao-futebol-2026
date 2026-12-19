@@ -78,10 +78,15 @@ export function compactSaveForStorage(save: GameSave): void {
   }
 }
 
+// O teste de tamanho e o arquivo gravado devem sempre usar a mesma compressão.
+export function compressCareer(bytes: Uint8Array) {
+  return deflateSync(bytes, { level: 4 });
+}
+
 export function measureSaveFootprint(save: GameSave): SaveFootprint {
-  const json = JSON.stringify(save);
-  const rawBytes = strToU8(json).length;
-  const compressedBytes = deflateSync(strToU8(json), { level: 1 }).length;
+  const bytes = strToU8(JSON.stringify(save));
+  const rawBytes = bytes.length;
+  const compressedBytes = compressCareer(bytes).length;
   const allFixtures = [...save.fixtures, ...save.cupFixtures, ...(save.continentalFixtures ?? [])];
   const playersCount = save.clubs.reduce(
     (sum, c) => sum + c.players.length + (c.youthSub18?.length ?? 0) + (c.youthSub20?.length ?? 0),

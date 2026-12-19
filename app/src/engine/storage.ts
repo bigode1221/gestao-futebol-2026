@@ -16,13 +16,13 @@ import { createInitialFacilities } from './facilities';
 import { DEFAULT_MANAGER_AVATAR, generateCupRoundOf16 } from './seasonEngine';
 import { initCareerMemory } from './careerMemory';
 import { createInitialWorldState } from './worldDivisions';
-import { compactSaveForStorage } from './performance';
+import { compactSaveForStorage, compressCareer } from './performance';
 import type { CommunityPackData, GameSave } from './types';
 
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { inflateSync, strFromU8, strToU8 } from 'fflate';
 function encode(save:GameSave){
   compactSaveForStorage(save);
-  const bytes=deflateSync(strToU8(JSON.stringify(save)),{level:1});
+  const bytes=compressCareer(strToU8(JSON.stringify(save)));
   let data='';
   for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384));
   return 'z:'+btoa(data);
