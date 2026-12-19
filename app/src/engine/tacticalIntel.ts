@@ -1,3 +1,4 @@
+import {knowsScheme} from './legacyStories';
 import type {
   Club,
   Fixture,
@@ -309,7 +310,7 @@ export function evaluatePatternPredictability(
 
   // Former assistant coach knows old scheme until you change formation/directness
   let assistantReason = '';
-  if (formerAssistantBonus && recent.length > 0 && recent[recent.length - 1].formation === targetClub.tactic.formation) {
+  if (formerAssistantBonus) {
     base += 0.22;
     assistantReason = 'Ex-auxiliar no banco rival conhece bem o esquema habitual.';
   }
@@ -341,7 +342,7 @@ export function buildMatchPrepContext(
   away: Club
 ): MatchPreparationContext {
   const isFormerAsst = (mgrClub: Club, targetClub: Club) =>
-    Boolean(save?.careerMemory?.formerAssistants?.some(a => a.currentClubId === mgrClub.id && a.originClubId === targetClub.id));
+    knowsScheme(save,mgrClub,targetClub);
 
   const awayRead = evaluatePatternPredictability(home, away, fixture.dateIso, isFormerAsst(away, home));
   const homeRead = evaluatePatternPredictability(away, home, fixture.dateIso, isFormerAsst(home, away));
@@ -600,7 +601,7 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
     }));
 
   // Has rival learned OUR recurring exit pattern?
-  const isFormerAsst = Boolean(save.careerMemory?.formerAssistants?.some(a => a.currentClubId === oppClub.id && a.originClubId === userClub.id));
+  const isFormerAsst = knowsScheme(save,oppClub,userClub);
   const ourRead = evaluatePatternPredictability(userClub, oppClub, nextFixture?.dateIso ?? save.currentDateIso, isFormerAsst);
   const dominantFlank = patterns.length > 0 ? patterns[patterns.length - 1].dominantFlank : null;
   const recommendedDrill: MatchPrepDrill =

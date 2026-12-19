@@ -1,3 +1,5 @@
+import {legacyFilm} from './legacy';
+import {legacyTitles} from '../../legacyStories';
 import {standFilm} from './stands';
 import {stadiumTitles} from '../../stadiumStories';
 import {pitchFilm} from './pitch';
@@ -21,9 +23,14 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
   const travel=!fire&&!signed&&event.kind!=='farewell';
   const people=event.kind in clubTitles;
   const market=event.kind in marketTitles;
-  const paint=event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other):people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
+  const paint=event.kind in legacyTitles?legacyFilm(c,event,club,other):event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other):people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
   const cues:[number,CutsceneSoundKind][]=travel?
+    event.kind==='door'?[[.3,'footstep'],[.76,'footstep'],[1.59,'door'],[3.65,'footstep'],[4.28,'footstep'],[5.3,'door']]:
+    event.kind==='benches'?[[0,'murmur'],[.9,'handshake'],[1.49,'cloth'],[3.3,'cheer'],[4.19,'cloth']]:
+    event.kind==='photo'?[[.45,'murmur'],[1.32,'footstep'],[2.22,'footstep'],[3.31,'cloth'],[5.11,'flash']]:
+    event.kind==='generation'?[[.17,'cloth'],[1.39,'handshake'],[3.72,'cloth'],[4.77,'cheer']]:
+    event.kind==='roof'?[[0,'cheer'],[.55,'impact'],[1.86,'impact'],[2.43,'impact'],[3.4,'murmur'],[4.82,'cheer'],[5.75,'impact']]:
     event.kind==='opening'?[[.28,'impact'],[.93,'impact'],[2.4,'door'],[3.4,'cheer'],[5.28,'murmur']]:
     event.kind==='gates'?[[.24,'cloth'],[1.14,'footstep'],[2.46,'impact'],[3.6,'murmur'],[4.69,'cloth']]:
     event.kind==='banner'?[[.42,'cloth'],[1.65,'cloth'],[3.45,'cheer'],[4.88,'cloth']]:

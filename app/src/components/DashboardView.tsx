@@ -1,3 +1,4 @@
+import {drawFinalPhoto} from '../engine/cutscene/career/legacy';
 import { CareerWeek } from './CareerWeek';
 import {fixtureKickoff} from '../engine/fixtureTime';
 import React, {useState} from 'react';
@@ -316,6 +317,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             <span className="text-emerald-300 font-bold">{selectedTrophy.score ?? ''}</span>
                           </div>
                           {selectedTrophy.opponentName && <p className="text-slate-400">Adversário: {selectedTrophy.opponentName} · Capitão: {selectedTrophy.captainName ?? '—'}{selectedTrophy.captainWasAcademy ? ' (Base)' : ''}</p>}
+                          {selectedTrophy.photo&&<canvas className="w-full max-w-md mx-auto rounded-lg" width={960} height={540}
+                            aria-label={'Foto de '+selectedTrophy.clubName+' na final de '+selectedTrophy.year}
+                            ref={el=>{if(el&&selectedTrophy.photo)drawFinalPhoto(el,selectedTrophy.photo,resolveContinentalClub(save,selectedTrophy.clubId)??userClub)}}/>}
+                          {selectedTrophy.returnees&&<p className="text-emerald-200">Da foto de {selectedTrophy.photoYear} ainda no clube · {selectedTrophy.returnees.join(', ')||'Nenhum jogador'}</p>}
                           {selectedTrophy.decisiveGoal && <p className="text-amber-200">⚽ Lance decisivo: {selectedTrophy.decisiveGoal}</p>}
                           <div className="pt-1 border-t border-slate-800 space-y-0.5 text-[10px]">
                             <b className="text-sky-300 block">Escalação & Por onde andam hoje:</b>

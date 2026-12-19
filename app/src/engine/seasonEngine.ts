@@ -1,3 +1,4 @@
+import {afterLegacyGame,generationStory,leagueSecured} from './legacyStories';
 import {homeStories,rememberExpansion} from './stadiumStories';
 import {travelScene, departureScenes, planTrip, hotelNight, farewell} from './careerScenes';
 import {hashSeed} from './cutscene/scenes';
@@ -879,7 +880,11 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     // Etapa 4: Grava memória tática observada, relatório pós-jogo e histórico de carreira/rivalidades
     recordPostMatchTacticalMemory(nextSave, userFixtureCompleted, userLiveMatch);
     nextSave.lastMatchReport = buildPostMatchTacticalReport(userLiveMatch, userClub.id);
-    recordUserMatchMemory(nextSave, userFixtureCompleted, userClub, opponent);
+    recordUserMatchMemory(nextSave, userFixtureCompleted, userClub, opponent,userLiveMatch);
+    const rounds=2*(nextSave.clubs.length-1);
+    const secured=(s:GameSave)=>leagueSecured(calculateStandings(s.clubs,s.fixtures),userClub.id,rounds);
+    const wonHere=isUserHome&&userFixtureCompleted.competition==='league'&&round>rounds/2&&secured(nextSave)&&!secured(save);
+    afterLegacyGame(nextSave,userClub,userFixtureCompleted,userLiveMatch,wonHere);
 
     // 1. Bilheteria por setor (em casa) + Manutenção das Instalações + Avanço das Obras
     if (isUserHome) {
@@ -1093,6 +1098,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
 
     // 6. Mentoria estruturada (Etapa 4: grupos, papel de mentor veterano, transmissão de função e mentoria IA)
     const mentorLogs = processMentoringRound(nextSave, userClub);
+    generationStory(nextSave,userClub);
     for (const log of mentorLogs) {
       nextSave.socialPosts.unshift({
         id: `post-mentor-${round}-${nextSave.socialPosts.length}`,

@@ -9,7 +9,7 @@ const bursts=[
 ];
 export const explosions=bursts.map(([at])=>at);
 
-function rockets(c:Ctx,t:number,club:Club){
+export function rockets(c:Ctx,t:number,club:Club){
   c.save();c.globalCompositeOperation='lighter';
   bursts.forEach(([start,x,y,r],i)=>{
     const a=t-start;

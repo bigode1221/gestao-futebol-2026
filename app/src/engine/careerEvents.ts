@@ -358,6 +358,10 @@ export function generatePressConference(
   const ctx=getPressContextKind(save,userClub,nextOpponent,isDerby);
   const opp=nextOpponent;
   const selection=nextPressQuestion(save,userClub,opp,isDerby);
+  const stint=save.careerMemory?.stints.find(st=>st.clubId===opp.id);
+  if(nextFixture?.homeClubId===opp.id&&nextFixture.continentalStage!=='Final'&&stint?.exitReason==='dismissed'&&stint.dismissalGoal){
+    selection.question='Na sua saída do '+opp.shortName+', a meta era “'+stint.dismissalGoal+'”. O que muda ao voltar como visitante?';
+  }
   const labels: Record<PressContextKind, string> = {
     derby: `🔥 Coletiva Pré-Clássico vs ${opp.name}`,
     crise: `🚨 Coletiva em Momento de Crise vs ${opp.name}`,

@@ -1,3 +1,4 @@
+import {beforeLegacyGame} from './engine/legacyStories';
 import {observeMarketStories} from './engine/marketStories';
 import {observeClubStories} from './engine/clubStories';
 import { CareerScenes } from './components/CareerScenes';
@@ -536,14 +537,19 @@ export default function App() {
   const advance = async (until: string, mode?: 'live'|'quick') => {
     if (!nextFixture || busy.current) return;
     if (nextFixture.dateIso <= activeSave.currentDateIso) {
-      if (mode) setPreMatch(mode);
+      if (mode) {
+        const prepared=beforeLegacyGame(activeSave,nextFixture);
+        if(prepared!==activeSave)commitSave(prepared);
+        setPreMatch(mode);
+      }
       return;
     }
     busy.current = true;
     setProcessing(true);
     setAdvancing(true);
     try {
-      const {save} = await runSeasonTaskWithAudit({save:activeSave,until});
+      const {save:advanced} = await runSeasonTaskWithAudit({save:activeSave,until});
+      const save=mode&&advanced.currentDateIso===nextFixture.dateIso?beforeLegacyGame(advanced,nextFixture):advanced;
       commitSave(save);
       if (save.currentDateIso.slice(0,7) !== activeSave.currentDateIso.slice(0,7)) {
         await checkpoint(save, 'Virada do mês ' + save.currentDateIso.slice(0,7));
@@ -825,6 +831,7 @@ export default function App() {
     next.needsEmergencyMeeting = false;
     if(supportersCutsceneConfig) next.cutsceneSeen={...next.cutsceneSeen,supporters_meeting:(next.cutsceneSeen?.supporters_meeting??0)+1};
     next.emergencyChallenge = null;
+    next.voluntaryExit=true;
     next.firedFromClubName = userClub.name;
     next.pendingClubOffers = generateClubOffers(next, 'rebuild');
     commitSave(next);

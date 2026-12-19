@@ -1,3 +1,5 @@
+import {resolveOnPitchCaptain} from './mentoring';
+import type {LiveMatchState} from './matchEngine';
 import type { Club, ClubOffer, Fixture, GameSave, Player } from './types';
 import { calculateStandings } from './seasonEngine';
 import { availableCash } from './transferMarket';
@@ -55,6 +57,9 @@ export interface TrophyRecord {
   captainName?: string;
   captainWasAcademy?: boolean;
   lineup: TrophyLineupMember[];
+  photo?:import('./careerScenes').CareerScene;
+  photoYear?:number;
+  returnees?:string[];
 }
 
 export interface RivalryRecord {
@@ -120,6 +125,8 @@ export interface FormerAssistantRecord {
   originClubId: string;
   currentClubId: string;
   leftYear: number;
+  formation?:Club['tactic']['formation'];
+  directness?:Club['tactic']['inPossession']['passingDirectness'];
 }
 
 export interface SeasonArchiveSummary {
@@ -274,7 +281,7 @@ export function findOrCreateRivalry(save: GameSave, clubA: Club, clubB: Club): R
 }
 
 /** Updates manager stint stats, rivalries, and museum entries after a user match. */
-export function recordUserMatchMemory(save: GameSave, fixture: Fixture, userClub: Club, opponent: Club | undefined): void {
+export function recordUserMatchMemory(save: GameSave, fixture: Fixture, userClub: Club, opponent: Club | undefined, live?:LiveMatchState): void {
   const mem = initCareerMemory(save);
   const stint = activeStint(save);
   const isHome = fixture.homeClubId === userClub.id;
@@ -343,8 +350,13 @@ export function recordUserMatchMemory(save: GameSave, fixture: Fixture, userClub
       : fixture.continentalTier === 'sul_americana'
         ? 'Copa Sul-Continental'
         : 'Copa Libertadores Continental';
+    const tactic=live?(isHome?live.homeTactic:live.awayTactic):userClub.tactic;
+    const sent=live?(isHome?live.homeSentOff:live.awaySentOff):[];
+    const captain=resolveOnPitchCaptain(tactic,userClub.players,sent);
+    const finalTactic={...tactic,slots:tactic.slots.filter(slot=>!slot.playerId||!sent.includes(slot.playerId)),
+      setPieces:{...tactic.setPieces,captainId:captain?.id??null}};
     recordTrophyOrFinal(save, {
-      club: userClub,
+      club: {...userClub,tactic:finalTactic},
       competition: compName,
       won,
       opponentName: opponent?.name,
@@ -634,7 +646,8 @@ export function transitionManagerToClub(
   const newClub = next.clubs.find(c => c.id === newClubId);
   if (!newClub) return { save, assistantFeeM: 0 };
 
-  const exitReason = options?.exitReason ?? (next.firedFromClubName ? 'dismissed' : 'poached');
+  const exitReason = options?.exitReason ?? (next.voluntaryExit?'resigned':next.firedFromClubName?'dismissed':'poached');
+  delete next.voluntaryExit;
   const currentStint = activeStint(next);
   if (currentStint) {
     currentStint.endYear = next.seasonYear;
@@ -665,6 +678,8 @@ export function transitionManagerToClub(
         originClubId: oldClub.id,
         currentClubId: oldClub.id,
         leftYear: next.seasonYear,
+        formation:oldClub.tactic.formation,
+        directness:oldClub.tactic.inPossession.passingDirectness,
       });
     } else {
       const repNames = ['Eduardo Baptista', 'Rodrigo Santana', 'Cláudio Tencati', 'Thiago Carpini', 'Fábio Carille', 'Jair Ventura'];

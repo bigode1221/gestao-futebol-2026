@@ -12,7 +12,9 @@ export type CareerScene = {
   detail?:string; notes?:string[];
   disturbedId?:string; count?:number; total?:number; missing?:string; returnDate?:string;
   stand?:import('./stadiumStories').StadiumData;
-  kind:import('./stadiumStories').StadiumKind|import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
+  coach?:import('./types').AvatarConfig;
+  roster?:NonNullable<CareerScene['player']>[];
+  kind:import('./legacyStories').LegacyKind|import('./stadiumStories').StadiumKind|import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
   date:string;

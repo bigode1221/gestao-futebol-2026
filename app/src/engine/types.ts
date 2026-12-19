@@ -798,6 +798,8 @@ export interface GameSave {
   activePackMeta: CommunityPackMeta;
   clubs: Club[];
   shirtArchive?: import('./marketStories').ShirtRecord[];
+  legacySeen?:string[];
+  voluntaryExit?:boolean;
   marketSceneIds?: string[];
   clubStoryLog?: {stamp:string;seen:string[]};
   travelScenes?: { season:number; clubId:string; seen:string[] };

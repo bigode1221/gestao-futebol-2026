@@ -22,7 +22,7 @@ export function pitchText(e:CareerScene,second:boolean){
   return {title,speaker,caption};
 }
 
-function armband(c:Ctx,x:number,y:number,angle:number,scale:number){
+export function armband(c:Ctx,x:number,y:number,angle:number,scale:number){
   c.save();c.translate(x,y);c.rotate(angle);c.scale(scale,scale);
   rect(c,-51,-32,102,64,ink,12);
   rect(c,-47,-28,94,56,gradient(c,-47,0,47,0,'#ce7027',gold,'#ffe889','#d78321'),9);
