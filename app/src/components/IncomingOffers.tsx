@@ -1,3 +1,5 @@
+import {calendarDays} from '../engine/clubWeek';
+import {availableCash} from '../engine/transferMarket';
 import {useState} from 'react';
 import {ambitious, releaseOptions, respondBid, type BidAction} from '../engine/transferMarket';
 import {formatBrDate} from '../engine/seasonEngine';
@@ -22,6 +24,9 @@ export function IncomingOffers({save,club,update}:{save:GameSave;club:Club;updat
       const choice=options.find(o=>b.id+o.kind===review);
       const replacements=club.players.filter(p=>p.id!==player.id&&p.macroPosition===player.macroPosition&&!p.injuryDays&&!save.signedSales?.some(a=>a.playerId===p.id))
         .sort((a,b)=>b.overall-a.overall).slice(0,3);
+      const games=choice?[...save.fixtures,...save.cupFixtures,...save.continentalFixtures??[]].filter(f=>
+        !f.played&&[f.homeClubId,f.awayClubId].includes(club.id)&&(f.dateIso<choice.date||choice.kind==='mid'&&f.dateIso===choice.date)):[];
+      const salary=choice?calendarDays(save.currentDateIso,choice.date)*player.wageWeekly/7000:0;
       const respond=(action:BidAction)=>{
         const next=respondBid(save,b.id,action);
         setNotice(next===save?'Condições indisponíveis.':action==='counter'?'':action==='refuse'?'Proposta recusada.':action.startsWith('now')?'Venda concluída.':'Saída agendada.');
@@ -49,6 +54,12 @@ export function IncomingOffers({save,club,update}:{save:GameSave;club:Club;updat
             </label>
           )}
           <p>Saída e recebimento de {price(useSellOn && choice.sellOnFee ? choice.sellOnFee : choice.fee)}{useSellOn && choice.sellOnPct ? ` + ${choice.sellOnPct}% mais-valia` : ''} em {formatBrDate(choice.date)}{choice.kind==='mid'?' após a rodada':''}. Até lá, o atleta joga e recebe R$ {player.wageWeekly} mil por semana.</p>
+          <div className="bg-slate-950/60 p-2 rounded space-y-1 text-slate-200">
+            <b className="text-emerald-200">Impacto da decisão</b>
+            <p>Caixa livre hoje · {price(availableCash(save,club))} · Salário estimado até a saída · {price(salary)}</p>
+            <p>{games.length} jogos já marcados antes da saída · {games.filter(f=>f.competition!=='league').length} de copa ou continental.</p>
+            {useSellOn&&choice.sellOnPct&&choice.sellOnFee&&<p>Para igualar a proposta integral, o comprador precisaria revender por {price(choice.sellOnFee+(choice.fee-choice.sellOnFee)*100/choice.sellOnPct)}. Sem revenda com lucro, não entra parcela extra.</p>}
+          </div>
           <p>Opções no setor · {replacements.map(p=>p.name+' ('+p.overall+')').join(', ')||'Sem reposição disponível'}</p>
           <button className="rounded bg-emerald-400 text-slate-950 font-bold p-2" onClick={()=>respond((useSellOn && choice.sellOnPct ? `${choice.kind}_sellon` : choice.kind) as BidAction)}>Confirmar venda</button>
           <button className="ml-3" onClick={()=>{setReview('');setUseSellOn(false);}}>Cancelar</button>

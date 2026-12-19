@@ -1,3 +1,4 @@
+import {CareerDiary,Desk} from './CareerDiary';
 import {drawFinalPhoto} from '../engine/cutscene/career/legacy';
 import { CareerWeek } from './CareerWeek';
 import {fixtureKickoff} from '../engine/fixtureTime';
@@ -94,6 +95,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return rB - rA;
   })[0];
 
+  if(subTab==='diario')return <CareerDiary s={save} go={onNavigate} update={onUpdate}/>;
   if (subTab === 'perfil') {
     const userRow = standings.find((r) => r.clubId === userClub.id);
     const power = getBargainingPower(save.managerLevel);
@@ -524,6 +526,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Visão Geral (Dashboard estilo FM26/27 idêntico à referência em paisagem!)
   return (
     <div className="h-full flex flex-col overflow-y-auto">
+    <Desk s={save} c={userClub} f={nextFixture} go={onNavigate}/>
     {week}
     <div className="flex-1 min-h-[490px] grid grid-cols-12 grid-rows-12 gap-2.5">
       {/* Esquerda (4 cols, 7 rows): Classificação */}

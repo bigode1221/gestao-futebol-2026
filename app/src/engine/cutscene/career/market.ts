@@ -67,7 +67,7 @@ function workbench(c:Ctx,team:Club){
   for(let j=0;j<42;j++)rect(c,0,-165+j*9,j%5?9:20,2,ink);c.restore();
 }
 
-export function marketFilm(c:Ctx,e:CareerScene,team:Club,rival:Club){
+export function marketFilm(c:Ctx,e:CareerScene,team:Club,rival:Club,soft=false){
   const p=e.player!,name=last(p.name);
   const crew=team.players.find(a=>a.faceSeed!==p.faceSeed)??p;
   const photo=e.kind==='photographer',replacement=e.kind==='successor';
@@ -94,7 +94,7 @@ export function marketFilm(c:Ctx,e:CareerScene,team:Club,rival:Club){
         const px=1100-476*enter,py=408-133*raise+5*Math.sin(u*5);
         playerCutout(c,team,p,u,px,172,1.42,'speak',{x:px+116,y:py+42},{x:px-116,y:py+42});
         jersey(c,team,name,p.shirtNumber,px,py,.85,.03*Math.sin(u*4));
-        for(const at of [1.37,2.37])glow(c,x,y-62,611,'#d9faff',.94*Math.exp(-((u-at)**2)/.008));
+        if(!soft)for(const at of [1.37,2.37])glow(c,x,y-62,611,'#d9faff',.94*Math.exp(-((u-at)**2)/.008));
       }
     }else if(replacement){
       if(!second){

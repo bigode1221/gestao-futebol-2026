@@ -1,3 +1,4 @@
+import {queueMoment} from './moments';
 import type {Club,Fixture,GameSave,Player} from './types';
 import type {CareerScene} from './careerScenes';
 import type {LiveMatchState} from './matchEngine';
@@ -13,7 +14,7 @@ function show(s:GameSave,kind:LegacyKind,key:string,date:string,data:Partial<Car
   if(s.legacySeen?.includes(id))return;
   s.legacySeen=[...s.legacySeen??[],id].slice(-96);
   const event:CareerScene={otherId:s.userClubId,...data,id,kind,date};
-  if(s.cutsceneMode!=='desligadas')s.stories=[...s.stories??[],event];
+  queueMoment(s,event);
   return event;
 }
 

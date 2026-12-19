@@ -212,7 +212,7 @@ export function respondBid(save:GameSave,id:string,action:BidAction) {
   s.signedSales=[...s.signedSales??[],{id,playerId,buyerId,buyerName:bid.buyerName,isForeign:bid.isForeign,sellerId,fee:finalFee,date:selected.date,sellOnPct}];
   closeBid(s,bid,'Assinada');
   if(baseKind==='now')settleSales(s);
-  else if(!bid.isForeign) story(s,'signed',s.clubs.find(c=>c.id===sellerId)!.players.find(p=>p.id===playerId)!,buyerId,selected.date,id);
+  else story(s,'signed',s.clubs.find(c=>c.id===sellerId)!.players.find(p=>p.id===playerId)!,buyerId,selected.date,id);
   return s;
 }
 

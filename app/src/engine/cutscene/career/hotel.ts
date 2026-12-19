@@ -135,19 +135,28 @@ function bedroom(c:Ctx,t:number){
   }
   glow(c,480,354,259,'#f85f40',.27,98);glow(c,476,447,226,'#f55c33',.21,31);
 }
-export function hotel(c:Ctx,host:Club,club:Club,disturbedId?:string){
+export function hotel(c:Ctx,host:Club,club:Club,disturbedId?:string,soft=false,
+  sleeper?:import('../../careerScenes').CareerScene['player'],mate?:import('../../careerScenes').CareerScene['player']){
   const sky=layer(c,skyline),building=layer(c,facade);
   return (t:number)=>{
     const inside=t<1.8;
     zoom(c,inside?1+t*.045:1+(t-1.8)*.014,470,220);
-    sky();rockets(c,t,host);
-    const player=club.players.find(p=>p.id===disturbedId)??club.players[0];
+    sky();if(!soft)rockets(c,t,host);
+    const player=sleeper??club.players.find(p=>p.id===disturbedId)??club.players[0];
     if(inside){bedroom(c,t);return;}
     if(t>=5.25&&player){
-      bedroom(c,t*.1);
-      rect(c,0,0,960,540,'#090f25ba');
-      playerCutout(c,club,player,t-5.25,481,205+60*(1-ease((t-5.25)/.58)),1.98,'tired');
-      glow(c,222,250,287,'#fa8240',.16+.09*Math.cos(t*6));
+      const u=t-5.25,open=ease(u/.72);
+      rect(c,0,0,960,540,gradient(c,0,0,0,530,'#13152b','#444063','#161830'));
+      rect(c,0,224,960,34,'#ae7150');rect(c,0,405,960,135,'#111326');
+      for(const x of [116,575]){
+        rect(c,x-8,44,257,366,'#0c0d1f',6);
+        rect(c,x,54,241,351,x===116?'#ffcb87':'#382335');
+        rect(c,x,54,x===116?239-204*open:241,351,gradient(c,x,54,x+180,410,'#855646','#402238'));
+        rect(c,x+86,68,69,29,'#19142a',5);label(c,x===116?'307':'308',x+120,89,19,'#ffe3ba');
+      }
+      glow(c,265,270,186,'#ffc273',.36*open,203);
+      if(mate)playerCutout(c,club,mate,u+.62,713-83*ease((u-.32)/1.24),209,1.26,'tired');
+      playerCutout(c,club,player,u,244+126*open,205+41*(1-open),1.48,'tired');
       return;
     }
     building();facade(c,t);street(c,host,t);

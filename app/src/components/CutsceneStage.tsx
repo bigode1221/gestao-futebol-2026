@@ -43,6 +43,7 @@ export interface CutsceneStageProps {
   presidentAvatar?: AvatarConfig;
   presidentName?: string;
   brand: ClubBrandInfo;
+  filmOptions?:import('../engine/moments').FilmOptions;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onDone: () => void;
@@ -103,7 +104,7 @@ function camera(c: CanvasRenderingContext2D, x: number, y: number, s: number) {
 }
 
 function flashAt(f: Frame, reduced: boolean) {
-  return reduced
+  return reduced||f.softLight
     ? 0
     : Math.max(
         0,
@@ -499,6 +500,7 @@ export function renderCutsceneFrame(params: {
   w: number;
   h: number;
   config: CutsceneStageConfig;
+  softLight?:boolean;
   clampedMs: number;
   coachDNA: NormalizedCharacterDNA;
   coachName: string;
@@ -770,7 +772,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
   presidentAvatar,
   presidentName,
   brand,
-  soundEnabled,
+  soundEnabled,filmOptions,
   onToggleSound,
   onDone,
   conversation,
@@ -787,6 +789,9 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
   const [ready, setReady] = useState(false);
   const [secondBeat, setSecondBeat] = useState(false);
   const hold = useRef(false);
+  const paused=useRef(false);
+  const [isPaused,setPaused]=useState(false);
+  const [captions,setCaptions]=useState(filmOptions?.captions!==false);
   const action = useRef(pressAction);
   action.current = pressAction;
   const mood = useRef(conversationMood);
@@ -861,7 +866,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
 
     const tick = (now: number) => {
       if (done.current) return;
-      if (document.hidden) {
+      if (document.hidden||paused.current&&!hold.current) {
         last = now;
         raf = requestAnimationFrame(tick);
         return;
@@ -877,7 +882,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
           if (ms >= cue.at && !fired.has(i)) {
             fired.add(i);
             if (!reducedMotion.matches && ms - cue.at < 150 && (cue.sound !== 'handshake' || presDNA)) {
-              playCutsceneSound(cue.sound, sound.current);
+              playCutsceneSound(cue.sound, sound.current,filmOptions?.volume);
             }
           }
         }
@@ -890,7 +895,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
       if (previousAction !== action.current) {
         previousAction = action.current;
         actionStart = idle;
-        if (previousAction === 'rude') playCutsceneSound('flash', sound.current);
+        if (previousAction === 'rude') playCutsceneSound('flash', sound.current,filmOptions?.volume);
       }
       const scene = held
         ? {
@@ -915,7 +920,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
           ctx,
           w,
           h,
-          config: scene,
+          config: scene,softLight:filmOptions?.softLight,
           clampedMs: at,
           coachDNA,
           coachName,
@@ -996,6 +1001,8 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
         />
         {!ready && (
           <FilmOverlay
+            captions={captions} onCaptions={()=>setCaptions(!captions)}
+            paused={isPaused} onPause={()=>{paused.current=!paused.current;setPaused(paused.current)}}
             location={config.title}
             speaker={speaker}
             caption={caption}

@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.22.0',date:'2026-12-19',title:'Diário da carreira e bastidores do clube',changes:[
+    'O Diário reúne partidas, promessas e cenas por clube e data. Marque favoritas e reveja escolhas sem repetir seus efeitos.',
+    'A página inicial aponta propostas, riscos e pendências do elenco. A agenda mostra saídas e visitas ao CT, e a preparação relembra promessas antes de escalar.',
+    'Galeria com 40 cenas, busca e sequência opcional. Controles de pausa, reinício, legendas, volume e redução de clarões.',
+    'A despedida leva em conta partidas continentais. A comemoração da Copa usa o resultado da final e o hotel respeita o caixa livre.'
+  ]},
   {version:'0.21.0',date:'2026-12-19',title:'Consequências no campo e Mundo ampliado (Etapas 4 e 5)',changes:[
     'Análise inteligente de adversários (observações vs hipóteses, leitura rival de padrões repetidos, estudo de pênaltis pelo goleiro) e ensaios pré-jogo com tradeoffs ligados diretamente ao motor da partida.',
     'Ordens táticas ao vivo de 10 minutos com comparativo antes/depois no relatório pós-jogo e sessões extras de especialistas no CT com controle de carga.',

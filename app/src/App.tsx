@@ -1,3 +1,5 @@
+import {promiseStatus} from './engine/diary';
+import {wetPitch} from './engine/stadiumStories';
 import {beforeLegacyGame} from './engine/legacyStories';
 import {observeMarketStories} from './engine/marketStories';
 import {observeClubStories} from './engine/clubStories';
@@ -114,6 +116,7 @@ const NAV_ITEMS: Array<{
     icon: Home,
     subTabs: [
       { id: 'visao', label: 'Visão Geral' },
+      { id: 'diario', label: 'Diário' },
       { id: 'perfil', label: 'Perfil & Diretoria' },
       { id: 'agenda', label: 'Agenda' },
     ],
@@ -461,7 +464,7 @@ export default function App() {
     if (hadNext && !hasNext) {
       const table = calculateStandings(updated.clubs, updated.fixtures);
       const rank = table.findIndex((r) => r.clubId === updated.userClubId) + 1;
-      const cupFinal = updated.fixtures.find(
+      const cupFinal = updated.cupFixtures.find(
         (f) => f.competition === 'cup' && f.cupStage === 'Final' && f.played
       );
       const wonCup =
@@ -473,12 +476,15 @@ export default function App() {
             ((cupFinal.awayGoals ?? 0) > (cupFinal.homeGoals ?? 0) ||
               (cupFinal.penaltyAway ?? 0) > (cupFinal.penaltyHome ?? 0))));
 
-      if (rank === 1 || wonCup) {
+      const promoted=updated.world?.pyramidEnabled&&updated.world.userDivision!=='A'&&rank<=4;
+      const continental=updated.careerMemory?.museum.some(m=>m.clubId===updated.userClubId&&m.year===updated.seasonYear&&m.won);
+      if(updated.stories?.some(e=>e.kind==='roof'||e.kind==='airport'))return;
+      if (rank === 1 || wonCup || continental || promoted) {
         enqueueEventCutscene(updated, clubSnap, 'season_celebration', {
           eventId: `celeb-${updated.seasonYear}-${clubSnap.id}`,
-          achievement: 'title',
+          achievement: rank===1||wonCup||continental?'title':'promotion',
         });
-      } else if (rank >= updated.clubs.length - 3) {
+      } else if (updated.world?.pyramidEnabled&&updated.world.userDivision!=='C'&&rank >= updated.clubs.length - 3) {
         enqueueEventCutscene(updated, clubSnap, 'season_crisis', {
           eventId: `releg-${updated.seasonYear}-${clubSnap.id}`,
           crisisReason: 'relegation',
@@ -942,9 +948,11 @@ export default function App() {
             <span>Estilo <b>{rival.manager.style}</b></span>
             <span>Desfalques previstos <b>{preparedClub(rival,nextFixture.dateIso).players.filter(p=>!canBeSelected(p)||suspended(p,nextFixture.competition)).length}</b></span>
           </div>}
+          {wetPitch(nextFixture)&&<p className="prematch-warning">Choveu no estádio. Drenagem {(nextFixture.homeClubId===userClub.id?userClub:rival)?.campus?.pitch?.level??0}/3 · o gramado afeta os dois times.</p>}
+          {userClub.sleepLoss?.date===nextFixture.dateIso&&<p className="prematch-warning">Madrugada no hotel · −3 de energia já considerados para {prepared.players.filter(p=>userClub.sleepLoss?.ids.includes(p.id)).map(p=>p.name).join(', ')}.</p>}
           <ClubPreparation club={userClub} fixture={nextFixture} opponent={rival} compact/>
           {activeSave.playerMessages.filter(m=>m.chosenPromise==='play_next'||m.chosenPromise==='rest_next').map(m=>
-            <p className="prematch-warning" key={m.id}>Promessa a {m.playerName} · {m.chosenPromise==='play_next'?'começar como titular':'começar no banco'} no próximo jogo em que estiver disponível.</p>)}
+            <p className="prematch-warning" key={m.id}>Promessa a {m.playerName} · {m.chosenPromise==='play_next'?'começar como titular':'começar no banco'} · {promiseStatus(prepared,nextFixture,m.playerId,m.chosenPromise==='play_next')}.</p>)}
           <h3>Escalação atual</h3><LineupPresetBar active={userClub.activeLineupPreset} onChange={handleLineupPreset}/><div className="prematch-lineup">{starters.map(({slot,player},i)=><div key={i}><small>{slot.label}</small><span>{player ? `#${player.shirtNumber ?? '—'} ${player.name}` : 'Sem atleta'}</span><b>{player?player.injuryDays>0?'Lesionado':!canBeSelected(player)?'Poupado':suspended(player,nextFixture.competition)?'Suspenso':`${Math.round(player.stamina-travel)}%`:'—'}</b></div>)}</div></div>
           <footer><button onClick={()=>{setPreMatch(null);handleNavigate('taticas','campinho');}}>Revisar escalação</button><button className="prematch-primary" onClick={confirmPreMatch}>{unavailable.length?'Substituir só neste jogo e iniciar':preMatch==='live'?'Iniciar partida ao vivo':'Confirmar simulação'}</button></footer>
         </section></div>;
@@ -952,7 +960,7 @@ export default function App() {
 
       {/* CUTSCENE DE EVENTO (Apresentação, Pós-Reunião, Demissão, Título, Crise) */}
       {activeCutscene && (
-        <CutsceneStage venue={sceneVenue}
+        <CutsceneStage filmOptions={activeSave.filmOptions} venue={sceneVenue}
           config={activeCutscene.config}
           coachAvatar={activeSave.managerAvatar}
           coachName={activeSave.managerName}
@@ -1272,6 +1280,7 @@ export default function App() {
               onImportPack={handleImportPack}
               onToggleFacepack={(enabled) => commitSave({ ...activeSave, facepackEnabled: enabled })}
               onToggle3DAvatars={(enabled) => commitSave({ ...activeSave, use3DAvatars: enabled })}
+              onFilmChange={patch=>commitSave({...activeSave,filmOptions:{...activeSave.filmOptions,...patch}})}
               onUpdateCutsceneMode={(cutsceneMode) => commitSave({ ...activeSave, cutsceneMode })}
               onToggleSound={(soundEnabled) => commitSave({ ...activeSave, soundEnabled })}
               onToggleEngineAudit={(showEngineAuditLog) => commitSave({ ...activeSave, showEngineAuditLog })}

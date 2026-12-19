@@ -1,3 +1,4 @@
+import {queueMoment} from './moments';
 import type {GameSave,Player} from './types';
 import type {CareerScene} from './careerScenes';
 
@@ -14,14 +15,14 @@ export function observeMarketStories(prev:GameSave,next:GameSave){
   const prior=new Map(old.players.map(p=>[p.id,p]));
   const roster=new Map(club.players.map(p=>[p.id,p]));
   const emit=(kind:MarketKind,p:Player,extra:Partial<CareerScene>={})=>{
-    if(next.cutsceneMode==='desligadas')return;
+
     const id=[club.id,next.seasonYear,kind,p.id].join('/');
     const seen=next.marketSceneIds??[];
     if(seen.includes(id))return;
     next.marketSceneIds=[...seen,id].slice(-80);
     const {name,region,faceSeed,isNewgen,shirtNumber}=p;
-    next.stories=[...next.stories??[],{otherId:club.id,date:next.currentDateIso,...extra,kind,id,
-      player:{name,region,faceSeed,isNewgen,shirtNumber}}];
+    queueMoment(next,{otherId:club.id,date:next.currentDateIso,...extra,kind,id,
+      player:{name,region,faceSeed,isNewgen,shirtNumber}});
   };
   // Guardar o número antes que a numeração do destino seja aplicada.
   for(const p of old.players){

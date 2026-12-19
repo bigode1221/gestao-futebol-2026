@@ -141,7 +141,7 @@ function night(c:Ctx,team:Club){
   rect(c,255,326,450,70,ink,9);badge(c,team,302,360,57);label(c,plan.name,502,367,25,white,314);
 }
 
-export function legacyFilm(c:Ctx,e:CareerScene,team:Club,rival:Club){
+export function legacyFilm(c:Ctx,e:CareerScene,team:Club,rival:Club,soft=false){
   const k=e.kind,a=e.player!,b=e.partner!;
   const arena=k==='door'?null:layer(c,d=>stadium(d,team,venuePlan(team)));
   const first=k==='generation'?layer(c,d=>pitch(d,team,false)):k==='roof'?layer(c,d=>night(d,team)):arena;
@@ -163,7 +163,7 @@ export function legacyFilm(c:Ctx,e:CareerScene,team:Club,rival:Club){
       rect(c,0,0,960,530,white);c.save();c.beginPath();c.rect(17,16,926,457);c.clip();
       arena?.();group(c,e,team,Math.min(1.81,u));c.restore();
       label(c,e.detail+'  ·  '+e.date.slice(0,4),480,511,24,ink);c.restore();
-      rect(c,0,0,960,540,'rgba(255,255,255,'+Math.max(0,1-Math.abs(u-1.91)*6)+')');
+      if(!soft)rect(c,0,0,960,540,'rgba(255,255,255,'+Math.max(0,1-Math.abs(u-1.91)*6)+')');
     }else if(k==='generation'){
       const give=ease((u-.39)/1.51);
       if(!second){
@@ -179,6 +179,7 @@ export function legacyFilm(c:Ctx,e:CareerScene,team:Club,rival:Club){
         rect(c,244,355,472,43,ink,7);label(c,[e.detail,a.name,b.name].join('  →  '),480,384,21,gold,441);
       }
     }else if(!second){
+      if(soft)return;
       rockets(c,u,team);c.save();c.translate(960,0);c.scale(-1,1);rockets(c,u+.54,team);c.restore();
     }else{
       wavingStands(c,team,t);

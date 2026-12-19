@@ -1,3 +1,4 @@
+import {shortTraining,trainingGain} from './moments';
 import type { Club, Player, PlayerAttributes, TeamTactic } from './types';
 import { matchAttributes, matchReadiness } from './matchSkills';
 import { injuryRiskFor, recoveryFor } from './fitness';
@@ -80,7 +81,7 @@ function progressPlayer(p:Player,club:Club,days:number,workload:number,academy=f
 }
 
 export function plannedIntensity(club: Club, date: string): WeekIntensity {
-  if (club.restAfterPromotion===date) return 'leve';
+  if (shortTraining(club,date)) return 'leve';
   if (club.easeShortWeeks && club.recoveryUntil && date <= club.recoveryUntil) return 'leve';
   return club.weekIntensity ?? 'equilibrada';
 }
@@ -129,7 +130,7 @@ function prepareInterval(club: Club, date: string) {
   }
   if (days) {
     for(const p of [...club.youthSub18??[],...club.youthSub20??[]])progressPlayer(p,club,Math.min(days,21),1,true);
-    const gain = days * (club.restAfterPromotion===through?.5:1) * (club.trainingFocus === 'tatico' ? .86 : .34) * (.7 + club.facilities.training.level * .11);
+    const gain = days * trainingGain(club,through);
     const plans = new Set([club.tactic, ...club.savedTactics ?? []]);
     for (const plan of plans) plan.familiarity = Math.min(99, plan.familiarity + gain);
   }

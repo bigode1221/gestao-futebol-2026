@@ -1,3 +1,5 @@
+import {availableCash} from './transferMarket';
+import {queueMoment} from './moments';
 import {simulateSectorAttendance} from './sectorAttendance';
 import type {Club, Fixture, GameSave, Player} from './types';
 import {hashSeed} from './cutscene/scenes';
@@ -29,9 +31,10 @@ export function planTrip(s:GameSave,f:Fixture) {
   const derby=f.isDerby||club.rivalClubIds.includes(host.id);
   if(!derby && f.competition!=='cup')return;
   s.trip={fixtureId:f.id,hostId:host.id,risk:derby?35:25};
-  if(s.hotelPreference)bookHotel(s,s.hotelPreference);
+  if(s.hotelPreference&&hotelCost(s.hotelPreference)<=(s.hotelLimit??80))bookHotel(s,s.hotelPreference);
 }
 
+export const hotelCost=(hotel:NonNullable<Trip['hotel']>)=>hotel==='central'?30:hotel==='reserved'?80:0;
 export function bookHotel(s:GameSave,hotel:NonNullable<Trip['hotel']>) {
   const trip=s.trip;
   if(!trip||trip.hotel)return;
@@ -41,12 +44,12 @@ export function bookHotel(s:GameSave,hotel:NonNullable<Trip['hotel']>) {
     if(!host)return;
     trip.hotel=hotel;
     const date=addDays(s.currentDateIso,7);
-    s.ctVisits=[...(s.ctVisits??[]).filter(v=>v.date>=s.currentDateIso),{clubId:club.id,guest:host.shortName,date}];
+    club.trainingGuests=[...(club.trainingGuests??[]).filter(v=>v.date>=s.currentDateIso),{guest:host.shortName,date}];
     travelScene(s,'partner',trip.fixtureId,host.id,{returnDate:date});
     return;
   }
-  const cost=hotel==='central'?.03:.08;
-  if(hotel==='reserved'&&club.budgetMillions<cost)return;
+  const cost=hotelCost(hotel)/1000;
+  if(availableCash(s,club)<cost)return;
   trip.hotel=hotel;
   recordMoney(s,club,hotel==='central'?'Hotel central':'Hotel reservado',-cost,'manutencao',
     'hotel-'+s.seasonYear+'-'+trip.fixtureId);
@@ -62,22 +65,23 @@ export function hotelNight(s:GameSave,f:Fixture) {
     .sort((a,b)=>hashSeed(key+a.id)-hashSeed(key+b.id)).slice(0,4);
   if(!players.length)return;
   t.disturbed=players.map(p=>p.id);
-  s.stories=[...s.stories??[],{kind:'fireworks',disturbedId:players[0].id,id:key,otherId:t.hostId,date:f.dateIso}];
+  const snapshot=({name,faceSeed,region,isNewgen,shirtNumber}:Player)=>({name,faceSeed,region,isNewgen,shirtNumber});
+  queueMoment(s,{kind:'fireworks',disturbedId:players[0].id,player:snapshot(players[0]),partner:players[1]&&snapshot(players[1]),id:key,otherId:t.hostId,date:f.dateIso});
 }
 
 export function story(s:GameSave,kind:'signed'|'farewell',player:Player,otherId:string,date:string,id:string) {
-  if(s.cutsceneMode==='desligadas')return;
+
   const {name,region,faceSeed,isNewgen,shirtNumber}=player;
   const {jogos,gols,assistencias}=player.stats;
   const season=kind==='farewell'?{jogos,gols,assistencias}:undefined;
-  s.stories=[...s.stories??[],{kind,id:kind+id,otherId,date,season,player:{name,region,faceSeed,isNewgen,shirtNumber}}];
+  queueMoment(s,{kind,id:kind+id,otherId,date,season,player:{name,region,faceSeed,isNewgen,shirtNumber}});
 }
 
 export function farewell(s:GameSave,f:Fixture) {
-  if(f.homeClubId!==s.userClubId)return;
+  if(f.homeClubId!==s.userClubId||f.continentalStage==='Final')return;
   for(const sale of s.signedSales??[]) {
     if(sale.sellerId!==s.userClubId||sale.farewellShown)continue;
-    if([...s.fixtures,...s.cupFixtures].some(x=>!x.played&&x.homeClubId===s.userClubId&&x.dateIso<=sale.date))continue;
+    if([...s.fixtures,...s.cupFixtures,...s.continentalFixtures??[]].some(x=>!x.played&&x.homeClubId===s.userClubId&&x.continentalStage!=='Final'&&x.dateIso<=sale.date))continue;
     const player=s.clubs.find(c=>c.id===s.userClubId)?.players.find(p=>p.id===sale.playerId);
     if(!player)continue;
     sale.farewellShown=true;
@@ -91,9 +95,9 @@ export function travelScene(s:GameSave,kind:TravelKind,fixtureId:string,otherId:
   const key=kind==='bus'||kind==='airport'?kind:kind+fixtureId;
   if(s.travelScenes.seen.includes(key))return;
   s.travelScenes.seen.push(key);
-  if(s.cutsceneMode==='desligadas'&&kind!=='airport')return;
+
   const id=[s.seasonYear,s.userClubId,fixtureId,kind].join('/');
-  s.stories=[...s.stories??[],{...data,id,kind,otherId,date:s.currentDateIso}];
+  queueMoment(s,{...data,id,kind,otherId,date:s.currentDateIso});
 }
 
 export function departureScenes(s:GameSave,f:Fixture,club:Club,rival:Club,lineup:Club['tactic']){

@@ -1,3 +1,4 @@
+import {queueMoment} from './moments';
 import type {GameSave,Player} from './types';
 import type {CareerScene} from './careerScenes';
 import {calendarDays} from './clubWeek';
@@ -27,10 +28,10 @@ export function observeClubStories(prev:GameSave,next:GameSave){
     if(seen.has(key))return;
     seen.add(key);
     next.clubStoryLog={stamp,seen:[...seen]};
-    if(next.cutsceneMode==='desligadas')return;
+
     const scene:CareerScene={id:stamp+'/'+key,kind,otherId:club.id,date:next.currentDateIso,
       player:portrait(player),partner:partner&&portrait(partner),detail};
-    next.stories=[...next.stories??[],scene];
+    queueMoment(next,scene);
   };
   const extra=club.extraSpecialistSession;
   if(extra?.focus==='faltas'&&extra.playerIds.length===2&&extra.dateIso!==old.extraSpecialistSession?.dateIso){

@@ -1,3 +1,4 @@
+import {queueMoment} from './moments';
 import type {Club,Fixture,GameSave} from './types';
 import type {SectorMatchReport} from './sectorAttendance';
 import {hashSeed} from './cutscene/scenes';
@@ -27,14 +28,14 @@ export function rollingDrag(level:number,wet:boolean){
 }
 
 function enqueue(s:GameSave,c:Club,kind:StadiumKind,date:string,key:string,stand:StadiumData,count?:number,total?:number){
-  if(s.cutsceneMode==='desligadas'||s.userClubId!==c.id)return;
+  if(s.userClubId!==c.id)return;
   const memory=c.standMemory??={};
   const id=[c.id,s.seasonYear,kind,key].join('/');
   if(memory.seen?.includes(id))return;
   memory.seen=[...memory.seen??[],id].slice(-24);
   const p=c.players.find(p=>p.macroPosition==='ATA')??c.players[0];
   const player=p&&{name:p.name,region:p.region,faceSeed:p.faceSeed,isNewgen:p.isNewgen,shirtNumber:p.shirtNumber};
-  s.stories=[...s.stories??[],{kind,id,otherId:c.id,date,stand,count,total,player}];
+  queueMoment(s,{kind,id,otherId:c.id,date,stand,count,total,player});
 }
 
 export function trainingStory(s:GameSave,c:Club,full:boolean,grant:number){

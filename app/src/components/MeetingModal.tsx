@@ -466,7 +466,7 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
       </div>
     </div>
   );
-  return scene?<CutsceneStage config={scene} coachAvatar={save.managerAvatar} coachName={save.managerName} presidentAvatar={userClub.presidentAvatar} presidentName={userClub.presidentName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={onToggleSound??(()=>{})} onDone={()=>{}} conversation={content} conversationMood={ruptured||mood==='tenso'?'pressured':mood==='feliz'?'confident':'neutral'}/>:content;
+  return scene?<CutsceneStage filmOptions={save.filmOptions} config={scene} coachAvatar={save.managerAvatar} coachName={save.managerName} presidentAvatar={userClub.presidentAvatar} presidentName={userClub.presidentName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={onToggleSound??(()=>{})} onDone={()=>{}} conversation={content} conversationMood={ruptured||mood==='tenso'?'pressured':mood==='feliz'?'confident':'neutral'}/>:content;
 };
 
 interface EmergencyMeetingModalProps {
@@ -569,7 +569,7 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
       </div>
     </div>
   );
-  return scene?<CutsceneStage config={scene} coachAvatar={save.managerAvatar} coachName={save.managerName} presidentAvatar={challenge.source==='Diretoria'?userClub.presidentAvatar:undefined} presidentName={challenge.source==='Diretoria'?userClub.presidentName:undefined} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={onToggleSound??(()=>{})} onDone={()=>{}} conversation={content} conversationMood="pressured"/>:content;
+  return scene?<CutsceneStage filmOptions={save.filmOptions} config={scene} coachAvatar={save.managerAvatar} coachName={save.managerName} presidentAvatar={challenge.source==='Diretoria'?userClub.presidentAvatar:undefined} presidentName={challenge.source==='Diretoria'?userClub.presidentName:undefined} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={onToggleSound??(()=>{})} onDone={()=>{}} conversation={content} conversationMood="pressured"/>:content;
 };
 
 interface ClubOffersModalProps {

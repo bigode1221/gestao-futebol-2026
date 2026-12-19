@@ -1,5 +1,6 @@
 /** Short foley-like procedural sounds. No audio files or network requests. */
 let audioCtx: AudioContext | null = null;
+let mixVolume=1;
 let noiseBuffer: AudioBuffer | null = null;
 function getAudioCtx(): AudioContext | null {
   if(typeof window==='undefined')return null;
@@ -11,12 +12,12 @@ export type CutsceneSoundKind='footstep'|'handshake'|'chair'|'flash'|'murmur'|'c
 function noise(ctx:AudioContext,at:number,duration:number,frequency:number,q:number,volume:number,type:BiquadFilterType='bandpass'){
   if(!noiseBuffer){noiseBuffer=ctx.createBuffer(1,Math.ceil(ctx.sampleRate*.5),ctx.sampleRate);const a=noiseBuffer.getChannelData(0);let state=137;for(let i=0;i<a.length;i++){state=(Math.imul(state,1664525)+1013904223)>>>0;a[i]=(state/4294967296)*2-1;}}
   const src=ctx.createBufferSource(),filter=ctx.createBiquadFilter(),gain=ctx.createGain();src.buffer=noiseBuffer;filter.type=type;filter.frequency.value=frequency;filter.Q.value=q;src.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
-  gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(volume,at+Math.min(.009,duration*.18));gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
+  gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(volume*mixVolume,at+Math.min(.009,duration*.18));gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
   src.start(at,0,duration);src.stop(at+duration+.005);src.onended=()=>{src.disconnect();filter.disconnect();gain.disconnect();};
 }
-function thud(ctx:AudioContext,at:number,duration:number,start:number,end:number,volume:number){const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.setValueAtTime(start,at);osc.frequency.exponentialRampToValueAtTime(end,at+duration);gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(volume,at+.007);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(at);osc.stop(at+duration+.005);osc.onended=()=>{osc.disconnect();gain.disconnect();};}
-export function playCutsceneSound(kind:CutsceneSoundKind,enabled:boolean):void{
-  if(!enabled)return;const ctx=getAudioCtx();if(!ctx||ctx.state!=='running')return;const t=ctx.currentTime+.005;
+function thud(ctx:AudioContext,at:number,duration:number,start:number,end:number,volume:number){const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='sine';osc.frequency.setValueAtTime(start,at);osc.frequency.exponentialRampToValueAtTime(end,at+duration);gain.gain.setValueAtTime(.0001,at);gain.gain.linearRampToValueAtTime(volume*mixVolume,at+.007);gain.gain.exponentialRampToValueAtTime(.0001,at+duration);osc.connect(gain);gain.connect(ctx.destination);osc.start(at);osc.stop(at+duration+.005);osc.onended=()=>{osc.disconnect();gain.disconnect();};}
+export function playCutsceneSound(kind:CutsceneSoundKind,enabled:boolean,volume=1):void{
+  if(!enabled||volume<=0)return;mixVolume=Math.min(1,volume);const ctx=getAudioCtx();if(!ctx||ctx.state!=='running')return;const t=ctx.currentTime+.005;
   try{switch(kind){
     case 'rain':for(let i=0;i<7;i++)noise(ctx,t+i*.23,.48,3300+i*161,.5,.013);break;
     case 'splash':noise(ctx,t,.35,1400,.55,.04);noise(ctx,t+.06,.25,2800,.8,.025);thud(ctx,t,.14,120,52,.037);break;

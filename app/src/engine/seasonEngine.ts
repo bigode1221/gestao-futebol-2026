@@ -1,3 +1,5 @@
+import {recordMatchPage} from './diary';
+import {rememberMoment} from './moments';
 import {afterLegacyGame,generationStory,leagueSecured} from './legacyStories';
 import {homeStories,rememberExpansion} from './stadiumStories';
 import {travelScene, departureScenes, planTrip, hotelNight, farewell} from './careerScenes';
@@ -880,6 +882,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     // Etapa 4: Grava memória tática observada, relatório pós-jogo e histórico de carreira/rivalidades
     recordPostMatchTacticalMemory(nextSave, userFixtureCompleted, userLiveMatch);
     nextSave.lastMatchReport = buildPostMatchTacticalReport(userLiveMatch, userClub.id);
+    for(const event of userLiveMatch.matchMoments??[])rememberMoment(nextSave,event);
     recordUserMatchMemory(nextSave, userFixtureCompleted, userClub, opponent,userLiveMatch);
     const rounds=2*(nextSave.clubs.length-1);
     const secured=(s:GameSave)=>leagueSecured(calculateStandings(s.clubs,s.fixtures),userClub.id,rounds);
@@ -976,20 +979,9 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     // 2. Avaliar promessas feitas aos jogadores (Intimidade!)
     const userTacticPlayed = isUserHome ? userLiveMatch.homeTactic : userLiveMatch.awayTactic;
     const starterIdsPlayed = new Set((isUserHome?userLiveMatch.initialHomeIds:userLiveMatch.initialAwayIds)??userTacticPlayed.slots.flatMap(s=>s.playerId?[s.playerId]:[]));
-    const promiseLogs = evaluatePlayerPromisesPostMatch(nextSave, userClub, starterIdsPlayed, eligible, original.id);
-    for (const log of promiseLogs) {
-      nextSave.socialPosts.unshift({
-        id: `post-prom-${Date.now()}-${Math.random()}`,
-        accountId: 'acc-lancetotal',
-        dateLabel: `Rodada ${round}`,
-        headline: 'Bastidores do Vestiário',
-        body: log,
-        hashtags: [`#${userClub.shortName}`, '#Vestiário'],
-        likes: 410,
-        reposts: 45,
-        replies: 32,
-      });
-    }
+    evaluatePlayerPromisesPostMatch(nextSave, userClub, starterIdsPlayed, eligible, original.id);
+    // Conversas privadas ficam no diário do técnico.
+    recordMatchPage(nextSave,userFixtureCompleted,userLiveMatch,userClub,opponent,save);
 
     // 3. Atualizar Confiança da Diretoria (%) & Torcida (%)
     if(opponent)matchConfidence(nextSave,userClub,opponent,userLiveMatch,won,draw,Boolean(userFixtureCompleted.isDerby));

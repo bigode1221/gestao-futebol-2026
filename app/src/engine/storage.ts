@@ -165,6 +165,13 @@ export function migrateSave(raw: GameSave): GameSave {
   for (const c of save.clubs) c.division ??= save.world.userDivision;
   if (!Array.isArray(save.continentalFixtures)) save.continentalFixtures = [];
   if (!save.careerMemory) initCareerMemory(save);
+  // Visitas de versões anteriores devem acompanhar o clube ao trocar de divisão.
+  for(const visit of save.ctVisits??[]){
+    const club=save.clubs.find(c=>c.id===visit.clubId);
+    if(club&&visit.date>=save.currentDateIso)
+      (club.trainingGuests??=[]).push({date:visit.date,guest:visit.guest});
+  }
+  delete save.ctVisits;
   save.schemaVersion = 11;
   return save;
 }

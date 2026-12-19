@@ -17,13 +17,13 @@ import {explosions,hotel} from './hotel';
 import {farewell} from './player';
 import {signing} from './signing';
 
-export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:string){
+export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:string,soft=false){
   const fire=event.kind==='fireworks',signed=event.kind==='signed';
   const player=event.player;
   const travel=!fire&&!signed&&event.kind!=='farewell';
   const people=event.kind in clubTitles;
   const market=event.kind in marketTitles;
-  const paint=event.kind in legacyTitles?legacyFilm(c,event,club,other):event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other):people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
+  const paint=event.kind in legacyTitles?legacyFilm(c,event,club,other,soft):event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other,soft):people?clubFilm(c,event,club,soft):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId,soft,event.player,event.partner):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
   const cues:[number,CutsceneSoundKind][]=travel?
     event.kind==='door'?[[.3,'footstep'],[.76,'footstep'],[1.59,'door'],[3.65,'footstep'],[4.28,'footstep'],[5.3,'door']]:

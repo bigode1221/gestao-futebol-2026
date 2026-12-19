@@ -22,7 +22,7 @@ export function CareerWeek({save, club, fixture, advance, update}: {
     const rival = rivalId ? clubMeta(rivalId) : undefined;
     const events:string[]=[];
     if(club.restAfterPromotion===date)events.push('Reapresentação adiada · treino curto');
-    for(const visit of save.ctVisits??[])if(visit.clubId===club.id&&visit.date===date)events.push('CT compartilhado · '+visit.guest);
+    for(const visit of club.trainingGuests??[])if(visit.date===date)events.push('CT com '+visit.guest+' · treino leve, metade do ganho tático');
     if(game){
       const compLabel = game.competition==='cup'?'Copa':game.competition==='continental'?(game.continentalTier==='sul_americana'?'Sul-Cont.':'Libertadores'):'Liga';
       events.push(compLabel+' · '+(rival?.shortName??'Rival')+(game.homeClubId===club.id?' em casa':' fora'));
@@ -32,6 +32,8 @@ export function CareerWeek({save, club, fixture, advance, update}: {
     const trip = fixtures.find(f=>f.awayClubId===club.id && f.dateIso===addDays(date,1));
     const host = trip && (save.clubs.find(c=>c.id===trip.homeClubId) ?? save.world?.foreignClubs.find(c=>c.id===trip.homeClubId));
     if(host && host.city!==club.city) events.unshift('Viagem · '+host.city+(host.country!==club.country?` (${host.country})`:''));
+    for(const offer of save.incomingBids??[])if(offer.expires===date)events.unshift('Prazo · '+(club.players.find(p=>p.id===offer.playerId)?.name??'proposta'));
+    for(const sale of save.signedSales??[])if(sale.date===date&&sale.sellerId===club.id)events.unshift('Saída · '+(club.players.find(p=>p.id===sale.playerId)?.name??'transferência'));
     if(date.endsWith('-01')) events.push('Fechamento da folha');
     if(save.scoutAssignments?.some(j=>j.due===date)) events.push('Relatório de olheiro');
     for(const p of club.players) if(p.medical?.expected===date) events.push('Retorno previsto de '+p.name);
@@ -53,7 +55,10 @@ export function CareerWeek({save, club, fixture, advance, update}: {
     {day && <div className="flex flex-wrap items-center gap-3 p-2">
       <b className="text-emerald-300">{formatBrDate(day.date)}</b>{day.events.join(' · ')}
       {day.date>today && <button className="bg-emerald-400 text-slate-950 rounded px-2 py-1 font-bold" onClick={()=>advance(day.date)}>{day.date>=fixture.dateIso?'Ir até o jogo':'Avançar até aqui'}</button>}
-      {save.hotelPreference&&<button className="underline" onClick={()=>update({...save,hotelPreference:undefined})}>Hotel {save.hotelPreference==='central'?'central':'reservado'} · Voltar a perguntar</button>}
+      <label>Viagem decisiva <select className="bg-slate-800 p-1" value={save.hotelPreference??''} onChange={e=>update({...save,hotelPreference:(e.target.value||undefined) as GameSave['hotelPreference']})}>
+        <option value="">Perguntar</option><option value="central">Centro · R$ 30 mil</option><option value="reserved">Reservado · R$ 80 mil</option><option value="partner">CT parceiro · treino curto em 7 dias</option></select></label>
+      {save.hotelPreference&&<label>Teto por viagem <select className="bg-slate-800 p-1" value={save.hotelLimit??80} onChange={e=>update({...save,hotelLimit:+e.target.value})}>
+        {[0,30,60,80].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>}
       <label>Carga padrão <select className="bg-slate-800 p-1" value={club.weekIntensity??'equilibrada'} onChange={e=>edit({weekIntensity:e.target.value as WeekIntensity})}>
         {['leve','equilibrada','intensa'].map(v=><option key={v}>{v}</option>)}</select></label>
       <label><input type="checkbox" checked={!!club.easeShortWeeks} onChange={e=>edit({easeShortWeeks:e.target.checked})}/> Carga leve entre jogos com até 4 dias de intervalo</label>

@@ -123,6 +123,7 @@ export interface LiveMatchState {
   isDerby: boolean;
   matchConditions?: { wet?:boolean; homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
   matchPrep?: MatchPreparationContext;
+  matchMoments?:import('./careerScenes').CareerScene[];
   sectorReport?: SectorMatchReport;
   timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
   timedOrderReport?: Partial<Record<'home' | 'away', {

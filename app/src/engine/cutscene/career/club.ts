@@ -86,7 +86,7 @@ function plate(c:Ctx,x:number,t:number){
   }
 }
 
-export function clubFilm(c:Ctx,e:CareerScene,team:Club){
+export function clubFilm(c:Ctx,e:CareerScene,team:Club,soft=false){
   const a=e.player!,b=e.partner??team.players.find(p=>p.name!==a.name)??a;
   const k=e.kind;
   const first=layer(c,d=>{
@@ -124,7 +124,7 @@ export function clubFilm(c:Ctx,e:CareerScene,team:Club){
         label(c,String(a.shirtNumber??''),-11,54,89,white,142);
         spot(c,137,0,10,white);for(const s of [-1,1]){spot(c,s*164,43,32,'#c68652',47);rect(c,s*165-18,36,36,190,'#c68652',15);}
         c.restore();
-        glow(c,620,242,327,'#fffef5',.9*Math.exp(-((u-1.54)**2)/.009));
+        if(!soft)glow(c,620,242,327,'#fffef5',.9*Math.exp(-((u-1.54)**2)/.009));
       }
     }else if(k==='freeKick'&&!second){
       const approach=ease(u/.89),swing=ease((u-.61)/.29),strike=ease((u-.91)/.28),flight=ease((u-1.02)/1.17);

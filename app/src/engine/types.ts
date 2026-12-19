@@ -434,6 +434,7 @@ export interface Club {
   manager: ManagerProfile;
   players: Player[];
   restAfterPromotion?: string;
+  trainingGuests?: {guest:string; date:string}[];
   tactic: TeamTactic;
   savedTactics?: TeamTactic[];
   activeTacticIndex?: number;
@@ -804,9 +805,13 @@ export interface GameSave {
   clubStoryLog?: {stamp:string;seen:string[]};
   travelScenes?: { season:number; clubId:string; seen:string[] };
   ctVisits?: {clubId:string; guest:string; date:string}[];
+  matchDiary?:import('./diary').MatchPage[];
+  moments?:import('./moments').Moment[];
+  filmOptions?:import('./moments').FilmOptions;
   stories?: import('./careerScenes').CareerScene[];
   trip?: import('./careerScenes').Trip;
-  hotelPreference?: 'central'|'reserved';
+  hotelPreference?: 'central'|'reserved'|'partner';
+  hotelLimit?:number;
   incomingBids?: import('./transferMarket').IncomingBid[];
   signedSales?: import('./transferMarket').SignedSale[];
   bidHistory?: {playerId:string;buyerId:string;date:string;result:string}[];
