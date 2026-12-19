@@ -1,16 +1,19 @@
+import {simulateSectorAttendance} from './sectorAttendance';
 import type {Club, Fixture, GameSave, Player} from './types';
 import {hashSeed} from './cutscene/scenes';
 import {recordMoney} from './phase2Finance';
 import {addDays,canBeSelected,travelLoad} from './clubWeek';
 import {suspended} from './phase2Match';
 
+export type TravelKind='bus'|'airport'|'partner'|'bag'|'plaza';
 export type CareerScene = {
-  kind:'signed'|'farewell'|'fireworks'; id:string; otherId:string;
+  count?:number; total?:number; missing?:string; returnDate?:string;
+  kind:'signed'|'farewell'|'fireworks'|TravelKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
   date:string;
 };
-export type Trip = {fixtureId:string; hostId:string; risk:number; hotel?:'central'|'reserved'; disturbed?:string[]; response?:'rest'|'train'};
+export type Trip = {fixtureId:string; hostId:string; risk:number; hotel?:'central'|'reserved'|'partner'; disturbed?:string[]; response?:'rest'|'train'};
 
 export function planTrip(s:GameSave,f:Fixture) {
   if(f.awayClubId!==s.userClubId || addDays(f.dateIso,-1)!==s.currentDateIso || s.trip?.fixtureId===f.id)return;
@@ -27,6 +30,15 @@ export function bookHotel(s:GameSave,hotel:NonNullable<Trip['hotel']>) {
   const trip=s.trip;
   if(!trip||trip.hotel)return;
   const club=s.clubs.find(c=>c.id===s.userClubId)!;
+  if(hotel==='partner'){
+    const host=s.clubs.find(c=>c.id===trip.hostId);
+    if(!host)return;
+    trip.hotel=hotel;
+    const date=addDays(s.currentDateIso,7);
+    s.ctVisits=[...(s.ctVisits??[]).filter(v=>v.date>=s.currentDateIso),{clubId:club.id,guest:host.shortName,date}];
+    travelScene(s,'partner',trip.fixtureId,host.id,{returnDate:date});
+    return;
+  }
   const cost=hotel==='central'?.03:.08;
   if(hotel==='reserved'&&club.budgetMillions<cost)return;
   trip.hotel=hotel;
@@ -64,5 +76,39 @@ export function farewell(s:GameSave,f:Fixture) {
     if(!player)continue;
     sale.farewellShown=true;
     story(s,'farewell',player,sale.buyerId,sale.date,sale.id);
+  }
+}
+
+export function travelScene(s:GameSave,kind:TravelKind,fixtureId:string,otherId:string,data:Partial<CareerScene>={}){
+  if(s.travelScenes?.season!==s.seasonYear || s.travelScenes.clubId!==s.userClubId)
+    s.travelScenes={season:s.seasonYear,clubId:s.userClubId,seen:[]};
+  const key=kind==='bus'||kind==='airport'?kind:kind+fixtureId;
+  if(s.travelScenes.seen.includes(key))return;
+  s.travelScenes.seen.push(key);
+  if(s.cutsceneMode==='desligadas'&&kind!=='airport')return;
+  const id=[s.seasonYear,s.userClubId,fixtureId,kind].join('/');
+  s.stories=[...s.stories??[],{...data,id,kind,otherId,date:s.currentDateIso}];
+}
+
+export function departureScenes(s:GameSave,f:Fixture,club:Club,rival:Club,lineup:Club['tactic']){
+  const neutral=f.continentalStage==='Final',home=f.homeClubId===club.id;
+  if(!neutral&&(home||!travelLoad(club,rival)))return;
+  for(const slot of club.tactic.slots){
+    const out=club.players.find(p=>p.id===slot.playerId);
+    if(!out||canBeSelected(out))continue;
+    const replacement=lineup.slots.find(p=>p.slotIndex===slot.slotIndex)?.playerId;
+    const sub=club.players.find(p=>p.id===replacement);
+    if(!sub)continue;
+    const {name,region,faceSeed,isNewgen,shirtNumber}=sub;
+    travelScene(s,'bag',f.id,rival.id,{missing:out.name,player:{name,region,faceSeed,isNewgen,shirtNumber}});
+    break;
+  }
+  const report=simulateSectorAttendance({home:home?club:rival,away:home?rival:club,fixture:f,
+    leagueClubCount:s.clubs.length,fanConfidence:home?s.fanConfidence:72});
+  if(neutral){
+    const count=home?report.totalAttendance-report.awayCaravan:report.awayCaravan;
+    travelScene(s,'plaza',f.id,rival.id,{count,total:report.totalAttendance});
+  }else if(report.awayCaravan>0){
+    travelScene(s,'bus',f.id,rival.id,{count:report.awayCaravan});
   }
 }

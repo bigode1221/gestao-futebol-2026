@@ -1,3 +1,4 @@
+import {travelFilm} from './travel';
 import type {CareerScene} from '../../careerScenes';
 import type {Club} from '../../types';
 import type {CutsceneSoundKind} from '../audio';
@@ -9,13 +10,18 @@ import {signing} from './signing';
 export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:string){
   const fire=event.kind==='fireworks',signed=event.kind==='signed';
   const player=event.player;
-  const paint=fire?hotel(c,other):!player?()=>{}:
+  const travel=!fire&&!signed&&event.kind!=='farewell';
+  const paint=travel?travelFilm(c,event,club,other):fire?hotel(c,other):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
-  const cues:[number,CutsceneSoundKind][]=fire?
+  const cues:[number,CutsceneSoundKind][]=travel?
+    event.kind==='bag'?[[0,'cloth'],[1.3,'cloth'],[3.4,'footstep'],[4,'cloth']]:
+    event.kind==='partner'?[[0,'footstep'],[1.7,'door'],[3.55,'cloth']]:
+    event.kind==='airport'?[[0,'cheer'],[1.8,'cheer'],[3.2,'door']]:
+    [[0,'murmur'],[1.4,'footstep'],[3.25,'cheer'],[4.9,'cheer']]:fire?
     [[0,'murmur'],...explosions.map((at):[number,CutsceneSoundKind]=>[at,'impact']),[1.85,'cheer']]:
     signed?[[0,'cloth'],[.88,'cloth'],[1.67,'cloth'],[3.94,'handshake'],[4.8,'door']]:
     [[0,'footstep'],[.55,'footstep'],[1.05,'footstep'],[1.7,'cheer'],[3.9,'cheer'],[5.8,'murmur']];
-  const duration=fire?7.8:signed?8:7;
+  const duration=travel?6.6:fire?7.8:signed?8:7;
   return {
     duration,cues,
     draw(t:number){

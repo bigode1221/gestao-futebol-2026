@@ -21,6 +21,8 @@ export function CareerWeek({save, club, fixture, advance, update}: {
     const rivalId = game && (game.homeClubId===club.id?game.awayClubId:game.homeClubId);
     const rival = rivalId ? clubMeta(rivalId) : undefined;
     const events:string[]=[];
+    if(club.restAfterPromotion===date)events.push('Reapresentação adiada · treino curto');
+    for(const visit of save.ctVisits??[])if(visit.clubId===club.id&&visit.date===date)events.push('CT compartilhado · '+visit.guest);
     if(game){
       const compLabel = game.competition==='cup'?'Copa':game.competition==='continental'?(game.continentalTier==='sul_americana'?'Sul-Cont.':'Libertadores'):'Liga';
       events.push(compLabel+' · '+(rival?.shortName??'Rival')+(game.homeClubId===club.id?' em casa':' fora'));

@@ -1,4 +1,6 @@
-import {useEffect,useRef,useState} from 'react';
+import {resolveContinentalClub} from '../engine/continentalEngine';
+import {travelText} from '../engine/cutscene/career/travel';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {FilmOverlay} from './FilmOverlay';
 import {careerFilm} from '../engine/cutscene/career/film';
 import {bookHotel} from '../engine/careerScenes';
@@ -6,20 +8,27 @@ import {formatBrDate} from '../engine/seasonEngine';
 import {playCutsceneSound} from '../engine/cutscene/audio';
 import type {Club,GameSave} from '../engine/types';
 
-export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:(s:GameSave)=>void}){
+export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;save:GameSave;club:Club;commit:(s:GameSave)=>void}){
   const event=save.stories?.[0],trip=save.trip;
   const canvas=useRef<HTMLCanvasElement>(null);
   const [finished,finish]=useState(false);
   const [remember,setRemember]=useState(false);
   const [sound,setSound]=useState(save.soundEnabled!==false);
-  const other=save.clubs.find(c=>c.id===(event?.otherId??trip?.hostId));
+  const rivalId=event?.otherId??trip?.hostId;
+  const other=useMemo(()=>rivalId?resolveContinentalClub(save,rivalId):null,[save,rivalId]);
   const reduced=save.cutsceneMode==='reduzidas'||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const muted=save.cutsceneMode==='desligadas';
-  const fire=event?.kind==='fireworks';
+  const fire=event?.kind==='fireworks',airport=event?.kind==='airport';
+  const choice=!preview&&(fire||airport);
   const close=(response?:'rest'|'train')=>{
     const s=structuredClone(save);
     s.stories?.shift();
-    if(response&&s.trip&&event){
+    if(airport&&response==='rest'){
+      const team=s.clubs.find(x=>x.id===club.id)!;
+      team.restAfterPromotion=event.returnDate;
+      for(const p of team.players)p.stamina=Math.min(100,p.stamina+3);
+    }
+    if(fire&&response&&s.trip&&event){
       s.trip.response=response;
       const me=s.clubs.find(x=>x.id===club.id)!;
       if(response==='train')me.sleepLoss={date:event.date,ids:s.trip.disturbed??[]};
@@ -34,7 +43,7 @@ export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:
   const audio=useRef(sound);
   audio.current=sound;
   useEffect(()=>{
-    if(!fire&&finished)close();
+    if(event&&(!other||(!choice&&(finished||muted))))close();
   },[finished]);
   const player=event?.player;
   const date=event?formatBrDate(event.date):'';
@@ -56,7 +65,7 @@ export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:
       if((!reduced||prev<0)&&Math.floor(t*25)!==beat){
         beat=Math.floor(t*25);
         film.draw(t);
-        const next=fire?(t<1.8?0:t<5.25?1:2):event.kind==='signed'?(t<4.8?0:1):(t<3.45?0:1);
+        const next=fire?(t<1.8?0:t<5.25?1:2):event.kind==='signed'?(t<4.8?0:1):(t<(event.kind==='farewell'?3.45:3.2)?0:1);
         setShot(next);
         if(!reduced)for(const [at,kind] of film.cues){
           if(prev<at&&at<=t&&t-at<.25)playCutsceneSound(kind,audio.current);
@@ -86,7 +95,8 @@ export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:
       <p>A torcida do {other.shortName} está se mobilizando. O hotel do centro economiza R$ 50 mil, mas pode haver barulho de madrugada.</p>
       <div className="flex flex-wrap gap-2"><button className={btn} onClick={()=>choose('central')}>Central · R$ 30 mil · Risco de {trip.risk}%</button>
       <button className={btn} disabled={club.budgetMillions<.08} onClick={()=>choose('reserved')}>Reservado · R$ 80 mil · Sem fogos</button></div>
-      <label><input type="checkbox" checked={remember} onChange={e=>setRemember(e.target.checked)}/> Repetir em outras viagens decisivas</label>
+      <button className={btn} onClick={()=>{const s=structuredClone(save);bookHotel(s,'partner');commit(s);}}>CT parceiro · Sem diária · Receber o {other.shortName} no CT em 7 dias</button>
+      <label><input type="checkbox"  checked={remember} onChange={e=>setRemember(e.target.checked)}/> Repetir em outras viagens decisivas</label>
     </div></div>;
   }
   if(!event)return null;
@@ -94,16 +104,21 @@ export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:
   const affected=club.players.filter(p=>trip?.disturbed?.includes(p.id));
   const {jogos,gols,assistencias}=event.season??{};
   const stats=[jogos===1?'1 jogo':jogos+' jogos',gols===1?'1 gol':gols+' gols',assistencias===1?'1 assistência':assistencias+' assistências'].join('  ·  ');
-  const location=fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
-  const speaker=fire?['Dia de jogo','03h17  /  Em frente ao hotel',affected[0]?.name??'Elenco'][shot]:
+  const travel=travelText(event,club,other,shot===1);
+  const location=travel?travel.title:fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
+  const speaker=travel?(airport?club.city:event.kind==='plaza'?'Final continental':other.city):fire?['Dia de jogo','03h17  /  Em frente ao hotel',affected[0]?.name??'Elenco'][shot]:
     signed?(shot?player?.name:'Transferência acertada'):shot&&jogos?player?.name+'  /  Nesta temporada':club.name;
-  const caption=fire?['O primeiro estouro vem da rua.', 'A torcida do '+other.name+' acordou o time.',
+  const caption=travel?travel.caption:fire?['O primeiro estouro vem da rua.', 'A torcida do '+other.name+' acordou o time.',
     '“Professor, não consegui dormir. O treino de manhã tá de pé?”'][shot]:
     signed?(shot?'“Até lá, professor, eu jogo por essa camisa.”':player?.name+' vai para o '+other.name+' em '+date+'.'):
     shot?(jogos?stats:'O próximo clube de '+player?.name+' é o '+other.name+'.'):
     player?.name+' se despede da torcida em casa.';
   if(finished||muted)return <div className={panel} role="dialog" aria-label="Concentração"><div className="bg-slate-950 border border-white/15 rounded-2xl p-5 text-sm max-h-full overflow-auto max-w-xl space-y-4">
-    {fire?<><small className="text-amber-300 tracking-widest uppercase">Manhã do jogo · {other.city}</small>
+    {airport?<><small className="text-amber-300">ACESSO CONFIRMADO</small>
+      <h2 className="text-xl font-bold">O ônibus chegou tarde. Adiar a reapresentação?</h2>
+      <p>Voltar mais tarde recupera 3 de energia. Amanhã o treino será leve, com metade do ganho tático.</p>
+      <div className="flex gap-2"><button className={btn} onClick={()=>close('rest')}>Adiar</button>
+      <button className={btn} onClick={()=>close('train')}>Manter o horário</button></div></>:fire?<><small className="text-amber-300 tracking-widest uppercase">Manhã do jogo · {other.city}</small>
       <h2 className="text-2xl font-bold">O treino continua de pé?</h2>
       <p>Os fogos da torcida do {other.name} acordaram {affected.map(p=>p.name).join(', ').replace(/, ([^,]+)$/,' e $1')}.</p>
       <div className="grid grid-cols-2 gap-2">
@@ -115,7 +130,7 @@ export function CareerScenes({save,club,commit}:{save:GameSave;club:Club;commit:
     <div className="relative overflow-hidden" style={{width:'min(100vw, 177.77dvh)',containerType:'inline-size'}}>
       <canvas ref={canvas} width={1536} height={864} className="w-full block aspect-video" aria-hidden/>
       <FilmOverlay location={location} speaker={speaker} caption={caption} sound={sound} progress={progress}
-        onToggleSound={()=>setSound(!sound)} onSkip={()=>fire?finish(true):close()}/>
+        onToggleSound={()=>setSound(!sound)} onSkip={()=>choice?finish(true):close()}/>
     </div>
   </div>;
 }

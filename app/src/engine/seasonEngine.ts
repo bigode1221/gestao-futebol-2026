@@ -1,4 +1,4 @@
-import {planTrip, hotelNight, farewell} from './careerScenes';
+import {travelScene, departureScenes, planTrip, hotelNight, farewell} from './careerScenes';
 import {hashSeed} from './cutscene/scenes';
 import { emptyPlayerActions } from './spatialMatch';
 import { addDays as addDaysIso, calendarDays, canBeSelected, advancePreparation, diagnose, playedMinutes, trainRole } from './clubWeek';
@@ -66,7 +66,7 @@ import {
   getWeeklyMaintenanceCostM,
   simulateTicketEconomics,
 } from './facilities';
-import { simulateFullMatchFast, type LiveMatchState } from './matchEngine';
+import { availableLineup, simulateFullMatchFast, type LiveMatchState } from './matchEngine';
 import { PERSONALITIES, resolvePersonality } from './personalities';
 import { createInitialSocialAccounts, createInitialSocialPosts, generatePostMatchSocialPosts } from './socialFeed';
 import type {
@@ -621,6 +621,10 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
     if (allowStop) {
       planTrip(save,fixture);
       hotelNight(save,fixture);
+      if(day===fixture.dateIso && club && (fixture.awayClubId===club.id||fixture.continentalStage==='Final')){
+        const rival=resolveContinentalClub(save,fixture.homeClubId===club.id?fixture.awayClubId:fixture.homeClubId);
+        if(rival)departureScenes(save,fixture,club,rival,availableLineup(club,fixture.competition));
+      }
       if(save.trip && !save.trip.hotel)break;
       checkCrisis(save);
       if (bidDeadline || save.needsEmergencyMeeting || (request && save.pauseForRequests !== false)) break;
@@ -1082,6 +1086,17 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
   }
 
   // Avançar rodada apenas quando não houver jogo de liga/copa/continental pendente nesta rodada
+  if(original.competition==='league' && nextSave.world?.pyramidEnabled && nextSave.world.userDivision!=='A'){
+    const secured=(s:GameSave)=>{
+      const table=calculateStandings(s.clubs,s.fixtures);
+      const mine=table.find(row=>row.clubId===s.userClubId);
+      if(!mine)return false;
+      if(table.every(r=>r.played===(s.clubs.length-1)*2))return table.indexOf(mine)<4;
+      return table.filter(r=>r!==mine&&r.points+3*((s.clubs.length-1)*2-r.played)>=mine.points).length<4;
+    };
+    if(original.awayClubId===save.userClubId && secured(nextSave)&&!secured(save))
+      travelScene(nextSave,'airport',original.id,original.homeClubId,{returnDate:addDaysIso(original.dateIso,1)});
+  }
   farewell(nextSave,original);
   delete nextSave.trip;
   if(userClub)delete userClub.sleepLoss;

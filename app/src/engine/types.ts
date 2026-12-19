@@ -432,6 +432,7 @@ export interface Club {
   presidentAvatar: AvatarConfig;
   manager: ManagerProfile;
   players: Player[];
+  restAfterPromotion?: string;
   tactic: TeamTactic;
   savedTactics?: TeamTactic[];
   activeTacticIndex?: number;
@@ -779,6 +780,8 @@ export interface GameSave {
   youthIntakeDoneSeason?: number;
   activePackMeta: CommunityPackMeta;
   clubs: Club[];
+  travelScenes?: { season:number; clubId:string; seen:string[] };
+  ctVisits?: {clubId:string; guest:string; date:string}[];
   stories?: import('./careerScenes').CareerScene[];
   trip?: import('./careerScenes').Trip;
   hotelPreference?: 'central'|'reserved';

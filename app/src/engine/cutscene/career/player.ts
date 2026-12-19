@@ -40,7 +40,7 @@ function shirt(c:Ctx,club:Club,p:Athlete,wave:number){
   c.restore();
   path(c,body,'#ffe6a85c',1.7);
 }
-function athlete(c:Ctx,club:Club,p:Athlete,t:number){
+export function athlete(c:Ctx,club:Club,p:Athlete,t:number){
   const look=playerLook(p);
   const skin=gradient(c,-41,0,43,0,'#ffcf92',look.skin,'#41212a','#271923',look.skin);
   c.save();c.translate(464+Math.sin(t*1.7)*3,255+Math.sin(t*2)*2);

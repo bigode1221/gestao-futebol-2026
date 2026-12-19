@@ -619,7 +619,7 @@ export function computeDynamicPitchDots(state: LiveMatchState, subBeat = 0): Pit
 }
 
 // Respect the coach's healthy starters. Replace only invalid/duplicate/injured slots before kickoff.
-function availableLineup(club:Club,competition:Fixture['competition']):TeamTactic {
+export function availableLineup(club:Club,competition:Fixture['competition']):TeamTactic {
  const t=structuredClone(club.tactic),pm=new Map(club.players.map(p=>[p.id,p])),used=new Set<string>();
  for(const sl of t.slots){const p=pm.get(sl.playerId??'');if(!p||!canBeSelected(p)||suspended(p,competition)||used.has(p.id)||(sl.macroHint==='GOL'&&p.macroPosition!=='GOL'))sl.playerId=null;else used.add(p.id);}
  const pool=club.players.filter(p=>!used.has(p.id)&&canBeSelected(p)&&!suspended(p,competition));
@@ -636,7 +636,8 @@ export function createLiveMatch(
   away: Club,
   options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave; cpuOnly?: boolean }
 ): LiveMatchState {
-  const awayTravel = travelLoad(away, home);
+  const neutral=fixture.continentalStage==='Final';
+  const awayTravel = neutral?2:travelLoad(away, home);
   const homeRest = restDays(home, fixture.dateIso), awayRest = restDays(away, fixture.dateIso);
   if (!options?.cpuOnly || home.preparationThrough !== fixture.dateIso || home.sleepLoss?.date === fixture.dateIso) {
     home = preparedClub(home, fixture.dateIso);
@@ -671,7 +672,7 @@ export function createLiveMatch(
   const kits = resolveMatchKitColors(home, away);
   const state: LiveMatchState = {
     fixtureId: fixture.id,
-    venue: options?.cpuOnly ? undefined : venuePlan(home),
+    venue: options?.cpuOnly ? undefined : venuePlan(neutral ? options?.save?.clubs.find(c=>c.id!==home.id&&c.id!==away.id)??home : home),
     venueLight: options?.cpuOnly ? undefined : kickoffLight(fixtureKickoff(fixture)),
     bonusSide:options?.bonusM&&options.userClubId?(options.userClubId===home.id?'home':'away'):undefined,
     bonusPct:options?.bonusM?Math.min(5,options.bonusM/Math.max(1,userClub?.budgetMillions??1)*100):0,
@@ -721,7 +722,7 @@ export function createLiveMatch(
     awayTactic: awayLineup,
     homePlayers: home.players,
     awayPlayers: away.players,
-    homeStamina: initStam(home.players),
+    homeStamina: initStam(home.players,neutral?2:0),
     awayStamina: initStam(away.players, awayTravel),
     homeRatings: initRatings(home.players),
     awayRatings: initRatings(away.players),

@@ -69,6 +69,7 @@ export const ModsAndAboutView: React.FC<ModsAndAboutViewProps> = ({
             </label>
             <div className="p-3 rounded-lg bg-[#090D16] border border-slate-800 space-y-2">
               <div className="text-xs font-bold text-emerald-300">Cenas Animadas 2D & Áudio</div>
+              <a className="block text-xs underline text-emerald-200" href="?cenas=viagem" target="_blank" rel="noreferrer">Ver as cinco cenas de Fora de casa</a>
               <div className="grid grid-cols-3 gap-1">
                 {(['completas', 'reduzidas', 'desligadas'] as const).map((m) => (
                   <button
