@@ -16,7 +16,8 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const [sound,setSound]=useState(save.soundEnabled!==false);
   const rivalId=event?.otherId??trip?.hostId;
   const other=useMemo(()=>rivalId?resolveContinentalClub(save,rivalId):null,[save,rivalId]);
-  const reduced=save.cutsceneMode==='reduzidas'||window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const short=save.cutsceneMode==='reduzidas';
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const muted=save.cutsceneMode==='desligadas';
   const fire=event?.kind==='fireworks',airport=event?.kind==='airport';
   const choice=!preview&&(fire||airport);
@@ -56,12 +57,13 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
     const width=Math.min(1536,Math.ceil(c.canvas.clientWidth*window.devicePixelRatio/16)*16);
     if(width>0){c.canvas.width=width;c.canvas.height=width*9/16;}
     const film=careerFilm(c,event,club,other,date);
-    const start=performance.now();
+    let last=performance.now(),elapsed=0;
     let frame=0,prev=-1,beat=-1;
     const tick=(now:number)=>{
-      const elapsed=Math.max(0,(now-start)/1000);
-      const duration=reduced?3.8:film.duration;
-      const t=reduced?(fire?2.88:event.kind==='farewell'?3.24:4.15):elapsed;
+      if(!document.hidden)elapsed+=Math.min(.1,Math.max(0,(now-last)/1000));
+      last=now;
+      const duration=reduced||short?3.8:film.duration;
+      const t=reduced?(fire?2.88:event.kind==='farewell'?3.24:4.15):elapsed*film.duration/duration;
       if((!reduced||prev<0)&&Math.floor(t*25)!==beat){
         beat=Math.floor(t*25);
         film.draw(t);
@@ -78,7 +80,7 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
     };
     frame=requestAnimationFrame(tick);
     return ()=>cancelAnimationFrame(frame);
-  },[event,finished,muted,reduced,club,other,date]);
+  },[event,finished,muted,reduced,short,club,other,date]);
   if(!other)return null;
   const panel='fixed inset-0 z-[120] bg-black/85 flex items-center justify-center p-3 text-white';
   const btn='rounded-lg border border-slate-500 px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40';

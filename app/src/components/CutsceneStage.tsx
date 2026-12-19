@@ -167,8 +167,10 @@ function pressGlass(c: CanvasRenderingContext2D, x: number, y: number, tilt: num
   c.translate(x, y);
   c.rotate(tilt);
   path(c, 'M -21 -23 L -17 20 Q 0 26 17 20 L 21 -23 Z', '#c6eff8cc', INK, 3);
-  path(c, 'M -17 -4 L -14 15 Q 0 20 14 15 L 17 -4 Z', '#b45309', '#78350f', 1.5);
-  oval(c, 0, -4, 17, 4, '#fbbf24');
+  const rise=16*Math.tan(tilt);
+  path(c, 'M-17 '+(-6+rise)+' L-14 15 Q0 20 14 15 L17 '+(-6-rise)+'Z','#50b9e7','#2982ab',1.2);
+  c.save();c.translate(0,-6);c.rotate(-tilt);
+  oval(c,0,0,17/Math.cos(tilt),3,'#baf3ff');c.restore();
   box(c, -10, -10, 12, 12, 3, '#fff9d7bb', '#fef3c7', 1);
   box(c, 3, -7, 10, 10, 2, '#fff9d799');
   oval(c, 0, -23, 21, 5, '#e0f2fe88', INK, 2);
@@ -204,6 +206,13 @@ function heldProp(
   const { coachDNA: d, brand: b } = f;
   const p = pose(t, smile, kind === 'box' ? 0.07 : 0, false, walk);
   if (walk) py += p.hipOffsetY * s;
+  else {
+    const cheer=kind==='trophy'||kind==='scarf';
+    const pulse=Math.sin(t*(cheer?5.8:3.4));
+    px+=Math.sin(t*2.9)*(cheer?13:5);
+    py+=pulse*(cheer?12:4);
+    if(cheer)p.mouthOpen=pulse<.2?1:.45;
+  }
   const grip = propSockets(kind, px, py, ps);
   actor(c, d, b, x, y, s, t, smile, 1, {
     pose: p,
@@ -306,7 +315,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
           pose: pose(t, agreement ? 0.55 : -0.75, 0.06 * ease(ms / 550), true),
         });
         table(c);
-        documentOnTable(c, b);
+        documentOnTable(c, b, t);
         return;
       }
       if (agreement) {
@@ -337,7 +346,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       });
       if (p) actor(c, p, b, 715, 180, 1.2, t + 0.8, -0.4, -1);
       table(c);
-      documentOnTable(c, b);
+      documentOnTable(c, b, t);
       mitten(c, hand, d.skinColor, 1, ms >= hit ? 0 : 0.2);
       return;
     }
@@ -371,7 +380,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         backdrop(c, 'office', b, t);
         actor(c, d, b, 480, 198, 2.0, t, sad, 1, { pose: pose(t, sad, 0.09 * ease(ms / 800), true), gaze: 1 });
         table(c);
-        documentOnTable(c, b);
+        documentOnTable(c, b, t);
       } else {
         const walk = shot === 'exit';
         if (walk) backdrop(c, 'passage', b, t);
@@ -396,7 +405,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         const y = kind === 'trophy' ? mix(386, 269, lift * lift) : mix(380, 326, lift);
         const x = kind === 'trophy' ? mix(480, 563, lift) : 480;
         const ax = kind === 'trophy' ? mix(480, 402, lift) : 480;
-        const ay = kind === 'trophy' ? mix(171, 180, lift) : 185;
+        const ay = kind === 'trophy' ? mix(188, 197, lift) : 199;
         const s = kind === 'trophy' ? 1.73 : 1.85;
         if (shot === 'reverse' && p) actor(c, p, b, 155, 195, 1.45, t + 0.55, 0.9, 1, { gesture: 0.5 });
         heldProp(c, f, kind, ax, ay, s, x, y, kind === 'trophy' ? 1.04 : 1.53, 1, t);
@@ -412,10 +421,11 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       chair(c, 480, 322, 1.7);
       actor(c, d, b, 480, 190, 1.95, t, -0.88, rev ? -1 : 1, {
         pose: pose(t, -0.88, mix(0, 0.14, ease(u)), true),
+        handTarget:{x:611-21*ease(t),y:366-130*ease((t-.54)/.74)+9*Math.sin(4*t)},
         gaze: rev ? 5 : 0,
       });
       table(c);
-      documentOnTable(c, b);
+      documentOnTable(c, b, t);
       rect(c, -1000, -1000, 2960, 2540, 'rgba(32,53,77,.18)');
       return;
     }
@@ -426,7 +436,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       const a2 = supporterDNAs[1];
       const firm = k.context?.supportersTone !== 'dialogue';
       const m = firm ? -0.55 : -0.15;
-      const talking = !reduced && f.dialogueTime !== undefined;
+      const talking = !reduced && (f.dialogueTime !== undefined || shot==='meeting');
 
       if (shot === 'entry') {
         actor(c, d, b, 480, 148, 1.28, t, -0.2, 1, { pose: pose(t, -0.2, 0.02, false, !reduced) });
@@ -462,7 +472,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         actor(c, a2, b, 845, 213, 1.05, t + 0.55, -0.3, -1);
       } else {
         table(c);
-        documentOnTable(c, b);
+        documentOnTable(c, b, t);
       }
       return;
     }
@@ -473,6 +483,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       actor(c, d, b, 480, 205, 1.98, t, v === 'sigh' ? -0.55 : 0.35, 1, {
         blink: v === 'blink' && u > 0.36 && u < 0.53,
         gaze: v === 'glance' ? mix(4, -4, e) : 4,
+        handTarget:v==='wave'?{x:605+27*Math.sin(u*17),y:376-214*e}:undefined,
         gesture: v === 'wave' ? 0.6 * e : 0,
         pose: pose(t, v === 'sigh' ? -0.55 : 0.35, v === 'sigh' ? 0.1 * e : 0),
       });
@@ -580,7 +591,7 @@ export function renderCutsceneFrame(params: {
     const y = mix(162, 180, t);
     const s = has ? 1.54 : 1.9;
     const x = has ? 325 : 480;
-    const talkingPres = !reduced && params.dialogueTime !== undefined;
+    const talkingPres = !reduced && (params.dialogueTime !== undefined || ms>3200);
     chair(c, x, y + 133, 1.4);
     if (has) chair(c, 635, y + 133, 1.4);
     drawPaperActor({
@@ -611,12 +622,12 @@ export function renderCutsceneFrame(params: {
         ),
         timeSec: sec + 0.6,
         lookDir: -1,
-        gesture: 0.18,
+        gesture: .38+.31*Math.sin(sec*4),
         mouthOpen: talkFrame(sec, talkingPres),
       });
     }
     table(c);
-    documentOnTable(c, b);
+    documentOnTable(c, b, sec);
   } else {
     backdrop(c, 'press', b, sec);
     const t = ease((ms - (short ? 0 : 1180)) / 340);
@@ -627,13 +638,13 @@ export function renderCutsceneFrame(params: {
     const action = params.pressAction;
     const elapsed = params.actionSeconds ?? 0;
     const speaking = !!action && elapsed < 4.6;
-    const cycle = elapsed % 16;
-    const sip = sidePress && !action && !reduced ? ease((cycle - 3.6) / 0.95) * (1 - ease((cycle - 5.35) / 0.95)) : 0;
-    const tilt = sidePress && !action && !reduced ? ease((cycle - 4.4) / 0.46) * (1 - ease((cycle - 5.1) / 0.42)) : 0;
+    const cycle = sidePress ? elapsed % 11 : (ms-1320)/1000;
+    const sip = !action&&!reduced&&!short ? ease((cycle-.22)/.64)*(1-ease((cycle-1.44)/.65)):0;
+    const tilt = !action&&!reduced&&!short ? ease((cycle-.78)/.27)*(1-ease((cycle-1.26)/.26)):0;
     const rude = action === 'rude' ? (reduced ? 1 : ease(elapsed / 0.42) * (1 - ease((elapsed - 2.4) / 0.55))) : 0;
     const emphasis = speaking && !reduced ? Math.max(0, Math.sin(beat * 5)) : 0;
     const lean = (0.036 * Math.sin(beat * 1.8) + 0.018 * Math.sin(beat * 3.1)) * (1 - sip);
-    const glass = { x: mix(342, 470, sip), y: mix(375, 290, sip) - 20 * Math.sin(Math.PI * sip) };
+    const glass = { x: mix(342, 459, sip), y: mix(375, 262, sip) - 20 * Math.sin(Math.PI * sip) };
     const hand = {
       x: mix(613 + emphasis * 18, 636, rude),
       y: mix(368 - 39 * emphasis + 4 * Math.sin(beat * 2), 228, rude),
@@ -659,7 +670,7 @@ export function renderCutsceneFrame(params: {
       omitHand: rude > 0,
       backHandTarget: { x: glass.x - 21, y: glass.y + 3 },
       omitBackHand: true,
-      mouthOpen: talkFrame(sec, !reduced && (sidePress ? speaking : ms > 1500)),
+      mouthOpen: talkFrame(sec, !reduced && sip<.5 && (sidePress ? speaking : ms > 1500)),
     });
     table(c, true, b);
     pressGlass(c, glass.x, glass.y, 0.66 * tilt);

@@ -11,7 +11,7 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
   const fire=event.kind==='fireworks',signed=event.kind==='signed';
   const player=event.player;
   const travel=!fire&&!signed&&event.kind!=='farewell';
-  const paint=travel?travelFilm(c,event,club,other):fire?hotel(c,other):!player?()=>{}:
+  const paint=travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
   const cues:[number,CutsceneSoundKind][]=travel?
     event.kind==='bag'?[[0,'cloth'],[1.3,'cloth'],[3.4,'footstep'],[4,'cloth']]:

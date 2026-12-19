@@ -7,7 +7,7 @@ import {suspended} from './phase2Match';
 
 export type TravelKind='bus'|'airport'|'partner'|'bag'|'plaza';
 export type CareerScene = {
-  count?:number; total?:number; missing?:string; returnDate?:string;
+  disturbedId?:string; count?:number; total?:number; missing?:string; returnDate?:string;
   kind:'signed'|'farewell'|'fireworks'|TravelKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
@@ -56,7 +56,7 @@ export function hotelNight(s:GameSave,f:Fixture) {
     .sort((a,b)=>hashSeed(key+a.id)-hashSeed(key+b.id)).slice(0,4);
   if(!players.length)return;
   t.disturbed=players.map(p=>p.id);
-  s.stories=[...s.stories??[],{kind:'fireworks',id:key,otherId:t.hostId,date:f.dateIso}];
+  s.stories=[...s.stories??[],{kind:'fireworks',disturbedId:players[0].id,id:key,otherId:t.hostId,date:f.dateIso}];
 }
 
 export function story(s:GameSave,kind:'signed'|'farewell',player:Player,otherId:string,date:string,id:string) {
