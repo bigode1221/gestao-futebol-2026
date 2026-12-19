@@ -1,3 +1,4 @@
+import {pitchText} from '../engine/cutscene/career/pitch';
 import {marketText} from '../engine/cutscene/career/market';
 import {clubText} from '../engine/cutscene/career/club';
 import {resolveContinentalClub} from '../engine/continentalEngine';
@@ -24,6 +25,7 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const fire=event?.kind==='fireworks',airport=event?.kind==='airport';
   const choice=!preview&&(fire||airport);
   const close=(response?:'rest'|'train')=>{
+    if(preview){commit({...save,soundEnabled:sound});return;}
     const s=structuredClone(save);
     s.stories?.shift();
     if(airport&&response==='rest'){
@@ -108,7 +110,7 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const affected=club.players.filter(p=>trip?.disturbed?.includes(p.id));
   const {jogos,gols,assistencias}=event.season??{};
   const stats=[jogos===1?'1 jogo':jogos+' jogos',gols===1?'1 gol':gols+' gols',assistencias===1?'1 assistência':assistencias+' assistências'].join('  ·  ');
-  const people=marketText(event,shot===1)??clubText(event,shot===1);
+  const people=pitchText(event,shot===1)??marketText(event,shot===1)??clubText(event,shot===1);
   const travel=travelText(event,club,other,shot===1);
   const location=people?people.title:travel?travel.title:fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
   const speaker=people?people.speaker:travel?(airport?club.city:event.kind==='plaza'?'Final continental':other.city):fire?['Dia de jogo','03h17  /  Em frente ao hotel',affected[0]?.name??'Elenco'][shot]:

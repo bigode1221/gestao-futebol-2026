@@ -8,9 +8,10 @@ import {suspended} from './phase2Match';
 export type TravelKind='bus'|'airport'|'partner'|'bag'|'plaza';
 export type CareerScene = {
   partner?: Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
-  detail?:string;
+  keeper?:CareerScene['player'];
+  detail?:string; notes?:string[];
   disturbedId?:string; count?:number; total?:number; missing?:string; returnDate?:string;
-  kind:'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
+  kind:import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
   date:string;

@@ -154,6 +154,7 @@ export function generateLeagueFixtures(clubs: Club[], seasonStartIso: string): F
       id: `r${round}-m${(i % half) + 1}`,
       competition: 'league',
       round,
+      kickoffTime:round===2*(n-1)?'16:00':undefined,
       dateIso: addDaysIso(seasonStartIso, (round - 1) * 7),
       homeClubId: orig.awayClubId,
       awayClubId: orig.homeClubId,

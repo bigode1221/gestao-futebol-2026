@@ -5,21 +5,23 @@ import {CareerScenes} from './CareerScenes';
 import {CutsceneStage} from './CutsceneStage';
 import {buildCutsceneConfig,type CutsceneId} from '../engine/cutscene/scenes';
 
-const career:CareerScene['kind'][]=['bus','airport','partner','bag','plaza','debut','freeKick','lunch','clearance','key','photographer','successor','oldShirt','fireworks','signed','farewell'];
+const career:CareerScene['kind'][]=['bus','airport','partner','bag','plaza','debut','freeKick','lunch','clearance','key','photographer','successor','oldShirt','note','bottle','routine','band','radio','fireworks','signed','farewell'];
 const coach:CutsceneId[]=['club_presentation','board_arrival','press_arrival','board_departure','supporters_meeting','season_celebration','season_crisis','coach_dismissal','ambient_vignette'];
-const names=['O último ônibus','Desembarque em casa','O campo emprestado','A mala que ficou','A praça dividida','A camisa grande','Luz acesa no CT','Um lugar à mesa','Sem o colete','A chave do armário','O fotógrafo espera','O mesmo número','A camisa antiga','A madrugada dos fogos','Assinou e ficou','A última volta','Apresentação','Reunião com a diretoria','Coletiva de imprensa','Acordo com a diretoria','Conversa com a torcida','Festa do título','Crise no clube','Demissão','Bastidores'];
+const names=['O último ônibus','Desembarque em casa','O campo emprestado','A mala que ficou','A praça dividida','A camisa grande','Luz acesa no CT','Um lugar à mesa','Sem o colete','A chave do armário','O fotógrafo espera','O mesmo número','A camisa antiga','A folha dobrada','O goleiro estudou','A jogada ensaiada','A braçadeira','O rádio no banco','A madrugada dos fogos','Assinou e ficou','A última volta','Apresentação','Reunião com a diretoria','Coletiva de imprensa','Acordo com a diretoria','Conversa com a torcida','Festa do título','Crise no clube','Demissão','Bastidores'];
 
 // Uma carreira descartável, sem ler ou gravar saves.
 export default function TravelPreview(){
   const [save]=useState(()=>createNewGameSave({managerName:'Renato',managerNationality:'Brasil',userClubId:''}));
   const club=save.clubs.find(c=>c.id===save.userClubId)!;
   const rival=save.clubs.find(c=>c.id!==club.id&&c.city!==club.city)!;
-  const [index,setIndex]=useState(()=>location.hash==="#mercado"?10:location.hash==="#gente-do-clube"?5:-1);
+  const [index,setIndex]=useState(()=>location.hash==="#campo"?13:location.hash==="#mercado"?10:location.hash==="#gente-do-clube"?5:-1);
   const [sound,setSound]=useState(true);
   const [events]=useState(()=>career.map((kind):CareerScene=>({
     id:kind,kind,date:'2026-08-09',otherId:rival.id,player:kind==='key'?club.players[1]:{...club.players[7],shirtNumber:kind==='successor'?9:27},missing:club.players[8].name,
     partner:club.players[kind==='key'?0:3],
-    detail:kind==='oldShirt'?'good':kind==='lunch'?'Meia armador':kind==='clearance'?'Ritmo de jogo · 67%':kind==='debut'?'24 min em campo':'Carga atual · 54/100',
+    keeper:kind==='routine'?rival.players.find(p=>p.macroPosition==='GOL'):undefined,
+    notes:kind==='bottle'?['Silva|3/4','Pinto|','Cruz|2/2','Dantas|1/3','Costa|']:kind==='radio'?['UNI 2 × 1 ATL','caiu']:undefined,
+    detail:kind==='radio'?'4º → 5º':kind==='routine'?'primeira trave':kind==='note'?'Volante marcador':kind==='oldShirt'?'good':kind==='lunch'?'Meia armador':kind==='clearance'?'Ritmo de jogo · 67%':kind==='debut'?'24 min em campo':'Carga atual · 54/100',
     disturbedId:club.players[7].id,season:{jogos:72,gols:13,assistencias:19},
     returnDate:'2026-08-16',count:kind==='oldShirt'?9:kind==='bus'?328:20450,total:40900
   })));
@@ -39,12 +41,12 @@ export default function TravelPreview(){
   }
   return <main className="h-dvh overflow-auto bg-slate-950 text-white">
     <section className="mx-auto max-w-4xl p-5 space-y-4">
-      <small className="text-emerald-300 tracking-widest">PRÉVIA · 25 CENAS</small>
+      <small className="text-emerald-300 tracking-widest">PRÉVIA · 30 CENAS</small>
       <h1 className="font-black text-3xl">Bastidores da carreira</h1>
       <p className="text-slate-300 text-sm">Escolha por onde começar. A prévia não altera sua carreira.</p>
-      {['Fora de casa','Gente do clube','Mercado e despedidas','Histórias do elenco','Vida de técnico'].map((group,j)=>
+      {['Fora de casa','Gente do clube','Mercado e despedidas','Dentro das quatro linhas','Histórias do elenco','Vida de técnico'].map((group,j)=>
         <div key={group} id={j===1?'gente-do-clube':undefined}><h2 className="text-sm font-bold mb-2">{group}</h2>
-        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{names.map((name,i)=>(i<5?0:i<10?1:i<13?2:i<16?3:4)===j&&
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{names.map((name,i)=>(i<5?0:i<10?1:i<13?2:i<18?3:i<21?4:5)===j&&
           <button key={name} onClick={()=>setIndex(i)} className="text-left rounded-xl bg-slate-800 hover:bg-slate-700 p-3 text-sm font-bold">
           <span className="text-emerald-300 mr-3">{String(i+1).padStart(2,'0')}</span>{name}</button>)}</div></div>)}
       <a className="block text-center bg-emerald-400 text-slate-950 rounded-xl font-bold p-3" href="./">Abrir o jogo</a>

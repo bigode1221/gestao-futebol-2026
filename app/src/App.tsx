@@ -504,7 +504,7 @@ export default function App() {
     return <>
       <ErrorBoundary label="a partida ao vivo" onReset={() => setLiveMatch(null)}>
         <React.Suspense fallback={sectionFallback}>
-          <LiveMatchView initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onSaveVariation={(st,applyNow)=>{const res=saveTacticalVariationFromMatch(activeSave,st,applyNow);commitSave(res.save);}} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
+          <LiveMatchView save={activeSave} initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onSaveVariation={(st,applyNow)=>{const res=saveTacticalVariationFromMatch(activeSave,st,applyNow);commitSave(res.save);}} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
         </React.Suspense>
       </ErrorBoundary>
       {processingOverlay}

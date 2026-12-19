@@ -1,3 +1,5 @@
+import {pitchFilm} from './pitch';
+import {pitchTitles} from '../../pitchStories';
 import {marketFilm} from './market';
 import {marketTitles} from '../../marketStories';
 import {clubFilm} from './club';
@@ -17,9 +19,14 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
   const travel=!fire&&!signed&&event.kind!=='farewell';
   const people=event.kind in clubTitles;
   const market=event.kind in marketTitles;
-  const paint=market?marketFilm(c,event,club,other):people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
+  const paint=event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other):people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
   const cues:[number,CutsceneSoundKind][]=travel?
+    event.kind==='note'?[[.2,'footstep'],[1.18,'cloth'],[3.58,'cloth'],[5.4,'murmur']]:
+    event.kind==='bottle'?[[0,'murmur'],[.68,'cloth'],[3.49,'impact'],[5.4,'murmur']]:
+    event.kind==='routine'?[[.61,'impact'],[1.66,'impact'],[3.8,'impact'],[4.86,'impact'],[5.39,'cheer']]:
+    event.kind==='band'?[[.6,'cloth'],[1.7,'handshake'],[3.56,'cloth'],[4.68,'cheer']]:
+    event.kind==='radio'?[[.48,'impact'],[1.13,'murmur'],[2.26,'cheer'],[3.5,'cloth']]:
     event.kind==='photographer'?[[.46,'cloth'],[3.32,'footstep'],[4.57,'flash'],[5.57,'flash']]:
     event.kind==='successor'?[[.25,'cloth'],[1.2,'cloth'],[2.36,'impact'],[3.49,'footstep'],[4.52,'cloth']]:
     event.kind==='oldShirt'?[[0,'murmur'],[.52,'cloth'],[3.4,'footstep'],[4.4,event.detail==='good'?'cheer':'murmur']]:

@@ -29,6 +29,7 @@ type Agent = V & {
 };
 type Restart = 'kickoff' | 'throw' | 'corner' | 'goal_kick' | 'free_kick' | 'penalty' | 'indirect' | 'drop_ball';
 type Flight = {
+    routine?: string;
     kind: 'pass' | 'cross' | 'shot' | 'loose';
     side: Side;
     from: string;
@@ -64,6 +65,7 @@ export interface SpatialState {
     lastChange: number;
     hold: number;
     lastPass: {
+        routine?: string;
         from: string;
         to: string;
         side: Side;
@@ -800,6 +802,14 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     if (b.flight) {
         b.flight.simple = simple;
         b.flight.precise = accurate;
+        const drill=q.a.side==='home'?s.matchPrep?.homeDrill:s.matchPrep?.awayDrill;
+        if(restartKind==='corner'&&accurate&&(drill==='bola_parada'||extraSetPieceBonus>0)&&
+          (!t.setPieces.cornerTakerId||t.setPieces.cornerTakerId===q.p.id)){
+            const pattern=t.setPieces.cornerRoutine??'primeira_trave';
+            const target=local(opt.point,q.a.side),near=(target.y<50)===(local(b,q.a.side).y<50);
+            if(pattern==='curto'?opt.length<=19:opt.receiver.slot.macroHint==='ATA'&&target.x>82&&near===(pattern==='primeira_trave'))
+                b.flight.routine=pattern;
+        }
     }
     if (simple) z.telemetry[q.a.side].shortOpenAttempts++;
     const routine = restartKind === 'corner' ? (t.setPieces.cornerRoutine ?? 'primeira_trave').replaceAll('_', ' ') : '';
@@ -836,7 +846,7 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
         else
             s.awayGoals++;
         const assist = z.lastPass?.to === f.from && z.lastPass.side === side && z.time - z.lastPass.time < 10 ? z.lastPass.from : undefined;
-        event(s, 'goal', side, shooter, `GOOOL! ${shooter?.name ?? 'Atacante'}`, at, assist,{finishType:f.finishType,scoreAfter:{home:s.homeGoals,away:s.awayGoals}});
+        event(s, 'goal', side, shooter, `GOOOL! ${shooter?.name ?? 'Atacante'}`, at, assist,{reason:assist&&z.lastPass?.routine?'corner:'+z.lastPass.routine:undefined,finishType:f.finishType,scoreAfter:{home:s.homeGoals,away:s.awayGoals}});
         const scorer = all.find(q => q.p.id === f.from);
         const provider = all.find(q => q.p.id === assist);
         if (scorer) rate(s, scorer, 'goal');
@@ -1017,7 +1027,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             if (passer) rate(s, passer, f.kind === 'cross' ? 'cross' : local(b, f.side).x - local(f.origin, f.side).x > 12 ? 'progressivePass' : 'pass');
             const key = `${f.from}|${q.p.id}`;
             z.telemetry.passes[key] = (z.telemetry.passes[key] ?? 0) + 1;
-            z.lastPass = { from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?Math.max(0,oldZ+(f.z-oldZ)*contact.t):undefined };
+            z.lastPass = { routine:f.target===q.p.id?f.routine:undefined, from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?Math.max(0,oldZ+(f.z-oldZ)*contact.t):undefined };
         }
         else {
             if (!own) {

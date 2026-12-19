@@ -27,7 +27,7 @@ export function clubText(e:CareerScene,second:boolean){
     (e.kind==='key'||e.kind==='lunch'&&!second)?b:e.kind==='clearance'?'Fisioterapia':e.kind==='debut'&&second?'Arquibancada':e.kind==='freeKick'&&second?'Preparação física':a};
 }
 
-function pitch(c:Ctx,team:Club,night:boolean){
+export function pitch(c:Ctx,team:Club,night:boolean){
   rect(c,0,0,960,540,gradient(c,0,0,0,304,...night?['#091628','#294c65','#977876']:['#62aacb','#d4e7dd','#ffdc99']));
   for(let i=0;i<25;i++){
     const h=50+Math.sin(i*53)*34;
@@ -50,14 +50,14 @@ function pitch(c:Ctx,team:Club,night:boolean){
   for(let y=158;y<=314;y+=12)rect(c,612,y,284,1,'#ffffff66');
   path(c,'M612 315 V158 H896 V315',white,7);
 }
-function ball(c:Ctx,x:number,y:number,r:number,spin:number){
+export function ball(c:Ctx,x:number,y:number,r:number,spin:number){
   c.save();c.translate(x,y);c.rotate(spin);c.scale(r/20,r/20);
   spot(c,0,0,21,ink);spot(c,0,0,19,white);
   path(c,'M0 -9 L9 -2 L5 8 H-5 L-9 -2Z',ink);
   for(let i=0;i<5;i++){c.rotate(Math.PI*.4);path(c,'M-7 -18 L0 -13 L7 -18 Q0 -21 -7 -18Z',ink);rect(c,-.65,-15,1.3,7,ink);}
   c.restore();
 }
-function glove(c:Ctx,x:number,y:number,rot:number){
+export function glove(c:Ctx,x:number,y:number,rot:number){
   c.save();c.translate(x,y);c.rotate(rot);
   const d='M-22 24 Q-42 -5 -40 -15 Q-38 -23 -27 -14 L-21 -9 L-20 -39 Q-15 -49 -10 -39 L-9 -23 L-7 -50 Q0 -60 5 -49 L5 -24 L10 -44 Q16 -50 20 -40 L18 -19 L23 -31 Q31 -35 31 -23 L23 23 Z';
   path(c,d,white);path(c,d,ink,3);rect(c,-23,16,47,17,ink,3);
