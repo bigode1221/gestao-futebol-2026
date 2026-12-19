@@ -11,7 +11,8 @@ export type CareerScene = {
   keeper?:CareerScene['player'];
   detail?:string; notes?:string[];
   disturbedId?:string; count?:number; total?:number; missing?:string; returnDate?:string;
-  kind:import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
+  stand?:import('./stadiumStories').StadiumData;
+  kind:import('./stadiumStories').StadiumKind|import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
   date:string;

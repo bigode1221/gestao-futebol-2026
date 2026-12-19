@@ -1,3 +1,4 @@
+import {rollingDrag} from './stadiumStories';
 import { matchAttributes, movementProfile } from './matchSkills';
 import { rateAction, refreshLiveRatings } from './playerRatings';
 import { classifyFinish, type FinishType } from './goalReplay';
@@ -279,21 +280,21 @@ function takerFor(z: SpatialState, all: Context[]) {
     return nearest(list.filter(q => q.slot.macroHint !== 'GOL'), b) ?? nearest(list, b);
 }
 function teamOwner(z: SpatialState, all: Context[]): Side { return all.find(q => q.p.id === z.ball.carrier)?.a.side ?? z.ball.flight?.side ?? (z.ball.restart ? z.ball.restartSide : z.lastSide); }
-function looseBallPoint(ball: Ball): V | null {
+function looseBallPoint(ball: Ball,drag:number): V | null {
     const f = ball.flight;
     if (!f) return ball;
     if (f.kind === 'shot') return null;
     const speed = Math.hypot(f.vx, f.vy);
     const flightTime = f.z > 0 ? (f.vz + Math.sqrt(f.vz ** 2 + 19.6 * f.z)) / 9.8 : 0;
     const lookAhead = Math.min(1.1, Math.max(.40, flightTime));
-    const travel = Math.min(lookAhead, speed / 4.8);
-    const scale = speed > .1 ? Math.max(0, travel - (flightTime ? .35 : 4.8) * travel ** 2 / (2 * speed)) : 0;
+    const travel = Math.min(lookAhead, speed / drag);
+    const scale = speed > .1 ? Math.max(0, travel - (flightTime ? .35 : drag) * travel ** 2 / (2 * speed)) : 0;
     const x = ball.x + f.vx * scale, y = ball.y + f.vy * scale;
     if (f.destination && d(ball, f.destination) < Math.hypot(f.vx * scale, f.vy * scale)) return f.destination;
     return { x: c(x, .5, 104.5), y: c(y, .5, 67.5) };
 }
 function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
-    const b = z.ball, pursuit = !b.carrier && !b.restart ? looseBallPoint(b) : null, owner = teamOwner(z, all), carrier = all.find(q => q.p.id === b.carrier), taker = b.restart ? takerFor(z, all) : undefined;
+    const b = z.ball, pursuit = !b.carrier && !b.restart ? looseBallPoint(b,s.matchConditions?.wet?rollingDrag(s.homePitchQuality??0,true):4.8) : null, owner = teamOwner(z, all), carrier = all.find(q => q.p.id === b.carrier), taker = b.restart ? takerFor(z, all) : undefined;
     const targets = new Map<string, V>(), chasers = new Set<string>(), claimedMarks=new Set<string>();
     for (const side of ['home', 'away'] as const) {
         const group = all.filter(q => q.a.side === side), t = group[0]?.t;
@@ -932,7 +933,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             f.vz = 0;
     }
     const speed = Math.hypot(f.vx, f.vy);
-    const factor = Math.max(0, 1 - (f.z > 0 ? .35 : 4.95 - (s.homePitchQuality ?? 0) * .09) * STEP / Math.max(.01, speed));
+    const factor = Math.max(0, 1 - (f.z > 0 ? .35 : rollingDrag(s.homePitchQuality??0,!!s.matchConditions?.wet)) * STEP / Math.max(.01, speed));
     f.vx *= factor;
     f.vy *= factor;
     // Swept segment: a fast ball cannot jump through a nearby player between ticks.

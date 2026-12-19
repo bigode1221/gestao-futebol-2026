@@ -33,8 +33,8 @@ const skins=['#b97148','#f4bf89','#7a412e','#d78956','#945136','#f5ce9d'];
 const ink='#181528';
 const heads=new Map<number,HTMLCanvasElement>();
 // Uma folha pequena por expressão, compartilhada por todas as arquibancadas.
-function fanFace(i:number,blink:boolean,sing:boolean,team:ClubBrandInfo){
-  const key=i*4+Number(blink)*2+Number(sing);
+function fanFace(i:number,blink:boolean,sing:boolean,team:ClubBrandInfo,quiet=false){
+  const key=(quiet?100:0)+i*4+Number(blink)*2+Number(sing);
   const cached=heads.get(key);
   if(cached)return cached;
   const sprite=document.createElement('canvas');sprite.width=180;sprite.height=210;
@@ -45,15 +45,15 @@ function fanFace(i:number,blink:boolean,sing:boolean,team:ClubBrandInfo){
     beardStyle3D:i===3||i===6?'cheia':i===7||i===1?'cavanhaque':i===10||i===4||i===9?'curta':'sem',
     glassesStyle3D:i===2||i===6?'metal_prata':'sem',hairStyle3D:fans[i]});
   for(const part of ['backHair','face'] as const)renderSouthParkActorPart({ctx:c,dna,brand:team,part,
-    mood:'feliz',hem:152,blink,gaze:i%2?.6:-.6,mouthOpen:sing?2:0});
+    mood:quiet?'serio':'feliz',hem:152,blink,gaze:i%2?.6:-.6,mouthOpen:sing?2:0});
   heads.set(key,sprite);
   return sprite;
 }
-function fan(c:Ctx,team:ClubBrandInfo,i:number,t:number,x:number,y:number,size:number,back:boolean){
+export function fan(c:Ctx,team:ClubBrandInfo,i:number,t:number,x:number,y:number,size:number,back:boolean,quiet=false){
   const primary=i%4===1?team.secondaryColor:team.primaryColor;
   const trim=i%4===1?team.primaryColor:team.secondaryColor;
   const skin=skins[i%6],phase=t*(4.6+i%3*.51)+i*2.47;
-  const beat=Math.sin(phase),chant=Math.sin(t*7.2+i*1.74)>.03;
+  const beat=quiet?0:Math.sin(phase),chant=!quiet&&Math.sin(t*7.2+i*1.74)>.03;
   const scarf=i%4===0,cap=i%4===3;
   c.save();c.translate(x,y-size*(Math.max(0,beat)**2*25+5*Math.sin(phase)));
   c.scale(size,size);c.rotate(.078*Math.sin(phase*.57));
@@ -61,7 +61,7 @@ function fan(c:Ctx,team:ClubBrandInfo,i:number,t:number,x:number,y:number,size:n
   const high=-125-17*beat;
   for(const side of [-1,1]){
     const wave=Math.sin(phase+side*.76);
-    const hx=side*(scarf?104:91+17*wave),hy=scarf?high:12-(i%3===1&&side<0?0:52+48*wave);
+    const hx=side*(scarf?104:91+17*wave),hy=quiet?109:scarf?high:12-(i%3===1&&side<0?0:52+48*wave);
     const arm='M'+side*41+' 80 Q'+side*103+' '+(92+hy*.42)+' '+hx+' '+hy;
     path(c,arm,ink,34);path(c,arm,primary,27);
     spot(c,hx,hy,19,ink,20);spot(c,hx,hy,15,skin,16);
@@ -83,7 +83,7 @@ function fan(c:Ctx,team:ClubBrandInfo,i:number,t:number,x:number,y:number,size:n
     path(c,'M-62 9 Q-75 -66 -3 -68 Q70 -69 63 12 L43 41 L31 32 Q-7 51 -46 37Z',hair);
   }else{
     const blink=(t+i*.47)%2.42<.14;
-    c.drawImage(fanFace(i,blink,chant,team),-90,-117);
+    c.drawImage(fanFace(i,blink,chant,team,quiet),-90,-117);
     for(const side of [-1,1]){
       const sx=side*40;
       path(c,'M'+sx+' 12 l'+side*12+' -4',primary,6);

@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {createNewGameSave,commitRoundAndAdvance,getNextUserFixture} from '../src/engine/seasonEngine';
+import {createLiveMatch} from '../src/engine/matchEngine';
+import {homeStories,rollingDrag,wetPitch,rememberExpansion} from '../src/engine/stadiumStories';
+import {acceptOpenTrainingDeal,simulateSectorAttendance} from '../src/engine/sectorAttendance';
+import {commerce} from '../src/engine/phase2Finance';
+
+const s=createNewGameSave({userClubId:'',managerName:'Teste',managerNationality:'Brasil',startingDivision:'B'});
+const team=s.clubs.find(c=>c.id===s.userClubId)!;
+team.campus={north:{remaining:1,level:0}};
+for(const mode of ['treino_completo','aquecimento'] as const){
+  const res=acceptOpenTrainingDeal(s,mode);
+  assert(res.ok);
+  const open=res.save.stories!.find(e=>e.kind==='gates');
+  assert.equal(open?.stand?.full,mode==='treino_completo');
+  const club=res.save.clubs.find(c=>c.id===team.id)!;
+  assert.equal(!!club.tacticalMemory?.openTrainingLeakDate,mode==='treino_completo');
+  assert(!acceptOpenTrainingDeal(res.save,mode).ok);
+}
+assert(!s.stories?.length);
+const first=getNextUserFixture(s)!;
+const getClub=(id:string)=>s.clubs.find(c=>c.id===id)!;
+const live=createLiveMatch(first,getClub(first.homeClubId),getClub(first.awayClubId),{save:s,userClubId:team.id});
+assert.equal(live.matchConditions?.wet,wetPitch(first));
+live.finished=true;live.minute=90;
+const updated=commitRoundAndAdvance(s,live);
+if(first.competition==='league')assert.equal(updated.clubs.find(c=>c.id===team.id)?.standMemory?.opening?.added,2000);
+const f=s.fixtures.find(f=>f.homeClubId===team.id)!;
+const away=getClub(f.awayClubId),report=simulateSectorAttendance({home:team,away,fixture:f,fanConfidence:70});
+assert.equal(s.world?.userDivision,'B');
+rememberExpansion(team,2000,'Geral');
+homeStories(s,team,{...f,continentalStage:'Final'},report,1,true,0);
+assert(!s.stories?.length);
+homeStories(s,team,f,report,1,true,0);
+assert.equal(s.stories?.find(e=>e.kind==='opening')?.count,report.rows[0].total);
+assert.equal(s.stories?.filter(e=>e.kind==='rain').length,1);
+homeStories(s,team,f,report,1,true,0);
+assert.equal(s.stories?.length,2);
+assert(rollingDrag(0,true)>rollingDrag(0,false));
+assert.equal(rollingDrag(3,true),rollingDrag(3,false));
+s.seasonYear++;
+s.world!.userDivision='A';team.division='A';
+team.commerce=commerce(team);
+for(const price of Object.values(team.commerce.prices)){price.Geral=260;price['Arquib.']=260;}
+const expensive=simulateSectorAttendance({home:team,away,fixture:f,fanConfidence:40});
+assert(expensive.mosaicIncomplete);
+homeStories(s,team,f,expensive,1,false,1);
+assert.equal(s.stories?.find(e=>e.kind==='banner')?.stand?.previous,report.rows[0].total+report.rows[1].total);
+assert.equal(s.stories?.find(e=>e.kind==='mosaic')?.stand?.income,expensive.totalRevenueM);
+s.cutsceneMode='desligadas';
+homeStories(s,team,f,expensive,1,true,2);
+assert.equal(s.stories?.length,4);
+console.log('OK · obra, treino nas duas modalidades, acesso, drenagem, mosaico e cenas desligadas');

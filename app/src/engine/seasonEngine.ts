@@ -1,3 +1,4 @@
+import {homeStories,rememberExpansion} from './stadiumStories';
 import {travelScene, departureScenes, planTrip, hotelNight, farewell} from './careerScenes';
 import {hashSeed} from './cutscene/scenes';
 import { emptyPlayerActions } from './spatialMatch';
@@ -12,10 +13,10 @@ import { muscleInjuryChance } from './fitness';
 import {assignFixtureTimes, fixtureKickoff} from './fixtureTime';
 import {matchConfidence,recordConfidence,updatePlayerConfidence,checkCrisis} from './confidence';
 import { settleSales, updateBids, advanceClubEconomy, rolloverContracts, contractOf, reinforceRivals } from './transferMarket';
-import { advanceCampusProjects, clubMaintenance } from './clubCampus';
+import { advanceCampusProjects, clubMaintenance, stadiumCapacity, PROJECTS } from './clubCampus';
 import { processMentoringRound } from './mentoring';
 import { buildPostMatchTacticalReport, recordPostMatchTacticalMemory } from './tacticalIntel';
-import { recordSectorMatchHistory, simulateSectorAttendance } from './sectorAttendance';
+import { recordSectorMatchHistory, simulateSectorAttendance, SECTOR_STAND_PROJECT } from './sectorAttendance';
 import {
   evaluateSeasonEndCareerMemory,
   initCareerMemory,
@@ -889,6 +890,8 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
         leagueClubCount: nextSave.clubs.length,
         fanConfidence: nextSave.fanConfidence,
       });
+      homeStories(nextSave,userClub,userFixtureCompleted,sectorRep,clubMaintenance(userClub),
+        !!userLiveMatch.matchConditions?.wet,userLiveMatch.homePitchQuality??0);
       recordSectorMatchHistory(userClub, sectorRep);
       userFixtureCompleted.sectorSummary = sectorRep.rows.map(r => ({
         sector: r.sector, occupancyPct: r.occupancyPct, unmetDemand: r.unmetDemand, revenueM: r.revenueM,
@@ -936,6 +939,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
       });
 
       if(userClub.budgetMillions<0)recordConfidence(nextSave,`deficit-${nextSave.seasonYear}-${round}`,'Caixa deficitário após folha e manutenção',-3,0);
+      const beforeSeats=stadiumCapacity(userClub),beforeLevel=userClub.facilities.stadium.level;
       const completedCampus=advanceCampusProjects(userClub);
       for(const name of completedCampus) nextSave.socialPosts.unshift({id:`campus-complete-${nextSave.seasonYear}-${round}-${name}`,accountId:'acc-globobola',dateLabel:`Rodada ${round}`,headline:`OBRA CONCLUÍDA: ${name}`,body:`${userClub.name} inaugurou a nova etapa do complexo.`,hashtags:['#Infraestrutura'],likes:420,reposts:28,replies:12});
       // Avançar obras em andamento
@@ -959,6 +963,9 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
           }
         }
       }
+      const opened=Object.entries(SECTOR_STAND_PROJECT).filter(([,key])=>completedCampus.includes(PROJECTS[key].name));
+      rememberExpansion(userClub,stadiumCapacity(userClub)-beforeSeats,
+        opened.length===1&&beforeLevel===userClub.facilities.stadium.level?opened[0][0]:undefined);
     }
 
     // 2. Avaliar promessas feitas aos jogadores (Intimidade!)

@@ -1,3 +1,4 @@
+import {wetPitch} from './stadiumStories';
 import { fitLineup } from './formations';
 import { venuePlan, type VenuePlan } from './venue/model';
 import { fixtureKickoff, kickoffLight, type CampusLight } from './fixtureTime';
@@ -120,7 +121,7 @@ export interface LiveMatchState {
   continentalTier?: Fixture['continentalTier'];
   continentalStage?: Fixture['continentalStage'];
   isDerby: boolean;
-  matchConditions?: { homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
+  matchConditions?: { wet?:boolean; homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
   matchPrep?: MatchPreparationContext;
   sectorReport?: SectorMatchReport;
   timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
@@ -705,7 +706,7 @@ export function createLiveMatch(
     awayManagerStars: away.manager.stars,
     homeAdvantageBonus: 1 + (sectorReport.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
     homePitchQuality: projectState(home,'pitch').level,
-    matchConditions: { homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
+    matchConditions: { wet:wetPitch(fixture), homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
     initialHomeIds:homeLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     initialAwayIds:awayLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     homeGymLv: home.facilities?.gym.level ?? 1,

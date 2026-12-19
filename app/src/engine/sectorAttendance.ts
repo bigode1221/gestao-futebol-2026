@@ -1,3 +1,4 @@
+import {trainingStory} from './stadiumStories';
 import type { Club, Fixture, GameSave } from './types';
 import { commerce, demand, fairTicket, fanbase, gameType, SECTORS, type GameType, type Sector, recordMoney } from './phase2Finance';
 import { clubMaintenance, PROJECTS, projectState, stadiumCapacity, type StadiumProjectKey } from './clubCampus';
@@ -375,6 +376,7 @@ export function acceptOpenTrainingDeal(
   const stage = projectState(club,offer.projectKey).level;
   if (club.sponsoredStands?.[offer.projectKey]===stage)
     return {save,ok:false,message:'Esta etapa da obra já recebeu patrocínio.'};
+  trainingStory(next,nextClub,mode==='treino_completo',offer.grantM);
   nextClub.lastOpenTraining={year:save.seasonYear,round:save.currentRound};
   nextClub.sponsoredStands={...club.sponsoredStands,[offer.projectKey]:stage};
   recordMoney(
