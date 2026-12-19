@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Gestão de Futebol</string>
+    <string name="title_activity_main">Gestão de Futebol</string>
+    <string name="package_name">com.gestaofutebol.manager</string>
+    <string name="custom_url_scheme">com.gestaofutebol.manager</string>
+</resources>

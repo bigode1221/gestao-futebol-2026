@@ -1,0 +1,9 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.env*
+!.env.workshop.example
+*.keystore
+*.jks
+local.properties
+google-services.json

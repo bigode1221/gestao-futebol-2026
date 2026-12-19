@@ -1,0 +1,5 @@
+import { CHANGELOG, GAME_VERSION } from '../engine/changelog';
+export function ChangelogView(){return <section className="h-full min-h-0 overflow-y-auto bg-[#111929] border border-slate-800 rounded-xl p-3 text-slate-100" aria-label="Histórico de atualizações">
+  <header className="mb-3"><h2 className="font-black text-sm text-emerald-300">Histórico de atualizações · v{GAME_VERSION}</h2><p className="text-xs text-slate-400">Registro do jogo, disponível offline e independente da carreira. Novas versões mantêm as anteriores.</p></header>
+  <div className="space-y-2">{CHANGELOG.map(release=><article key={release.version} className="rounded-lg border border-slate-700 bg-[#090D16] p-3"><h3 className="font-bold text-xs">v{release.version} — {release.title}</h3><time dateTime={release.date} className="text-[10px] text-slate-400">{release.date.split('-').reverse().join('/')}</time><ul className="list-disc pl-4 mt-2 space-y-1 text-xs text-slate-200">{release.changes.map(change=><li key={change}>{change}</li>)}</ul></article>)}</div>
+</section>}

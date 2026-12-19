@@ -1,0 +1,1026 @@
+import {planTrip, hotelNight, farewell} from './careerScenes';
+import {hashSeed} from './cutscene/scenes';
+import { emptyPlayerActions } from './spatialMatch';
+import { addDays as addDaysIso, calendarDays, canBeSelected, advancePreparation, diagnose, playedMinutes, trainRole } from './clubWeek';
+import { createSeededRng } from './playChain';
+import { ensureClubShirtNumbers } from './shirtNumbers';
+import { rememberPressQuestion } from './pressBank';
+import { suspended, finalRating, settleDiscipline, playedIds, extraAttributes } from './phase2Match';
+import { advanceFinanceCalendar, settleBonus, ticketEconomics, gameType, recordMoney, trimLedger } from './phase2Finance';
+import { advanceScouts, contractMonths, renewBatch } from './phase2Market';
+import { muscleInjuryChance } from './fitness';
+import {assignFixtureTimes, fixtureKickoff} from './fixtureTime';
+import {matchConfidence,recordConfidence,updatePlayerConfidence,checkCrisis} from './confidence';
+import { settleSales, updateBids, advanceClubEconomy, rolloverContracts, contractOf, reinforceRivals } from './transferMarket';
+import { advanceCampusProjects, clubMaintenance } from './clubCampus';
+import {
+  evaluatePlayerPromisesPostMatch,
+  evaluatePressPostMatch,
+  generateClubOffers,
+  schedulePlayerRequest,
+  deliverPlayerRequest,
+  generatePressConference,
+  getBargainingPower,
+  getDefaultSeasonObjective,
+} from './careerEvents';
+import {
+  createAvatarConfigFromDNA,
+  enforceAntiCloneAcrossClubs,
+  normalizeAvatarConfig,
+} from './characterDNA';
+import { buildClubsFromCommunityPack, createDefaultClubs, OFFICIAL_DEFAULT_PACK_META } from './database';
+import {
+  FACILITY_LIST,
+  generateYouthIntakePlayers,
+  getWeeklyMaintenanceCostM,
+  simulateTicketEconomics,
+} from './facilities';
+import { simulateFullMatchFast, type LiveMatchState } from './matchEngine';
+import { PERSONALITIES, resolvePersonality } from './personalities';
+import { createInitialSocialAccounts, createInitialSocialPosts, generatePostMatchSocialPosts } from './socialFeed';
+import type {
+  AvatarConfig,
+  Club,
+  CommunityPackData,
+  Fixture,
+  GameSave,
+  ManagerExperienceLevel,
+  MentoringGroup,
+  PlayerAttributes,
+  StandingRow,
+} from './types';
+
+export function formatBrDate(isoDate: string): string {
+  const [y, m, d] = isoDate.split('-');
+  const months = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+  return `${d} ${months[Math.max(0, Number(m) - 1)]} ${y}`;
+}
+
+export const DEFAULT_MANAGER_AVATAR: AvatarConfig = createAvatarConfigFromDNA(
+  normalizeAvatarConfig({
+    gender: 'male',
+    age: 35,
+    skinColor: '#DDA882',
+    eyeColor: 'castanho',
+    hairStyle3D: 'topete',
+    hairColor: '#2D1E16',
+    greyHairPct: 0,
+    beardStyle3D: 'por_fazer',
+    glassesStyle3D: 'sem',
+    outfitStyle3D: 'terno_italiano',
+    suitPalette: 'marinho',
+    shirtColor: 'branca',
+    accentColor: '#10B981',
+  })
+);
+
+export function generateLeagueFixtures(clubs: Club[], seasonStartIso: string): Fixture[] {
+  const ids = clubs.map((c) => c.id);
+  const clubMap = new Map(clubs.map((c) => [c.id, c]));
+  const n = ids.length;
+  const half = n / 2;
+  const rotating = ids.slice(1);
+  const fixtures: Fixture[] = [];
+
+  for (let round = 0; round < n - 1; round++) {
+    const roundDate = addDaysIso(seasonStartIso, round * 7);
+    const list = [ids[0], ...rotating];
+    for (let i = 0; i < half; i++) {
+      const a = list[i];
+      const b = list[n - 1 - i];
+      const flip = (round + i) % 2 === 1;
+      const homeId = flip ? b : a;
+      const awayId = flip ? a : b;
+      const isDerby = Boolean(clubMap.get(homeId)?.rivalClubIds?.includes(awayId));
+      fixtures.push({
+        id: `r${round + 1}-m${i + 1}`,
+        competition: 'league',
+        round: round + 1,
+        dateIso: roundDate,
+        homeClubId: homeId,
+        awayClubId: awayId,
+        isDerby,
+        played: false,
+        homeGoals: 0,
+        awayGoals: 0,
+        events: [],
+      });
+    }
+    rotating.unshift(rotating.pop()!);
+  }
+
+  const firstHalfCount = fixtures.length;
+  for (let i = 0; i < firstHalfCount; i++) {
+    const orig = fixtures[i];
+    const round = orig.round + (n - 1);
+    fixtures.push({
+      id: `r${round}-m${(i % half) + 1}`,
+      competition: 'league',
+      round,
+      dateIso: addDaysIso(seasonStartIso, (round - 1) * 7),
+      homeClubId: orig.awayClubId,
+      awayClubId: orig.homeClubId,
+      isDerby: orig.isDerby,
+      played: false,
+      homeGoals: 0,
+      awayGoals: 0,
+      events: [],
+    });
+  }
+
+  return assignFixtureTimes(fixtures);
+}
+
+/**
+ * Gera Oitavas de Final da Copa Nacional (16 clubes, garantindo o clube do usuário!)
+ */
+export function generateCupRoundOf16(clubs: Club[], userClubId: string, seasonStartIso: string): Fixture[] {
+  const userClub = clubs.find((c) => c.id === userClubId);
+  const others = clubs.filter((c) => c.id !== userClubId).sort((a, b) => b.reputation - a.reputation);
+  const participants = userClub ? [userClub, ...others.slice(0, Math.min(15, others.length))] : clubs.slice(0, 16);
+  const count = participants.length - (participants.length % 2);
+  const pool = participants.slice(0, count);
+
+  const fixtures: Fixture[] = [];
+  for (let i = 0; i < pool.length; i += 2) {
+    const flip=hashSeed(seasonStartIso+pool[i].id+pool[i+1].id)%2;
+    const home = pool[i+flip];
+    const away = pool[i+1-flip];
+    fixtures.push({
+      id: `cup-oitavas-${i / 2 + 1}`,
+      competition: 'cup',
+      cupStage: count <= 4 ? 'Semifinal' : count <= 8 ? 'Quartas' : 'Oitavas',
+      round: 4, // Oitavas acontecem após a rodada 3!
+      dateIso: addDaysIso(seasonStartIso, 18),
+      homeClubId: home.id,
+      awayClubId: away.id,
+      isDerby: home.rivalClubIds?.includes(away.id),
+      played: false,
+      homeGoals: 0,
+      awayGoals: 0,
+      events: [],
+    });
+  }
+  return assignFixtureTimes(fixtures);
+}
+
+function advanceCupBracketIfReady(save: GameSave): void {
+  const stages: Array<{ stage: NonNullable<Fixture['cupStage']>; nextStage?: NonNullable<Fixture['cupStage']>; nextRound: number }> = [
+    { stage: 'Oitavas', nextStage: 'Quartas', nextRound: 8 },
+    { stage: 'Quartas', nextStage: 'Semifinal', nextRound: 12 },
+    { stage: 'Semifinal', nextStage: 'Final', nextRound: 16 },
+    { stage: 'Final', nextRound: 99 },
+  ];
+
+  for (const s of stages) {
+    const stageFixtures = save.cupFixtures.filter((f) => f.cupStage === s.stage);
+    if (stageFixtures.length === 0) continue;
+    const allPlayed = stageFixtures.every((f) => f.played);
+    if (!allPlayed) return;
+
+    const winners = stageFixtures.map((f) => {
+      if (f.homeGoals > f.awayGoals) return f.homeClubId;
+      if (f.awayGoals > f.homeGoals) return f.awayClubId;
+      return (f.penaltyHome ?? 0) >= (f.penaltyAway ?? 0) ? f.homeClubId : f.awayClubId;
+    });
+
+    if (s.stage === 'Final') {
+      save.cupChampionClubId = winners[0] ?? null;
+      return;
+    }
+
+    if (s.nextStage && !save.cupFixtures.some((f) => f.cupStage === s.nextStage)) {
+      const leagueDate = save.fixtures.find(f => f.round === s.nextRound)?.dateIso;
+      const date = leagueDate ? addDaysIso(leagueDate, -3) : addDaysIso(save.currentDateIso, 14);
+      for (let i = 0; i < winners.length; i += 2) {
+        if (!winners[i + 1]) break;
+        const flip=hashSeed(save.id+date+winners[i]+winners[i+1])%2;
+        if(flip)[winners[i],winners[i+1]]=[winners[i+1],winners[i]];
+        const home = save.clubs.find((c) => c.id === winners[i]);
+        save.cupFixtures.push({
+          id: `cup-${s.nextStage.toLowerCase()}-${i / 2 + 1}`,
+          competition: 'cup',
+          cupStage: s.nextStage,
+          round: s.nextRound,
+          dateIso: date,
+          homeClubId: winners[i],
+          awayClubId: winners[i + 1],
+          isDerby: home?.rivalClubIds?.includes(winners[i + 1]),
+          played: false,
+          homeGoals: 0,
+          awayGoals: 0,
+          events: [],
+        });
+      }
+      for(const f of save.cupFixtures)f.kickoffTime=fixtureKickoff(f);
+      return;
+    }
+  }
+}
+
+export function createNewGameSave(params: {
+  managerName: string;
+  managerNationality: string;
+  managerLevel?: ManagerExperienceLevel;
+  managerAvatar?: AvatarConfig;
+  userClubId: string;
+  customPack?: CommunityPackData | null;
+}): GameSave {
+  const rawClubs = params.customPack ? buildClubsFromCommunityPack(params.customPack) : createDefaultClubs();
+  const activePackMeta = params.customPack ? params.customPack.meta : OFFICIAL_DEFAULT_PACK_META;
+  const userClubSeed = rawClubs.find((c) => c.id === params.userClubId) ?? rawClubs[0];
+
+  const level: ManagerExperienceLevel = params.managerLevel ?? 'regional';
+  const power = getBargainingPower(level);
+  const avatar: AvatarConfig = createAvatarConfigFromDNA(
+    normalizeAvatarConfig({
+      ...(params.managerAvatar ?? DEFAULT_MANAGER_AVATAR),
+      accentColor: userClubSeed.primaryColor,
+    })
+  );
+
+  // Garante Anti-Clone global em TODOS os 20 Presidentes, 20 Técnicos Rivais e 20 Auxiliares!
+  const clubs = enforceAntiCloneAcrossClubs(rawClubs, userClubSeed.id, avatar);
+  const userClub = clubs.find((c) => c.id === userClubSeed.id) ?? clubs[0];
+
+  userClub.manager = {
+    id: 'mgr-user',
+    name: params.managerName.trim() || 'Mister',
+    nationality: params.managerNationality || 'Brasil',
+    stars: power.stars,
+    style: 'Equilibrado',
+    preferredFormation: userClub.tactic.formation,
+    adaptability: power.stars * 4,
+    avatar,
+  };
+
+  const seasonYear = 2026;
+  const startIso = `${seasonYear}-04-12`;
+  const preparationStart = addDaysIso(startIso, -6);
+  const fixtures = generateLeagueFixtures(clubs, startIso);
+  const cupFixtures = generateCupRoundOf16(clubs, userClub.id, startIso);
+  const socialAccounts = createInitialSocialAccounts(clubs);
+  const socialPosts = createInitialSocialPosts(userClub, userClub.manager.name, activePackMeta.leagueName);
+  const seasonObjective = getDefaultSeasonObjective(userClub);
+
+  const mentor = [...userClub.players]
+    .filter((p) => !p.isNewgen)
+    .sort((a, b) => PERSONALITIES[b.personality].mentorPower - PERSONALITIES[a.personality].mentorPower)[0];
+  const mentees = userClub.players.filter((p) => p.isNewgen).slice(0, 3);
+  const mentoringGroups: MentoringGroup[] =
+    mentor && mentees.length > 0
+      ? [{ id: 'mg-1', name: 'Grupo de Mentoria Principal', mentorId: mentor.id, menteeIds: mentees.map((m) => m.id) }]
+      : [];
+
+  const handleSlug = (params.managerName || 'Manager')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .slice(0, 14);
+
+  const save: GameSave = {
+    id: `save-${Date.now()}`,
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    managerName: userClub.manager.name,
+    managerHandle: `@${handleSlug || 'Manager'}`,
+    managerNationality: userClub.manager.nationality,
+    managerLevel: level,
+    managerAvatar: avatar,
+    use3DAvatars: false,
+    userClubId: userClub.id,
+    leagueName: activePackMeta.leagueName,
+    seasonYear,
+    currentDateIso: preparationStart,
+    payroll: { through: preparationStart, accrued: {} },
+    currentRound: 1,
+    boardConfidence: level === 'profissional' ? 78 : level === 'regional' ? 70 : 62,
+    fanConfidence: level === 'profissional' ? 76 : level === 'regional' ? 68 : 60,
+    seasonObjective,
+    needsBoardMeeting: true, // Abre diálogo de negociação com a diretoria ao iniciar a carreira!
+    needsEmergencyMeeting: false,
+    emergencyChallenge: null,
+    boardProbation: null,
+    cutsceneSeen: {},
+    cutsceneMode: 'completas',
+    soundEnabled: true,
+    firedFromClubName: null,
+    pendingClubOffers: [],
+    playerMessages: [],
+    pressConferences: [],
+    financeHistory: [
+      {
+        id: 'fin-init',
+        round: 1,
+        label: 'Caixa inicial da temporada',
+        amountM: userClub.budgetMillions,
+        category: 'premio',
+      },
+    ],
+    cupFixtures,
+    cupChampionClubId: null,
+    activePackMeta,
+    clubs,
+    fixtures,
+    socialAccounts,
+    socialPosts,
+    mentoringGroups,
+    facepackEnabled: true,
+  };
+
+  // Primeira coletiva de imprensa de estreia!
+  queueNextPress(save);
+
+  save.schemaVersion=10;
+  for(const c of save.clubs){c.preparationThrough = preparationStart;for(const p of c.players)if(!p.contract)p.contract=contractOf(p,save.seasonYear);}
+  return save;
+}
+
+export function calculateStandings(clubs: Club[], fixtures: Fixture[]): StandingRow[] {
+  const map = new Map<string, StandingRow>();
+  for (const club of clubs) {
+    map.set(club.id, {
+      clubId: club.id,
+      played: 0,
+      won: 0,
+      drawn: 0,
+      lost: 0,
+      goalsFor: 0,
+      goalsAgainst: 0,
+      points: 0,
+      form: [],
+    });
+  }
+
+  for (const f of fixtures) {
+    if (!f.played || f.competition === 'cup') continue;
+    const h = map.get(f.homeClubId);
+    const a = map.get(f.awayClubId);
+    if (!h || !a) continue;
+
+    h.played++;
+    a.played++;
+    h.goalsFor += f.homeGoals;
+    h.goalsAgainst += f.awayGoals;
+    a.goalsFor += f.awayGoals;
+    a.goalsAgainst += f.homeGoals;
+
+    if (f.homeGoals > f.awayGoals) {
+      h.won++;
+      h.points += 3;
+      h.form.push('V');
+      a.lost++;
+      a.form.push('D');
+    } else if (f.homeGoals < f.awayGoals) {
+      a.won++;
+      a.points += 3;
+      a.form.push('V');
+      h.lost++;
+      h.form.push('D');
+    } else {
+      h.drawn++;
+      a.drawn++;
+      h.points += 1;
+      a.points += 1;
+      h.form.push('E');
+      a.form.push('E');
+    }
+  }
+
+  return Array.from(map.values())
+    .map((row) => ({ ...row, form: row.form.slice(-5) }))
+    .sort((a, b) => {
+      if (b.points !== a.points) return b.points - a.points;
+      if (b.won !== a.won) return b.won - a.won;
+      const gdA = a.goalsFor - a.goalsAgainst;
+      const gdB = b.goalsFor - b.goalsAgainst;
+      if (gdB !== gdA) return gdB - gdA;
+      return b.goalsFor - a.goalsFor;
+    });
+}
+
+function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture: Fixture): void {
+  const clubs=save.clubs;
+  const home = clubs.find((c) => c.id === state.homeClubId);
+  const away = clubs.find((c) => c.id === state.awayClubId);
+  if (!home || !away) return;
+
+  fixture.ratings={};
+  for(const side of ['home','away'] as const){const club=side==='home'?home:away;for(const p of club.players){const yellow=state.events.filter(e=>e.playerId===p.id&&e.type==='yellow').length,red=state.events.find(e=>e.playerId===p.id&&e.type==='red');settleDiscipline(p,fixture.competition,yellow,!!red,!!red&&yellow<2);if(playedIds(state,side).has(p.id))fixture.ratings[p.id]=finalRating(state,side,p);}}
+  fixture.mvpId=Object.entries(fixture.ratings).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))[0]?.[0];
+  const updateSide = (
+    club: Club,
+    tactic: LiveMatchState['homeTactic'],
+    ratings: Record<string, number>,
+    staminaAfter: Record<string, number>,
+    goalsFor: number,
+    goalsAgainst: number
+  ) => {
+    const initialIds=new Set((club.id===state.homeClubId?state.initialHomeIds:state.initialAwayIds)??tactic.slots.flatMap(s=>s.playerId?[s.playerId]:[]));
+    const starterIds=new Set([...initialIds,...tactic.slots.flatMap(s=>s.playerId?[s.playerId]:[]),...state.events.filter(e=>e.teamId===club.id&&e.type==='sub').flatMap(e=>e.playerId?[e.playerId]:[])]);
+    const actualSeconds=state.spatial?.playerSeconds;
+    advancePreparation(club, fixture.dateIso);
+    const hospLv = club.facilities.hospital.level;
+    const psychLv = club.facilities.psychology.level;
+    const baseMoraleDelta = goalsFor > goalsAgainst ? 5 : goalsFor < goalsAgainst ? -(5 - Math.min(3, psychLv - 1)) : 1;
+    const rng = createSeededRng(state.rngSeed + (club.id === home.id ? 441 : 831));
+    for (const p of club.players) {
+      const minutes = actualSeconds ? Math.round((actualSeconds[p.id] ?? 0) / 18)
+        : initialIds.has(p.id) ? 90 : starterIds.has(p.id) ? Math.max(0, 90 - (state.events.find(e => e.type === 'sub' && e.playerId === p.id)?.minute ?? 75)) : 0;
+      const played = actualSeconds ? (actualSeconds[p.id] ?? 0) > 0 : starterIds.has(p.id);
+      const rating = fixture.ratings?.[p.id] ?? 6.5;
+      if (played) {
+        p.stats.jogos++;
+        p.stats.minutes = (p.stats.minutes ?? 0) + minutes;
+        p.stats.starts = (p.stats.starts ?? 0) + Number(initialIds.has(p.id));
+        p.form = [...(p.form ?? []), rating].slice(-5);
+        p.stats.notaAcumulada = Number((p.stats.notaAcumulada + rating).toFixed(2));
+        const measured = state.spatial?.telemetry.players[p.id];
+        if (measured) {
+          const totals = p.stats.actions ??= emptyPlayerActions();
+          for (const key of Object.keys(totals) as (keyof typeof totals)[]) totals[key] += measured[key];
+        }
+        const energy = staminaAfter[p.id] ?? p.stamina;
+        playedMinutes(p, minutes, energy);
+        trainRole(p, tactic, minutes);
+        const contact = state.events.some(e => e.type === 'injury' && e.playerId === p.id);
+        const risk = muscleInjuryChance(energy, hospLv) * (1 + Math.max(0, (p.trainingLoad ?? 28) - 38) * .027) * Math.max(.15, minutes / 90);
+        if (!p.injuryDays && (contact || rng() < risk)) diagnose(p, fixture.dateIso, hospLv, contact, rng());
+      }
+      const disappointed=p.contract?.status==='titular'&&!played&&p.injuryDays===0;
+      updatePlayerConfidence(p,rating,played,goalsFor>goalsAgainst,goalsFor<goalsAgainst,disappointed);
+      p.morale = Math.max(30, Math.min(99, p.morale + baseMoraleDelta-(disappointed?2:0)));
+      if(played){p.marketValue=Math.max(.1,Math.round(p.marketValue*(1+(rating-6)*.004)*100)/100);}
+    }
+    club.lastMatchIso = fixture.dateIso;
+  };
+
+  const playerMap = new Map([...home.players, ...away.players].map((p) => [p.id, p]));
+  for (const evt of state.events) {
+    if (evt.type === 'goal' && evt.playerId) {
+      const p = playerMap.get(evt.playerId);
+      if (p) p.stats.gols += 1;
+      if (evt.assistPlayerId) {
+        const a = playerMap.get(evt.assistPlayerId);
+        if (a) a.stats.assistencias += 1;
+      }
+    } else if (evt.type === 'yellow' && evt.playerId) {
+      const p = playerMap.get(evt.playerId);
+      if (p) p.stats.cartoesAmarelos += 1;
+    } else if (evt.type === 'red' && evt.playerId) {
+      const p = playerMap.get(evt.playerId);
+      if (p) p.stats.cartoesVermelhos += 1;
+    }
+  }
+
+  updateSide(home, state.homeTactic, state.homeRatings, state.homeStamina, state.homeGoals, state.awayGoals);
+  updateSide(away, state.awayTactic, state.awayRatings, state.awayStamina, state.awayGoals, state.homeGoals);
+}
+
+export function getNextUserFixture(save: GameSave): Fixture | null {
+  // Se houver jogo da Copa pendente nesta rodada, prioriza Copa!
+  const cupGame = save.cupFixtures.find(
+    (f) =>
+      f.round === save.currentRound &&
+      !f.played &&
+      (f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)
+  );
+  if (cupGame) return cupGame;
+
+  return (
+    save.fixtures.find(
+      (f) =>
+        f.round === save.currentRound &&
+        !f.played &&
+        (f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)
+    ) ?? null
+  );
+}
+
+/** Uma coletiva por partida, inclusive Copa e liga na mesma rodada. */
+export function expireOldPress(save:GameSave){
+  const fixture=getNextUserFixture(save);
+  let kept=false;
+  for(const p of save.pressConferences){
+    if(p.chosenTone){p.answered=true;delete p.expired;continue;}
+    if(p.answered)continue;
+    if(!kept && fixture && !p.expired && p.round===save.currentRound &&
+       (p.seasonYear??save.seasonYear)===save.seasonYear && (!p.fixtureId || p.fixtureId===fixture.id)){
+      kept=true;
+      p.seasonYear=save.seasonYear;
+      p.fixtureId=fixture.id;
+    } else {p.expired=true;p.answered=true;}
+  }
+}
+function queueNextPress(save:GameSave){
+  expireOldPress(save);
+  const club=save.clubs.find(c=>c.id===save.userClubId),fixture=getNextUserFixture(save);
+  if(!club||!fixture)return;
+  const opponent=save.clubs.find(c=>c.id===(fixture.homeClubId===club.id?fixture.awayClubId:fixture.homeClubId))??null;
+  const pc=generatePressConference(save,club,opponent,Boolean(fixture.isDerby));
+  if(pc){save.pressConferences=[pc,...save.pressConferences].slice(0,10);rememberPressQuestion(save,pc.questionId);}
+}
+
+// Processa a Copa na data real, inclusive quando só restam clubes da IA.
+// Se o técnico disputa a fase, a chave inteira fecha junto com sua partida.
+function playCupWithoutUser(save: GameSave, through: string) {
+  const due = save.cupFixtures.filter(f => !f.played && f.dateIso <= through && f.round <= save.currentRound);
+  if (!due.length || due.some(f => f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)) return;
+  for (const f of due) {
+    const home = save.clubs.find(c => c.id === f.homeClubId);
+    const away = save.clubs.find(c => c.id === f.awayClubId);
+    if (!home || !away) continue;
+    const sim = simulateFullMatchFast(f, home, away, { leagueClubCount: save.clubs.length });
+    Object.assign(f, {
+      played: true, homeGoals: sim.homeGoals, awayGoals: sim.awayGoals,
+      penaltyHome: sim.penaltyHome, penaltyAway: sim.penaltyAway, events: sim.events,
+      homeStats: sim.homeStats, awayStats: sim.awayStats, attendance: sim.attendance,
+      stadiumCapacity: sim.stadiumCapacity, ticketRevenueM: sim.ticketRevenueM,
+    });
+    home.budgetMillions = Number((home.budgetMillions + sim.ticketRevenueM).toFixed(2));
+    applyMatchResultToClubs(sim, save, f);
+  }
+  advanceCupBracketIfReady(save);
+}
+
+function advanceClock(save: GameSave, target: string, fixture: Fixture, allowStop: boolean) {
+  // Fixar lançamentos antigos sem data antes do primeiro passo.
+  save.financeHistory = trimLedger(save);
+  while (save.currentDateIso < target) {
+    const day = addDaysIso(save.currentDateIso, 1);
+    advanceFinanceCalendar(save, day);
+    for (const club of save.clubs) advancePreparation(club, day);
+    playCupWithoutUser(save, day);
+    advanceScouts(save);
+    const request = deliverPlayerRequest(save, fixture);
+    updateBids(save);
+    const bidDeadline = save.incomingBids?.some(b => b.expires === day);
+    const club = save.clubs.find(c => c.id === save.userClubId);
+    if (club?.autoRenew) {
+      const ids = club.players.filter(p => !p.loan && contractMonths(p, save) === 0).map(p => p.id);
+      if (ids.length) save = renewBatch(save, ids, 12).save;
+    }
+    if (allowStop) {
+      planTrip(save,fixture);
+      hotelNight(save,fixture);
+      if(save.trip && !save.trip.hotel)break;
+      checkCrisis(save);
+      if (bidDeadline || save.needsEmergencyMeeting || (request && save.pauseForRequests !== false)) break;
+    }
+  }
+  return save;
+}
+
+export function advanceCareerToDate(save: GameSave, dateIso: string): GameSave {
+  const fixture = getNextUserFixture(save);
+  if ((save.trip && !save.trip.hotel) || !fixture || save.needsBoardMeeting || save.needsEmergencyMeeting || save.firedFromClubName) return save;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso) || !Number.isFinite(Date.parse(dateIso)) ||
+      addDaysIso(dateIso, 0) !== dateIso) return save;
+  const target = dateIso < fixture.dateIso ? dateIso : fixture.dateIso;
+  if (target <= save.currentDateIso) return save;
+  const next = advanceClock(structuredClone(save), target, fixture, true);
+  next.financeHistory = trimLedger(next);
+  next.updatedAt = new Date().toISOString();
+  return next;
+}
+
+export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchState): GameSave {
+  const original=[...save.fixtures,...save.cupFixtures].find(f=>f.id===userLiveMatch.fixtureId);
+  if (!original || original.played || !userLiveMatch.finished || getNextUserFixture(save)?.id !== original.id) return save;
+  const nextSave = advanceClock(structuredClone(save), original.dateIso, original, false);
+  const round = nextSave.currentRound;
+  const isCupMatch = userLiveMatch.competition === 'cup';
+
+  let userFixtureCompleted: Fixture | null = null;
+  const userClub = nextSave.clubs.find((c) => c.id === nextSave.userClubId);
+
+  // A disciplina e novas lesões são atualizadas no pós-jogo. Registrar antes
+  // quem podia cumprir uma promessa, inclusive em partidas de Copa.
+  const eligible = new Set(userClub?.players.filter(p =>
+    canBeSelected(p) && !suspended(p, original.competition)).map(p => p.id));
+
+  if (isCupMatch) {
+    const cupRoundFixtures = nextSave.cupFixtures.filter((f) => f.round === round && !f.played);
+    for (const f of cupRoundFixtures) {
+      if (f.id === userLiveMatch.fixtureId) {
+        f.played = true;
+        f.homeGoals = userLiveMatch.homeGoals;
+        f.awayGoals = userLiveMatch.awayGoals;
+        f.penaltyHome = userLiveMatch.penaltyHome;
+        f.penaltyAway = userLiveMatch.penaltyAway;
+        f.attendance = userLiveMatch.attendance;
+        f.stadiumCapacity=userLiveMatch.stadiumCapacity;
+        f.ticketRevenueM = userLiveMatch.ticketRevenueM;
+        f.events = userLiveMatch.events;
+        f.homeStats = userLiveMatch.homeStats;
+        f.awayStats = userLiveMatch.awayStats;
+        applyMatchResultToClubs(userLiveMatch,nextSave,f);
+        userFixtureCompleted = f;
+      } else {
+        const home = nextSave.clubs.find((c) => c.id === f.homeClubId);
+        const away = nextSave.clubs.find((c) => c.id === f.awayClubId);
+        if (home && away) {
+          const sim = simulateFullMatchFast(f, home, away,{leagueClubCount:nextSave.clubs.length});
+          f.played = true;
+          f.homeGoals = sim.homeGoals;
+          f.awayGoals = sim.awayGoals;
+          f.penaltyHome = sim.penaltyHome;
+          f.penaltyAway = sim.penaltyAway;
+          f.events = sim.events;
+          f.homeStats = sim.homeStats;
+          f.awayStats = sim.awayStats;
+          f.attendance=sim.attendance;f.stadiumCapacity=sim.stadiumCapacity;f.ticketRevenueM=sim.ticketRevenueM;
+          home.budgetMillions=Number((home.budgetMillions+sim.ticketRevenueM).toFixed(2));
+          applyMatchResultToClubs(sim,nextSave,f);
+        }
+      }
+    }
+    advanceCupBracketIfReady(nextSave);
+  } else {
+    // Compatibilidade com saves antigos que já estavam no dia da liga.
+    playCupWithoutUser(nextSave, original.dateIso);
+    const roundFixtures = nextSave.fixtures.filter((f) => f.round === round);
+    for (const f of roundFixtures) {
+      if (f.id === userLiveMatch.fixtureId) {
+        f.played = true;
+        f.homeGoals = userLiveMatch.homeGoals;
+        f.awayGoals = userLiveMatch.awayGoals;
+        f.attendance = userLiveMatch.attendance;
+        f.stadiumCapacity=userLiveMatch.stadiumCapacity;
+        f.ticketRevenueM = userLiveMatch.ticketRevenueM;
+        f.events = userLiveMatch.events;
+        f.homeStats = userLiveMatch.homeStats;
+        f.awayStats = userLiveMatch.awayStats;
+        applyMatchResultToClubs(userLiveMatch,nextSave,f);
+        userFixtureCompleted = f;
+      } else if (!f.played) {
+        const home = nextSave.clubs.find((c) => c.id === f.homeClubId);
+        const away = nextSave.clubs.find((c) => c.id === f.awayClubId);
+        if (home && away) {
+          const sim = simulateFullMatchFast(f, home, away,{leagueClubCount:nextSave.clubs.length});
+          f.played = true;
+          f.homeGoals = sim.homeGoals;
+          f.awayGoals = sim.awayGoals;
+          f.events = sim.events;
+          f.homeStats = sim.homeStats;
+          f.awayStats = sim.awayStats;
+          f.attendance=sim.attendance;f.stadiumCapacity=sim.stadiumCapacity;f.ticketRevenueM=sim.ticketRevenueM;
+          home.budgetMillions=Number((home.budgetMillions+sim.ticketRevenueM).toFixed(2));
+          applyMatchResultToClubs(sim,nextSave,f);
+        }
+      }
+    }
+  }
+
+  if (userClub && userFixtureCompleted) {
+    const isUserHome = userFixtureCompleted.homeClubId === userClub.id;
+    if(!isUserHome){const host=nextSave.clubs.find(c=>c.id===userFixtureCompleted!.homeClubId);if(host)host.budgetMillions=Number((host.budgetMillions+userLiveMatch.ticketRevenueM).toFixed(2));}
+    const myGoals = isUserHome ? userFixtureCompleted.homeGoals : userFixtureCompleted.awayGoals;
+    const oppGoals = isUserHome ? userFixtureCompleted.awayGoals : userFixtureCompleted.homeGoals;
+    const won =
+      myGoals > oppGoals ||
+      (myGoals === oppGoals &&
+        isCupMatch &&
+        (isUserHome
+          ? (userFixtureCompleted.penaltyHome ?? 0) > (userFixtureCompleted.penaltyAway ?? 0)
+          : (userFixtureCompleted.penaltyAway ?? 0) > (userFixtureCompleted.penaltyHome ?? 0)));
+    const draw = myGoals === oppGoals && !isCupMatch;
+    const pointsGained = won ? 3 : draw ? 1 : 0;
+    settleBonus(nextSave,userFixtureCompleted,won);
+
+    // 1. Bilheteria (em casa) + Manutenção das Instalações + Avanço das Obras
+    if (isUserHome) {
+      const econ = ticketEconomics(userClub,gameType(userFixtureCompleted,nextSave.clubs.length),nextSave.fanConfidence);
+      userClub.budgetMillions = Number((userClub.budgetMillions + (userFixtureCompleted.ticketRevenueM??econ.expectedRevenueM)).toFixed(2));
+      nextSave.financeHistory.unshift({
+        id: `fin-tkt-${userFixtureCompleted.id}`,
+        round,
+        label: `Bilheteria (${econ.expectedAttendance.toLocaleString('pt-BR')} presentes • ${econ.occupancyPct}%)`,
+        amountM: userFixtureCompleted.ticketRevenueM??econ.expectedRevenueM,
+        category: 'bilheteria',
+      });
+
+      recordConfidence(nextSave,`ticket-${userFixtureCompleted.id}`,'Política de ingressos e reação da arquibancada',0,econ.fanMoodDelta);
+      if (econ.verdict === 'Abusivo (Boicote!)') {
+        nextSave.socialPosts.unshift({
+          id: `post-boicote-${Date.now()}`,
+          accountId: 'acc-torcida',
+          dateLabel: `Rodada ${round}`,
+          headline: `PROTESTO! Estádio vazio (${econ.occupancyPct}%) após ingresso abusivo de R$ ${userClub.ticketPrice}!`,
+          body: `A torcida do ${userClub.name} boicotou o ${userClub.stadium}! O preço justo era por volta de R$ ${econ.fairPrice}. Diretoria e comissão sob pressão!`,
+          hashtags: ['#IngressoAbusivo', `#${userClub.shortName}`, '#RespeiteATorcida'],
+          likes: 3420,
+          reposts: 910,
+          replies: 485,
+          isBreaking: true,
+        });
+      }
+    }
+
+    if (!isCupMatch) {
+      advanceClubEconomy(nextSave);
+      for(const c of nextSave.clubs)if(c.id!==userClub.id)c.budgetMillions=Number((c.budgetMillions-clubMaintenance(c)).toFixed(2));
+      const maintCost = clubMaintenance(userClub);
+      userClub.budgetMillions = Number((userClub.budgetMillions - maintCost).toFixed(2));
+      nextSave.financeHistory.unshift({
+        id: `fin-maint-${round}`,
+        round,
+        label: 'Manutenção semanal da infraestrutura',
+        amountM: -maintCost,
+        category: 'manutencao',
+      });
+
+      if(userClub.budgetMillions<0)recordConfidence(nextSave,`deficit-${nextSave.seasonYear}-${round}`,'Caixa deficitário após folha e manutenção',-3,0);
+      const completedCampus=advanceCampusProjects(userClub);
+      for(const name of completedCampus) nextSave.socialPosts.unshift({id:`campus-complete-${nextSave.seasonYear}-${round}-${name}`,accountId:'acc-globobola',dateLabel:`Rodada ${round}`,headline:`OBRA CONCLUÍDA: ${name}`,body:`${userClub.name} inaugurou a nova etapa do complexo.`,hashtags:['#Infraestrutura'],likes:420,reposts:28,replies:12});
+      // Avançar obras em andamento
+      for (const def of FACILITY_LIST) {
+        const st = userClub.facilities[def.key];
+        if (st.upgradingRoundsLeft > 0) {
+          st.upgradingRoundsLeft -= 1;
+          if (st.upgradingRoundsLeft === 0 && st.level < 5) {
+            st.level += 1;
+            nextSave.socialPosts.unshift({
+              id: `post-obra-${def.key}-${round}`,
+              accountId: 'acc-globobola',
+              dateLabel: `Rodada ${round}`,
+              headline: `OBRA CONCLUÍDA! ${userClub.name} inaugura ${def.name} Nível ${st.level}!`,
+              body: `O investimento estrutural no clube já começa a refletir em campo: ${def.levelSummary(st.level)}.`,
+              hashtags: [`#${userClub.shortName}`, '#Infraestrutura'],
+              likes: 1650,
+              reposts: 280,
+              replies: 95,
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Avaliar promessas feitas aos jogadores (Intimidade!)
+    const userTacticPlayed = isUserHome ? userLiveMatch.homeTactic : userLiveMatch.awayTactic;
+    const starterIdsPlayed = new Set((isUserHome?userLiveMatch.initialHomeIds:userLiveMatch.initialAwayIds)??userTacticPlayed.slots.flatMap(s=>s.playerId?[s.playerId]:[]));
+    const promiseLogs = evaluatePlayerPromisesPostMatch(nextSave, userClub, starterIdsPlayed, eligible, original.id);
+    for (const log of promiseLogs) {
+      nextSave.socialPosts.unshift({
+        id: `post-prom-${Date.now()}-${Math.random()}`,
+        accountId: 'acc-lancetotal',
+        dateLabel: `Rodada ${round}`,
+        headline: 'Bastidores do Vestiário',
+        body: log,
+        hashtags: [`#${userClub.shortName}`, '#Vestiário'],
+        likes: 410,
+        reposts: 45,
+        replies: 32,
+      });
+    }
+
+    // 3. Atualizar Confiança da Diretoria (%) & Torcida (%)
+    const opponent=nextSave.clubs.find(c=>c.id===(isUserHome?userFixtureCompleted!.awayClubId:userFixtureCompleted!.homeClubId));
+    if(opponent)matchConfidence(nextSave,userClub,opponent,userLiveMatch,won,draw,Boolean(userFixtureCompleted.isDerby));
+    // 3.2. Cobrança/glória da fala da coletiva de imprensa (Efeito Bumerangue / Profeta / Escudo)
+    evaluatePressPostMatch(nextSave, userClub, won ? 'win' : draw ? 'draw' : 'loss', isUserHome, round);
+
+    // 3.5. Avaliar Período de Provação da Diretoria (5 primeiras rodadas após atrito na reunião)
+    if (nextSave.boardProbation?.active && !isCupMatch) {
+      nextSave.boardProbation.matchesPlayed += 1;
+      nextSave.boardProbation.pointsEarned += pointsGained;
+
+      if (nextSave.boardProbation.pointsEarned >= nextSave.boardProbation.targetPoints) {
+        const pts = nextSave.boardProbation.pointsEarned;
+        const jg = nextSave.boardProbation.matchesPlayed;
+        nextSave.boardProbation = null;
+        nextSave.boardConfidence = Math.min(100, nextSave.boardConfidence + 12);
+        nextSave.fanConfidence = Math.min(100, nextSave.fanConfidence + 6);
+        nextSave.socialPosts.unshift({
+          id: `post-prob-ok-${round}`,
+          accountId: 'acc-globobola',
+          dateLabel: `Rodada ${round}`,
+          headline: `PROVAÇÃO SUPERADA! ${nextSave.managerName} responde em campo e diretoria libera obras no ${userClub.shortName}!`,
+          body: `Com ${pts} pontos em ${jg} jogos, o técnico reconquistou a confiança do presidente ${userClub.presidentName} (+12% Diretoria) e destravou os investimentos em estrutura!`,
+          hashtags: [`#${userClub.shortName}`, '#RespostaEmCampo'],
+          likes: 3150,
+          reposts: 620,
+          replies: 245,
+          isBreaking: true,
+        });
+      } else if (nextSave.boardProbation.matchesPlayed >= nextSave.boardProbation.matchesTotal) {
+        const pts = nextSave.boardProbation.pointsEarned;
+        const total = nextSave.boardProbation.matchesTotal;
+        nextSave.boardProbation = null;
+        if (pts <= 3) {
+          nextSave.boardConfidence = Math.max(0, nextSave.boardConfidence - 10);
+          nextSave.socialPosts.unshift({
+            id: `post-prob-fail-${round}`,
+            accountId: 'acc-lancetotal',
+            dateLabel: `Rodada ${round}`,
+            headline: `SINAL VERMELHO! ${nextSave.managerName} fracassa no Período de Provação no ${userClub.shortName}!`,
+            body: `Apenas ${pts} pontos nos ${total} primeiros jogos! A diretoria liberou o bloqueio burocrático, mas a confiança despencou (-10%) e o cargo balança!`,
+            hashtags: [`#${userClub.shortName}`, '#PressãoTotal'],
+            likes: 2890,
+            reposts: 740,
+            replies: 410,
+            isBreaking: true,
+          });
+        } else {
+          nextSave.socialPosts.unshift({
+            id: `post-prob-end-${round}`,
+            accountId: 'acc-globobola',
+            dateLabel: `Rodada ${round}`,
+            headline: `Fim do Período de Provação: obras liberadas no ${userClub.shortName}`,
+            body: `Com ${pts} pontos em ${total} rodadas, ${nextSave.managerName} encerrou o período sob lupa e já pode investir em infraestrutura, mas segue observado pelo conselho.`,
+            hashtags: [`#${userClub.shortName}`, '#Bastidores'],
+            likes: 1180,
+            reposts: 165,
+            replies: 88,
+          });
+        }
+      }
+    }
+
+    // 4. Avaliar Desafio de Emergência (Torcida Organizada)
+    if (nextSave.emergencyChallenge?.active) {
+      nextSave.emergencyChallenge.matchesPlayed += 1;
+      nextSave.emergencyChallenge.pointsEarned += pointsGained;
+
+      if (nextSave.emergencyChallenge.pointsEarned >= nextSave.emergencyChallenge.targetPoints) {
+        nextSave.emergencyChallenge = null;
+        nextSave.boardConfidence = Math.min(100, nextSave.boardConfidence + 22);
+        nextSave.fanConfidence = Math.min(100, nextSave.fanConfidence + 26);
+        nextSave.socialPosts.unshift({
+          id: `post-emerg-ok-${round}`,
+          accountId: 'acc-torcida',
+          dateLabel: `Rodada ${round}`,
+          headline: `DE VOLTA AOS TRILHOS! ${nextSave.managerName} cumpre meta da Torcida Organizada!`,
+          body: `A resposta veio dentro de campo! A arquibancada voltou a abraçar o trabalho no ${userClub.name}! 🙌🔥`,
+          hashtags: [`#${userClub.shortName}`, '#ViradaDeChave'],
+          likes: 4200,
+          reposts: 890,
+          replies: 340,
+          isBreaking: true,
+        });
+      } else if (nextSave.emergencyChallenge.matchesPlayed >= nextSave.emergencyChallenge.matchesTotal) {
+        // Falhou na meta de emergência -> Demissão inevitável!
+        nextSave.emergencyChallenge = null;
+        nextSave.firedFromClubName = userClub.name;
+        nextSave.pendingClubOffers = generateClubOffers(nextSave, 'rebuild');
+      }
+    } else if (!isCupMatch) {
+      checkCrisis(nextSave);
+    }
+
+    // 5. Proposta de clube maior se estiver voando!
+    if (
+      !nextSave.firedFromClubName &&
+      !isCupMatch &&
+      round >= 6 &&
+      round % 5 === 0 &&
+      nextSave.boardConfidence >= 86 &&
+      nextSave.pendingClubOffers.length === 0
+    ) {
+      nextSave.pendingClubOffers = generateClubOffers(nextSave, 'promotion');
+    }
+
+    // 6. Mentoria (turbinada pelo Centro de Psicologia!)
+    const psychBonus = (userClub.facilities?.psychology.level ?? 1) * 0.08;
+    for (const group of nextSave.mentoringGroups) {
+      const mentor = userClub.players.find((p) => p.id === group.mentorId);
+      if (!mentor) continue;
+      const mentorPower = PERSONALITIES[mentor.personality].mentorPower;
+      for (const menteeId of group.menteeIds) {
+        const mentee = userClub.players.find((p) => p.id === menteeId);
+        if (!mentee) continue;
+        if (mentorPower >= 7 && Math.random() < 0.42 + psychBonus) {
+          mentee.hidden.profissionalismo = Math.min(20, mentee.hidden.profissionalismo + 1);
+          mentee.attributes.determinacao = Math.min(20, mentee.attributes.determinacao + (Math.random() < 0.45 ? 1 : 0));
+          mentee.personality = resolvePersonality(
+            mentee.hidden,
+            mentee.attributes.determinacao,
+            mentee.attributes.lideranca,
+            mentee.isNewgen
+          );
+        }
+      }
+    }
+
+    // 7. Posts no Twitter da Bola
+    const newPosts = generatePostMatchSocialPosts(
+      userFixtureCompleted,
+      nextSave.clubs,
+      nextSave.userClubId,
+      `${isCupMatch ? `Copa (${userFixtureCompleted.cupStage})` : `Rodada ${round}`} • ${formatBrDate(userFixtureCompleted.dateIso)}`
+    );
+    nextSave.socialPosts = [...newPosts, ...nextSave.socialPosts].slice(0, 65);
+  }
+
+  // Avançar rodada apenas quando não houver jogo de liga pendente nesta rodada
+  farewell(nextSave,original);
+  delete nextSave.trip;
+  if(userClub)delete userClub.sleepLoss;
+  const hasLeagueGameThisRound = nextSave.fixtures.some(
+    (f) => f.round === round && !f.played && (f.homeClubId === nextSave.userClubId || f.awayClubId === nextSave.userClubId)
+  );
+  const maxRound = (nextSave.clubs.length - 1) * 2;
+
+  if (!hasLeagueGameThisRound && nextSave.currentRound < maxRound) {
+    nextSave.currentRound += 1;
+    settleSales(nextSave);
+  }
+  const upcoming = getNextUserFixture(nextSave);
+  if (userClub && upcoming && userFixtureCompleted) {
+    userClub.recoveryUntil = calendarDays(original.dateIso, upcoming.dateIso) <= 4 ? upcoming.dateIso : undefined;
+    schedulePlayerRequest(nextSave, userClub, userFixtureCompleted, upcoming);
+  }
+
+  queueNextPress(nextSave);
+  advanceScouts(nextSave);
+  if (save.currentRound !== nextSave.currentRound) reinforceRivals(nextSave);
+  const managerClub=nextSave.clubs.find(c=>c.id===nextSave.userClubId);
+  let result=nextSave;
+  if(managerClub?.autoRenew){const ids=managerClub.players.filter(p=>!p.loan&&contractMonths(p,result)===0).map(p=>p.id);if(ids.length)result=renewBatch(result,ids,12).save;}
+  result.financeHistory = trimLedger(result);
+  result.updatedAt = new Date().toISOString();
+  return result;
+}
+
+export function startNextSeason(save: GameSave): GameSave {
+  const nextSave = structuredClone(save);
+  for(const c of nextSave.clubs)for(const p of c.players)if(!p.contract)p.contract=contractOf(p,nextSave.seasonYear);
+  const ranked=nextSave.clubs.flatMap(c=>c.players.filter(p=>p.stats.jogos>=5).map(p=>({p,c,n:p.stats.notaAcumulada/p.stats.jogos}))).sort((a,b)=>b.n-a.n);
+  if(ranked[0])nextSave.socialPosts.unshift({id:`award-${save.seasonYear}`,accountId:'acc-globobola',dateLabel:String(save.seasonYear),headline:`Craque da temporada: ${ranked[0].p.name}`,body:`Nota média ${ranked[0].n.toFixed(1)} · ${ranked[0].c.name}`,hashtags:[],likes:0,reposts:0,replies:0});
+  nextSave.seasonYear += 1;
+  const startIso = `${nextSave.seasonYear}-04-12`;
+  const preparationStart = addDaysIso(startIso, -6);
+  delete nextSave.pendingPlayerRequest;
+  advanceFinanceCalendar(nextSave, `${nextSave.seasonYear}-01-01`);
+  nextSave.currentRound = 1;
+  delete nextSave.incomingBids;
+  settleSales(nextSave);
+  nextSave.clubs.forEach(c => advancePreparation(c, preparationStart));
+  rolloverContracts(nextSave);
+  advanceFinanceCalendar(nextSave, preparationStart);
+  advanceScouts(nextSave);
+
+  for (const club of nextSave.clubs) {
+    for (const p of club.players) {
+      p.seasonGrowth=0;
+      p.age += 1;
+      if(p.age>=30){const gym=club.facilities.gym.level,decline=p.age>=35?1:p.age>=32?.6:.3;if(Math.random()<decline*(1-gym*.15)){const key=p.macroPosition==='GOL'?'impulsao':'velocidade';p.attributes[key]=Math.max(3,p.attributes[key]-1);p.overall=Math.max(40,p.overall-1);}}
+      p.attributes={...p.attributes,...extraAttributes(p.attributes)};
+      p.marketValue=Math.max(.1,Math.round(p.marketValue*(p.age>32?.85:p.age<24?1.06:1)*10)/10);
+      p.stamina = Math.max(p.stamina, p.injuryDays ? 67 : 95);
+      p.stats = { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 };
+    }
+  }
+
+  const userClub = nextSave.clubs.find((c) => c.id === nextSave.userClubId);
+  if (userClub) {
+    nextSave.youthIntakeDoneSeason = nextSave.seasonYear;
+    userClub.budgetMillions = Number((userClub.budgetMillions + 18).toFixed(2));
+    nextSave.seasonObjective = getDefaultSeasonObjective(userClub);
+    nextSave.boardProbation = null;
+    nextSave.activePressEffect = null;
+    nextSave.needsBoardMeeting = true; // Nova reunião de objetivos com a diretoria!
+  }
+
+  for(const c of nextSave.clubs){
+    const younger=c.youthSub18??[], older=c.youthSub20??[];
+    for(const p of [...younger,...older]){
+      p.age++;
+      p.seasonGrowth=0;
+      p.contract={status:'promessa',until:nextSave.seasonYear+Math.max(1,21-p.age)};
+    }
+    const up=younger.filter(p=>p.age>=19);
+    const graduating=older.filter(p=>p.age>=21).sort((a,b)=>b.overall-a.overall);
+    const promoted:string[]=[], released:string[]=[];
+    for(const p of graduating){
+      const peers=c.players.filter(q=>q.macroPosition===p.macroPosition);
+      const threshold=peers.reduce((sum,q)=>sum+q.overall,0)/Math.max(1,peers.length)-7;
+      if(c.players.length<32 && (p.overall>=threshold || (p.macroPosition==='GOL' && peers.length<3))){
+        c.players.push(p);promoted.push(p.name);
+      }else{
+        delete p.contract;
+        (nextSave.freeAgents??=[]).push(p);released.push(p.name);
+      }
+    }
+    c.youthSub20=[...older.filter(p=>p.age<21),...up];
+    c.youthSub18=[...younger.filter(p=>p.age<19),...generateYouthIntakePlayers(c,nextSave.seasonYear)];
+    if(!c.youthSub20.some(p=>p.macroPosition==='GOL')){
+      const keeper=generateYouthIntakePlayers(c,nextSave.seasonYear)[0];
+      keeper.id+='-sub20';keeper.age=18;c.youthSub20.push(keeper);
+    }
+    if(c===userClub)nextSave.socialPosts.unshift({
+      id:'academy-'+nextSave.seasonYear,accountId:'acc-globobola',dateLabel:String(nextSave.seasonYear),
+      headline:'Nova fornada em Plantel → Sub-18',
+      body:`${up.length} subiram ao Sub-20. Principal: ${promoted.join(', ')||'ninguém'}. Fim de ciclo: ${released.join(', ')||'ninguém'}.`,
+      hashtags:[],likes:0,reposts:0,replies:0
+    });
+  }
+  nextSave.clubs.forEach(ensureClubShirtNumbers);
+  nextSave.fixtures = generateLeagueFixtures(nextSave.clubs, startIso);
+  nextSave.cupFixtures = generateCupRoundOf16(nextSave.clubs, nextSave.userClubId, startIso);
+  nextSave.cupChampionClubId = null;
+  reinforceRivals(nextSave);
+  queueNextPress(nextSave);
+  nextSave.updatedAt = new Date().toISOString();
+  return nextSave;
+}

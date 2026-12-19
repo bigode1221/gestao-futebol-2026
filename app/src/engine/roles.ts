@@ -1,0 +1,272 @@
+import type { MacroPosition, Player, PlayerAttributes, RoleId } from './types';
+
+export interface RoleDefinition {
+  id: RoleId;
+  name: string;
+  shortName: string;
+  macroPosition: MacroPosition;
+  inspiration?: string;
+  description: string;
+  weights: Partial<Record<keyof PlayerAttributes, number>>;
+  modifiers: {
+    attack: number;
+    buildup: number;
+    defense: number;
+    pressing: number;
+    width: number;
+    riskFoul: number;
+  };
+}
+
+export const ROLES: Record<RoleId, RoleDefinition> = {
+  gk_classic: {
+    id: 'gk_classic',
+    name: 'Goleiro Clássico',
+    shortName: 'GOL Clássico',
+    macroPosition: 'GOL',
+    description:
+      'Seguro debaixo das traves, prioriza reflexos, posicionamento no gol e defesas seguras sem se aventurar fora da área.',
+    weights: { reflexos: 0.42, posicionamento: 0.28, impulsao: 0.14, decisoes: 0.1, antecipacao: 0.06 },
+    modifiers: { attack: 0.0, buildup: -0.1, defense: 0.35, pressing: -0.1, width: 0, riskFoul: -0.1 },
+  },
+  gk_sweeper: {
+    id: 'gk_sweeper',
+    name: 'Goleiro Líbero',
+    shortName: 'GOL Líbero',
+    macroPosition: 'GOL',
+    description:
+      'Joga adiantado para varrer lançamentos nas costas da linha alta e participa ativamente da saída de bola com os pés.',
+    weights: { reflexos: 0.3, jogoComPes: 0.24, passe: 0.18, antecipacao: 0.16, velocidade: 0.12 },
+    modifiers: { attack: 0.05, buildup: 0.32, defense: 0.22, pressing: 0.15, width: 0, riskFoul: 0.05 },
+  },
+  cb_classic: {
+    id: 'cb_classic',
+    name: 'Zagueiro Clássico',
+    shortName: 'ZAG Clássico',
+    macroPosition: 'DEF',
+    description:
+      'Rebatedor posicional: protege a área, vence duelos aéreos e joga simples — sem sair caçando nem forçar passes arriscados.',
+    weights: { marcacao: 0.28, posicionamento: 0.26, forca: 0.2, impulsao: 0.16, desarme: 0.1 },
+    modifiers: { attack: -0.05, buildup: -0.12, defense: 0.38, pressing: -0.15, width: 0, riskFoul: -0.12 },
+  },
+  cb_stopper: {
+    id: 'cb_stopper',
+    name: 'Zagueiro Caçador',
+    shortName: 'ZAG Caçador',
+    macroPosition: 'DEF',
+    inspiration: 'Estilo Kannemann',
+    description:
+      'Agressivo na antecipação e no combate corpo a corpo: sai da linha para roubar a bola antes do atacante girar, assumindo mais faltas.',
+    weights: { desarme: 0.26, agressividade: 0.22, antecipacao: 0.2, forca: 0.18, marcacao: 0.14 },
+    modifiers: { attack: 0.02, buildup: 0.0, defense: 0.32, pressing: 0.32, width: 0, riskFoul: 0.35 },
+  },
+  cb_ball_playing: {
+    id: 'cb_ball_playing',
+    name: 'Zagueiro de Terno',
+    shortName: 'ZAG de Terno',
+    macroPosition: 'DEF',
+    inspiration: 'Estilo Vitão',
+    description:
+      'Construtor elegante na zaga: conduz para atrair marcação e quebra linhas com passes verticais limpos desde a defesa.',
+    weights: { passe: 0.24, jogoComPes: 0.22, visao: 0.16, marcacao: 0.2, decisoes: 0.18 },
+    modifiers: { attack: 0.12, buildup: 0.38, defense: 0.22, pressing: 0.05, width: 0, riskFoul: -0.08 },
+  },
+  fb_classic: {
+    id: 'fb_classic',
+    name: 'Lateral Clássico',
+    shortName: 'LAT Clássico',
+    macroPosition: 'DEF',
+    description:
+      'Equilibrado pelo corredor: fecha bem a defesa e sobe na boa para dar opção e cruzamento sem deixar avenida atrás.',
+    weights: { marcacao: 0.22, desarme: 0.2, resistencia: 0.2, velocidade: 0.18, cruzamento: 0.2 },
+    modifiers: { attack: 0.15, buildup: 0.12, defense: 0.25, pressing: 0.1, width: 0.2, riskFoul: 0.0 },
+  },
+  wb_attack: {
+    id: 'wb_attack',
+    name: 'Ala Ofensivo',
+    shortName: 'ALA Ofensivo',
+    macroPosition: 'DEF',
+    description:
+      'Pisa fundo no ataque dando amplitude máxima e gerando cruzamentos constantes, exigindo cobertura na recomposição.',
+    weights: { velocidade: 0.24, cruzamento: 0.24, resistencia: 0.22, drible: 0.16, desarme: 0.14 },
+    modifiers: { attack: 0.34, buildup: 0.15, defense: 0.05, pressing: 0.2, width: 0.4, riskFoul: 0.05 },
+  },
+  ifb_inverted: {
+    id: 'ifb_inverted',
+    name: 'Lateral Invertido',
+    shortName: 'LAT Invertido',
+    macroPosition: 'DEF',
+    description:
+      'Fecha por dentro ao lado dos volantes quando o time tem a bola, criando superioridade no meio e bloqueando contra-ataques.',
+    weights: { passe: 0.24, decisoes: 0.22, posicionamento: 0.2, desarme: 0.18, visao: 0.16 },
+    modifiers: { attack: 0.1, buildup: 0.34, defense: 0.24, pressing: 0.16, width: -0.15, riskFoul: 0.0 },
+  },
+  dm_destroyer: {
+    id: 'dm_destroyer',
+    name: 'Volante Cão de Guarda',
+    shortName: 'VOL Caçador',
+    macroPosition: 'MEI',
+    description:
+      'Varre a frente da zaga, ganha segundas bolas e protege o bloco defensivo contra infiltrações pelo meio.',
+    weights: { desarme: 0.28, marcacao: 0.22, agressividade: 0.18, posicionamento: 0.18, forca: 0.14 },
+    modifiers: { attack: -0.05, buildup: 0.08, defense: 0.4, pressing: 0.3, width: 0, riskFoul: 0.28 },
+  },
+  dm_regista: {
+    id: 'dm_regista',
+    name: 'Regista / Armador Recuado',
+    shortName: 'Regista',
+    macroPosition: 'MEI',
+    description:
+      'Maestro de frente para o jogo: organiza a saída, dita o ritmo da posse e aciona pontas e atacantes com passes longos.',
+    weights: { passe: 0.32, visao: 0.28, decisoes: 0.2, jogoComPes: 0.1, posicionamento: 0.1 },
+    modifiers: { attack: 0.18, buildup: 0.44, defense: 0.1, pressing: 0.05, width: 0.1, riskFoul: -0.1 },
+  },
+  cm_box_to_box: {
+    id: 'cm_box_to_box',
+    name: 'Meia Box-to-Box',
+    shortName: 'Box-to-Box',
+    macroPosition: 'MEI',
+    description:
+      'Atua de área a área com pulmão inesgotável: ajuda na marcação, conduz transição e aparece na área para finalizar.',
+    weights: { resistencia: 0.26, passe: 0.2, desarme: 0.18, velocidade: 0.18, finalizacao: 0.18 },
+    modifiers: { attack: 0.24, buildup: 0.24, defense: 0.24, pressing: 0.28, width: 0.05, riskFoul: 0.08 },
+  },
+  am_playmaker: {
+    id: 'am_playmaker',
+    name: 'Meia Criativo (10)',
+    shortName: 'Meia 10',
+    macroPosition: 'MEI',
+    description:
+      'Flutua entrelinhas buscando o último passe decisivo, tabelinhas curtas e finalizações de média distância.',
+    weights: { visao: 0.3, passe: 0.26, drible: 0.22, decisoes: 0.12, finalizacao: 0.1 },
+    modifiers: { attack: 0.36, buildup: 0.38, defense: -0.05, pressing: 0.08, width: 0.05, riskFoul: -0.08 },
+  },
+  cm_mezzala: {
+    id: 'cm_mezzala',
+    name: 'Mezzala / Chegada',
+    shortName: 'Mezzala',
+    macroPosition: 'MEI',
+    description:
+      'Explora os meios-espaços ofensivos entre zagueiro e lateral rival, combinando dinâmica, drible e elemento surpresa.',
+    weights: { drible: 0.24, passe: 0.22, velocidade: 0.2, resistencia: 0.18, finalizacao: 0.16 },
+    modifiers: { attack: 0.32, buildup: 0.26, defense: 0.08, pressing: 0.22, width: 0.2, riskFoul: 0.02 },
+  },
+  st_target: {
+    id: 'st_target',
+    name: 'Centroavante Pivô',
+    shortName: 'CA Pivô',
+    macroPosition: 'ATA',
+    description:
+      'Referência na área: usa o corpo para fazer parede, domina o jogo aéreo e converte cruzamentos com frieza.',
+    weights: { finalizacao: 0.3, forca: 0.24, impulsao: 0.22, posicionamento: 0.14, decisoes: 0.1 },
+    modifiers: { attack: 0.4, buildup: 0.12, defense: -0.08, pressing: 0.02, width: -0.05, riskFoul: 0.08 },
+  },
+  st_false9: {
+    id: 'st_false9',
+    name: 'Falso 9',
+    shortName: 'Falso 9',
+    macroPosition: 'ATA',
+    description:
+      'Recua da zaga para armar no meio-campo, confunde os zagueiros rivais e abre corredores para os pontas infiltrarem.',
+    weights: { passe: 0.26, visao: 0.24, drible: 0.22, decisoes: 0.14, finalizacao: 0.14 },
+    modifiers: { attack: 0.28, buildup: 0.4, defense: 0.0, pressing: 0.15, width: 0.05, riskFoul: -0.05 },
+  },
+  st_pressing: {
+    id: 'st_pressing',
+    name: 'Atacante de Pressão',
+    shortName: 'ATA Pressão',
+    macroPosition: 'ATA',
+    description:
+      'Ataca as costas da defesa em velocidade e sufoca a saída de bola adversária o jogo inteiro.',
+    weights: { finalizacao: 0.26, velocidade: 0.24, resistencia: 0.2, agressividade: 0.16, antecipacao: 0.14 },
+    modifiers: { attack: 0.38, buildup: 0.1, defense: 0.12, pressing: 0.4, width: 0.1, riskFoul: 0.12 },
+  },
+  wg_classic: {
+    id: 'wg_classic',
+    name: 'Ponta Clássico',
+    shortName: 'Ponta Clássico',
+    macroPosition: 'ATA',
+    description:
+      'Espeta na linha lateral para dar amplitude, vence o lateral no 1x1 e alimenta a área com cruzamentos perigosos.',
+    weights: { velocidade: 0.28, cruzamento: 0.26, drible: 0.26, resistencia: 0.1, passe: 0.1 },
+    modifiers: { attack: 0.34, buildup: 0.18, defense: 0.02, pressing: 0.18, width: 0.42, riskFoul: 0.0 },
+  },
+  wg_inverted: {
+    id: 'wg_inverted',
+    name: 'Ponta Invertido',
+    shortName: 'Ponta Invertido',
+    macroPosition: 'ATA',
+    description:
+      'Corta da ponta para o centro no pé bom, gerando tabelas curtas, infiltrações diagonais e finalizações perigosas.',
+    weights: { drible: 0.28, finalizacao: 0.26, velocidade: 0.22, visao: 0.14, passe: 0.1 },
+    modifiers: { attack: 0.42, buildup: 0.22, defense: 0.0, pressing: 0.16, width: 0.15, riskFoul: 0.0 },
+  },
+};
+
+export const ROLE_LIST: RoleDefinition[] = Object.values(ROLES);
+
+export function getRolesForMacro(macro: MacroPosition): RoleDefinition[] {
+  return ROLE_LIST.filter((r) => r.macroPosition === macro);
+}
+
+/**
+ * Calcula a afinidade real (0..100%) de QUALQUER jogador para QUALQUER função,
+ * refletindo o futebol moderno: sem travar em posições rígidas, mas recompensando
+ * atributos adequados e setor compatível.
+ */
+export function calculateRoleAffinity(player: Player, roleId: RoleId): number {
+  const role = ROLES[roleId];
+  let weighted = 0;
+  let totalWeight = 0;
+
+  for (const [attr, weight] of Object.entries(role.weights)) {
+    const val = player.attributes[attr as keyof PlayerAttributes] ?? 10;
+    weighted += (val / 20) * (weight ?? 0);
+    totalWeight += weight ?? 0;
+  }
+
+  let score = totalWeight > 0 ? (weighted / totalWeight) * 100 : 50;
+
+  // Compatibilidade de macro-posição (goleiro fora do gol ou linha no gol sofre penalidade real)
+  if (player.macroPosition === role.macroPosition) {
+    score = Math.min(100, score * 1.08 + (player.naturalRole === roleId ? 7 : 0));
+  } else if (player.macroPosition === 'GOL' || role.macroPosition === 'GOL') {
+    score *= 0.28;
+  } else {
+    // Improvisação entre setores vizinhos (ex.: Defensor <-> Meio, Meio <-> Atacante)
+    const distance =
+      Math.abs(
+        (['DEF', 'MEI', 'ATA'].indexOf(player.macroPosition) -
+          ['DEF', 'MEI', 'ATA'].indexOf(role.macroPosition))
+      );
+    score *= distance === 1 ? 0.86 : 0.65;
+  }
+
+  return Math.max(15, Math.min(99, Math.round(score+Math.min(4,(player.roleExperience?.[roleId]??0)*.04))));
+}
+
+export function getMacroLabel(macro: MacroPosition): string {
+  switch (macro) {
+    case 'GOL':
+      return 'Goleiro';
+    case 'DEF':
+      return 'Defensor';
+    case 'MEI':
+      return 'Meio-Campista';
+    case 'ATA':
+      return 'Atacante';
+  }
+}
+
+export function getMacroColor(macro: MacroPosition): string {
+  switch (macro) {
+    case 'GOL':
+      return 'bg-amber-500/20 text-amber-300 border-amber-500/40';
+    case 'DEF':
+      return 'bg-sky-500/20 text-sky-300 border-sky-500/40';
+    case 'MEI':
+      return 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40';
+    case 'ATA':
+      return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
+  }
+}

@@ -1,0 +1,123 @@
+/** Histórico de releases distribuído dentro do APK e do bundle web.
+ * Regra: acrescentar novas entradas no início, nunca apagar/editar as versões publicadas.
+ * Não armazena dados de carreira, não depende de servidor, nem de localStorage.
+ */
+export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
+export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.20.1',date:'2026-12-19',title:'Cenas da carreira',changes:[
+    'Novas cenas de hotel, assinatura e despedida. Cenários, personagens e legendas renovados nas cenas do técnico.',
+  ]},
+  {version:'0.17.8',date:'2026-12-15',title:'Transmissão de TV',changes:[
+    'A câmera padrão do Ao Vivo 3D acompanha a bola e aproxima a imagem perto das duas áreas. As outras três câmeras continuam disponíveis no seletor.',
+  ]},
+  {version:'0.17.7',date:'2026-12-15',title:'Escala do campo 3D',changes:[
+    'Jogadores e bola proporcionais ao gramado de 105 × 68 m. Ajustes de espaçamento evitam que os corpos se sobreponham nas disputas.',
+  ]},
+  {version:'0.17.6',date:'2026-12-15',title:'Jogadores e comemorações em 3D',changes:[
+    'Novos uniformes, corrida e chute. Após um gol, o artilheiro corre com os companheiros para a torcida antes do replay.',
+    'O jogador com a bola fica identificado só pelo número acima da cabeça.',
+  ]},
+  {version:'0.17.5',date:'2026-12-15',title:'Torcida em movimento',changes:[
+    'No Ao Vivo 3D, as torcidas agitam bandeiras e exibem faixas. Quando sai gol, a torcida de quem marcou pula e levanta os cachecóis.',
+  ]},
+  {version:'0.17.4',date:'2026-12-15',title:'Estádio em anel',changes:[
+    'Os cantos curvos ligam os quatro setores. A cobertura cresce com o nível do estádio e as obras do clube.',
+  ]},
+  {version:'0.17.3',date:'2026-12-15',title:'Novo ambiente 3D',changes:[
+    'Campus com prédios distintos, jardins, quadras, parque e lago. Casas, torres e vegetação variam por clube.',
+    'Arena com arquibancadas conforme a lotação, gramado com textura, sombras e luzes noturnas.',
+  ]},
+  {version:'0.17.2',date:'2026-12-15',title:'Meus saves',changes:[
+    'Continue a carreira pelo menu inicial. Em Meus saves, escolha um clube pelo escudo ou restaure um ponto anterior.',
+  ]},
+  {version:'0.17.1',date:'2026-12-15',title:'Coletivas sem filtro',changes:[
+    'Respostas por pergunta, ironia e a opção Sem filtro. A fala escolhida fica no histórico e na imprensa.',
+    'O técnico reage enquanto escuta, toma um gole de whisky e gesticula ao responder.',
+    'Cotovelos mais estáveis ao erguer a camisa e segurar objetos.',
+  ]},
+  {version:'0.17.0',date:'2026-12-15',title:'Ajustes do playtest e gestão de elenco',changes:[
+    'Apague uma carreira com confirmação; checkpoints e auditorias associados também são removidos.',
+    'Elencos com vaga recebem o terceiro goleiro e a base revela goleiros, destravando negociações sem baixar do mínimo de dois.',
+    'Presets guardam a posição exata de cada jogador, inclusive titulares lesionados ou suspensos.',
+    'Progressão individual reduzida e vinculada a minutos, idade e distância do potencial.',
+    'Coletivas antigas expiram e deixam de bloquear a entrevista da rodada atual.',
+    'Plantel com Sub-18 e Sub-20, promoção individual e mudança de categoria por idade.',
+    'Cinco carreiras, saves compactados e avisos de desfalques antes do jogo.',
+  ]},
+  {version:'0.16.6',date:'2026-12-15',title:'Refino dos cabelos no estilo recorte de cartolina',changes:[
+    'Cabelos das cutscenes redesenhados com encaixe limpo na cabeça e acima das sobrancelhas, silhueta única em cacheado/afro (sem bolhas internas), raspado acompanhando o contorno e têmporas naturais.',
+  ]},
+  {version:'0.16.5',date:'2026-12-15',title:'Cutscenes no estilo recorte de cartolina (South Park)',changes:[
+    'Personagens das cutscenes redesenhados em estilo recorte de cartolina (olhos grandes ovais, boca animada falando, mão-luva, sapatos ovais e andar stop-motion 12 fps).',
+    'Cenários atualizados com contorno nanquim, montanhas nevadas de cartolina, sala de coletiva com patrocinadores/garrafas/microfones coloridos e preservação dos escudos de mods e HUD lateral.',
+  ]},
+  {version:'0.16.4',date:'2026-12-15',title:'Proteção contra tela preta ao abrir Clube ou Partida',changes:[
+    'Adicionado ErrorBoundary global e por aba, Suspense local e recarga automática para chunks desatualizados após atualização.',
+    'Proteção no renderizador 3D (WebGL): libera contexto ao sair da tela, captura falhas de malha/frame com fallback 2D e compatibilidade sem roundRect.',
+    'Checkpoint pré-jogo com timeout e proteção para nunca travar o botão Iniciar Partida.',
+  ]},
+  {version:'0.16.3',date:'2026-12-15',title:'Escudo customizado dos mods nas camisas, retratos e cutscenes',changes:[
+    'Escudos personalizados de mods (customBadgeUrl) agora aparecem nas camisas, polos, agasalhos, ternos, retratos e cenários das cutscenes (apresentação, coletiva, presidência, corredor, torcida e CT).',
+  ]},
+  {version:'0.16.2',date:'2026-12-15',title:'HUD lateral nas reuniões com a diretoria',changes:[
+    'Reunião de entrada/negociação com a diretoria (e reuniões de cobrança) agora usa o mesmo layout lateral da coletiva, deixando os personagens visíveis à esquerda sem tampar o palco.',
+  ]},
+  {version:'0.16.1',date:'2026-12-15',title:'Substituições na prancheta ao vivo e clareza em expulsões',changes:[
+    'Prancheta ao vivo agora lista o banco de reservas com botão direto de Substituir e contador de trocas (0/5).',
+    'Jogadores expulsos aparecem com banner em campo, selo vermelho no placar e marcação clara (🟥 Expulso) na prancheta e no painel de trocas.',
+    'Com 10 em campo, agora é possível arrastar ou clicar em titulares para cobrir a vaga deixada pela expulsão.',
+    'Escalação automática pré-jogo ganhou fallback para qualquer atleta apto, evitando iniciar partidas com menos de 11 jogadores.',
+  ]},
+  {version:'0.16.0',date:'2026-12-15',title:'Arena 3D e complexo esportivo',changes:[
+    'Câmera 3D em WebGL com vista geral e acompanhamento da bola. O campo 2D continua disponível durante o jogo.',
+    'Complexo e transmissão usam o mesmo estádio do save, com setores, iluminação, cobertura, hospitalidade e obras visíveis.',
+    'Jogadores de uniforme monocromático por equipe, números, corridas, chutes e passes animados a partir do motor.',
+    'Árbitro, bandeirinhas e cabine do VAR na arena.',
+    'Cutscenes de recorte com textura, palcos e sombras retrabalhados. A comemoração usa os elementos do estádio do clube.',
+  ]},
+  {version:'0.15.0',date:'2026-12-15',title:'Carreira conectada e nova transmissão',changes:[
+    'Folha mensal com provisionamento por dia de contrato, divisão dos empréstimos e previsão de caixa.',
+    'Aceleração, agilidade, primeiro toque, compostura, alcance e estatísticas individuais no motor espacial.',
+    'Plano efetivo na transmissão, rotinas de escanteio e câmera em perspectiva com atletas animados.',
+    'Preparação por calendário, viagem, carga de treino, departamento médico e retorno gradual.',
+    'Calibração de decisões, frequência de chutes, qualidade das chances e goleiros com medição reproduzível.',
+  ]},
+  {version:'0.14.0',date:'2026-12-15',title:'Partida ao vivo e gestão do elenco',changes:[
+    'Inverta titulares com toque ou arraste. Mudanças de formação respeitam posição e função natural.',
+    'Gritos de banco levam em conta a reação no placar e mostram o tempo de recarga e o motivo da resposta.',
+    'Passes têm alvo em campo, menos erros sem pressão e disputas imediatas pela bola solta.',
+    'Notas individuais ao vivo ajudam a decidir substituições e seguem o mesmo cálculo do pós-jogo.',
+    'Salve as escalações Titular, Misto e Reserva e alterne na prancheta ou no pré-jogo.',
+    'Personalize números fixos de camisa no Plantel.',
+  ]},
+  {version:'0.13.0',date:'2026-12-15',title:'Fase 3 — Imersão e visual (beta)',changes:[
+    'Mini-campinho com projeções do motor para posse, transição e defesa, funções e instruções individuais.',
+    'Coletivas com palco e HUD lateral, banco contextual de perguntas, novos jornalistas e veículos fictícios.',
+    'Resumo pós-jogo com placar, público, renda, gols, cartões e abas de notas e auditoria.',
+    'Replays dos gols válidos com frames reais, reprodução automática opcional e controles de velocidade; sem fotos externas.',
+    'Validação de apresentação e desempenho em dispositivos físicos ainda necessária.'
+  ]},
+  {version:'0.12.0',date:'2026-12-15',title:'Fase 2 — Profundidade e gestão (beta)',changes:[
+    'Capitão e batedores com atributos específicos; prioridade de finalização na área, arbitragem, disciplina e orientações do banco.',
+    'Relatórios de olheiros por prazo, filtros de mercado e renovação de contratos em lote.',
+    'Notas por ações, melhor em campo, bônus pré-jogo e efeitos progressivos de infraestrutura.',
+    'Patrocínios por espaço, loja de camisas, sócio-torcedor, bilheteria por setor e tipo de partida, extrato e evolução do caixa.',
+    'Checkpoints e slots de carreira em IndexedDB, exportação e importação de saves.',
+    'Primeira integração beta da Fase 2; validação de interface e balanceamento em dispositivo ainda necessária.'
+  ]},
+  {version:'0.11.0',date:'2026-12-15',title:'Fase 1 — Core jogável',changes:[
+    'Criação de treinador sem nome fixo, com validação antes de assumir o clube.',
+    'Botão Salvar no HUD com gravação imediata e feedback.',
+    'Simulação de rodada com fallback do Worker e uniformes de contraste automático.',
+    'Auditoria beta das partidas: lances, probabilidades, modificadores, sorteios, filtros e exportação; últimas 15 partidas por carreira.',
+    'Plantel com empréstimos recebidos e enviados, energia, nota média e recuperação física.',
+    'Modo imersivo Android, com barras do sistema ocultas e áreas seguras.',
+    'Histórico de atualizações disponível offline no menu inicial e em Mods.'
+  ]},
+  {version:'0.10.17',date:'2026-12-14',title:'Snapshot anterior identificado no ZIP (data do arquivo)',changes:[
+    'Workshop de mods com catálogo online, conta de criador e guia de criação.',
+    'Retratos e cutscenes 2D DNA, complexo esportivo 2.5D e motor espacial V10.',
+    'Registro inicial reconstruído a partir do ZIP fornecido; não representa um histórico completo das versões anteriores.'
+  ]}
+];
+export const GAME_VERSION=CHANGELOG[0].version;
