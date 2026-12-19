@@ -1,3 +1,4 @@
+import type { CampusLight } from '../fixtureTime';
 import type { LiveMatchState, MatchMicroStep, PitchDotState } from '../matchEngine';
 import { playerLook } from '../playerLook';
 import { Mesh, color, tint, type RGB, type V3 } from './mesh';
@@ -149,7 +150,17 @@ const glyphs:[string,number,number,number,number][] = [
 
 const fallback:PlayerLook={seed:0,bg:'#132a2e',skin:'#c19070',hair:'#3a2c24',hairStyle:0,hasBeard:false,stature:1.80,boot:'#25282e'};
 
-export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback){
+// Um retângulo com queda radial por sombra. G negativo seleciona o material no shader.
+function shadow(mesh:Mesh,x:number,z:number,dx:number,dz:number,radius:number,opacity:number,y:number){
+  const scale=radius/Math.hypot(dx,dz);
+  const vertex=(u:number,v:number)=>mesh.vertices.push(
+    x+u*dx-v*dz*scale,y,z+u*dz+v*dx*scale,opacity,u-2,v
+  );
+  vertex(-1,-1);vertex(1,-1);vertex(1,1);
+  vertex(-1,-1);vertex(1,1);vertex(-1,1);
+}
+
+export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,light:CampusLight='day'){
   const depth=angleSize(p.dx,p.dz)||1, facing=p.dx/depth, forward=p.dz/depth;
   const hairHeight=hairSize(look.hairStyle);
   const size=look.stature/Math.max(1.859,1.796+hairHeight);
@@ -164,8 +175,12 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback)
   };
   const tone=color(look.skin),hair=color(look.hair),boot=color(look.boot);
   const ink=kit[0]*.22+kit[1]*.70+kit[2]*.08>.52?dark:color('#f3eee5');
-  const shorts=tint(kit,.62),trim=tint(kit,1.15);
-  mesh.ellipsoid([p.x,.074,p.z],[.35*size,.013,.235*size],color('#31523d'),8,2);
+  const shorts=tint(kit,.56),trim=tint(kit,1.20);
+  const stretch=(light==='night'?.45:light==='dusk'?1.68:1)*size;
+  const height=p.jump??0;
+  const dx=.57*stretch,dz=.38*stretch;
+  shadow(mesh,p.x+dx*(1+height),p.z+dz*(1+height),dx*1.58,dz*1.58,.39*size,light==='night'?.27:.43,.073);
+  shadow(mesh,p.x,p.z,.48*size,0,.34*size,.59/(1+height*3),.079);
   // Costura os anéis da camisa, mais larga nos ombros do que na cintura.
   const rings=[[.82,.195,.132],[.98,.185,.137],[1.02,.18,.134],[1.35,.236,.154],[1.45,.239,.125],[1.51,.095,.088],[1.535,.085,.082]];
   const ring=(j:number,i:number)=>{
@@ -215,6 +230,7 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback)
     const between=(a:V3,b:V3,f:number):V3=>[lerp(a[0],b[0],f),lerp(a[1],b[1],f),lerp(a[2],b[2],f)];
     const hem=between(hip,knee,.62),sock=between(knee,foot,.22);
     mesh.beam(hip,hem,.111*size,shorts,.102*size,6);
+    mesh.beam(between(hip,hem,.88),hem,.106*size,trim,.104*size,5);
     mesh.beam(hem,knee,.087*size,tone,.07*size,5);
     mesh.beam(knee,sock,.075*size,tone,.073*size,5);
     mesh.beam(sock,foot,.082*size,kit,.046*size,6);
@@ -228,6 +244,7 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback)
     const elbow=point(side*(.293+.095*weight+.18*Math.sin(up*2.6)),1.126+.085*gait+up*.5,pump);
     const hand=point(side*(.306+.175*weight+.45*Math.sin(up*2.6)),.86+.286*gait+pump*.79+up*(1.06-.31*gait),.087+.145*gait+pump);
     const cuff=between(shoulder,elbow,.59);
+    mesh.beam(point(side*.095,1.515,0),point(side*.226,1.462,0),.022*size,ink,.027*size,4);
     mesh.beam(shoulder,cuff,.094*size,kit,.083*size,6);
     mesh.beam(cuff,between(cuff,elbow,.22),.085*size,ink,.083*size,5);
     mesh.beam(between(cuff,elbow,.22),elbow,.068*size,tone,.056*size,5);
@@ -243,9 +260,10 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback)
   }
 }
 
-export function actorMesh(scene:ReturnType<typeof readMatchScene>,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh=new Mesh()) {
-  for(const p of scene.people)drawAthlete(mesh,p,p.keeper?(p.team==='home'?color('#35ba84'):color('#f2892c')):p.team==='home'?home:p.team==='away'?away:color('#d6e462'),looks.get(p.id));
-  mesh.ellipsoid([scene.ball[0],.076,scene.ball[2]],[.115,.01,.10],color('#26392d'),8,2);
+export function actorMesh(scene:ReturnType<typeof readMatchScene>,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh=new Mesh(),light:CampusLight='day') {
+  for(const p of scene.people)drawAthlete(mesh,p,p.keeper?(p.team==='home'?color('#35ba84'):color('#f2892c')):p.team==='home'?home:p.team==='away'?away:color('#d6e462'),looks.get(p.id),light);
+  const blur=Math.min(1,Math.max(0,scene.ball[1]-.15)*.5);
+  shadow(mesh,scene.ball[0],scene.ball[2],.23+blur*.13,0,.18+blur*.13,.85-blur*.55,.082);
   mesh.ellipsoid(scene.ball,[ballRadius,ballRadius,ballRadius],color('#fbf9e9'),12,8);
   for(const [x,y,z] of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]){
     const patch=(a:number):V3=>[scene.ball[0]+.107*x+.037*(y*Math.cos(a)+z*Math.sin(a)),

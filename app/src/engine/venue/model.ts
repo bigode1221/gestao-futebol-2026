@@ -65,7 +65,7 @@ export function venueFocus(key:FacilityKey|null):V3{
 }
 function buildingHeight(level:number){return 4+Math.ceil(level/2)*3.5+(level>=4?2:0);}
 function stripes(mesh:Mesh, x:number,z:number,w:number,d:number,light:CampusLight,grade:number,y=.04){
-  const dark=light==='night'?color('#265c47'):color('#356d4d'), bright=light==='night'?color('#327458'):color('#46875e');
+  const dark=light==='night'?color('#246638'):color('#357b39'), bright=light==='night'?color('#2e7841'):color('#418e43');
   for(let i=0;i<12;i++)mesh.flat(x+i*w/12,z,w/12,d,y,tint(i%2?dark:bright,1+grade*.026));
 }
 function line(mesh:Mesh,x:number,z:number,w:number,d:number,y=.065){
@@ -73,9 +73,20 @@ function line(mesh:Mesh,x:number,z:number,w:number,d:number,y=.065){
 }
 function field(mesh:Mesh,plan:VenuePlan,light:CampusLight){
   const l=FIELD_LENGTH/2,d=FIELD_WIDTH/2;
+  const arc=(x:number,z:number,r:number,start:number,end:number,steps:number)=>{
+    const point=(t:number,dr:number):V3=>[x+Math.cos(t)*(r+dr),.067,z+Math.sin(t)*(r+dr)];
+    for(let i=0;i<steps;i++){
+      const a=start+(end-start)*i/steps,b=start+(end-start)*(i+1)/steps;
+      mesh.quad(point(a,-.085),point(b,-.085),point(b,.085),point(a,.085),color('#eaf3df'),true);
+    }
+  };
+  mesh.flat(-56,-37.5,112,75,.026,light==='night'?color('#195636'):color('#2c6937'));
   stripes(mesh,-l,-d,FIELD_LENGTH,FIELD_WIDTH,light,plan.projects.pitch.level);
   line(mesh,-l,-d,.19,68); line(mesh,l,-d,.19,68); line(mesh,-l,-d,105,.19);line(mesh,-l,d,105,.19);line(mesh,-.09,-d,.18,68);
   for(const s of [-1,1]){
+    const angle=Math.acos(5.5/9.15),axis=s<0?0:Math.PI;
+    arc(s*(l-11),0,9.15,axis-angle,axis+angle,24);
+    for(const side of [-1,1])arc(s*l,side*d,1,axis,axis+s*side*Math.PI/2,9);
     const boxX=s<0?-l:l-16.5;
     line(mesh,boxX,-20.16,16.5,.17);line(mesh,boxX,20.16,16.5,.17);line(mesh,s<0?boxX+16.5:boxX,-20.16,.17,40.32);
     const sixX=s<0?-l:l-5.5;
@@ -92,18 +103,25 @@ function field(mesh:Mesh,plan:VenuePlan,light:CampusLight){
     }
     mesh.beam([post,2.44,-3.66],[post,2.44,3.66],.074,white);
     mesh.beam([back,1.75,-3.66],[back,1.75,3.66],.038,net);
-    for(let i=0;i<=14;i++){
-      const z=-3.66+i*7.32/14;
-      mesh.beam([back,0,z],[back,1.75,z],.026,net);
+    // Fios planos na malha, com traves volumétricas.
+    const wire=(a:V3,b:V3,offset:V3)=>{
+      const shift=(v:V3):V3=>[v[0]+offset[0],v[1]+offset[1],v[2]+offset[2]];
+      mesh.quad(a,b,shift(b),shift(a),net,true);
+    };
+    for(let i=0;i<=32;i++){
+      const z=-3.66+i*7.32/32;
+      wire([back,0,z],[back,1.75,z],[0,0,.022]);
+      wire([back,1.75,z],[post,2.44,z],[0,0,.022]);
     }
-    for(let i=0;i<4;i++)mesh.beam([back,i*.52,-3.66],[back,i*.52,3.66],.025,net);
+    for(let i=0;i<9;i++){
+      const f=i/9,x=back-2*s*f,h=1.75+.69*f;
+      wire([back,f*1.75,-3.66],[back,f*1.75,3.66],[0,.022,0]);
+      wire([x,h,-3.66],[x,h,3.66],[.022,0,0]);
+      for(const z of [-3.66,3.66])wire([x,0,z],[x,h,z],[.022,0,0]);
+    }
   }
   const circle=color('#dfeee4');
-  for(let i=0;i<44;i++){
-    const a=i*Math.PI/22,b=(i+1)*Math.PI/22;
-    const p=(r:number,t:number):V3=>[Math.cos(t)*r,.067,Math.sin(t)*r];
-    mesh.quad(p(9.06,a),p(9.06,b),p(9.24,b),p(9.24,a),circle,true);
-  }
+  arc(0,0,9.15,0,Math.PI*2,80);
   line(mesh,-.11,-.11,.22,.22);
   for(const x of [-52.8,52.8])for(const z of [-34.25,34.25]){
     mesh.beam([x,0,z],[x,1.52,z],.038,circle);

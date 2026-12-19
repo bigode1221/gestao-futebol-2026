@@ -63,10 +63,10 @@ function VenueViewport(props:ViewportProps){
         renderer.draw(matrix,p.world,scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away);
         labels.setTransform(scaling,0,0,scaling,0,0);
         labels.clearRect(0,0,width,height);
-        // Mantém a bola legível quando a projeção fica menor que três pixels.
+        // Preserva o contraste da bola nas câmeras mais abertas.
         const ball=scene.ball&&project(matrix,scene.ball,width,height);
-        if(ball&&ball.depth>0&&.11*height/(ball.depth*Math.tan(scene.fov*Math.PI/360))<3){
-          labels.beginPath();labels.arc(ball.x,ball.y,1.55,0,2*Math.PI);
+        if(ball&&ball.depth>0&&.11*height/(ball.depth*Math.tan(scene.fov*Math.PI/360))<2.5){
+          labels.beginPath();labels.arc(ball.x,ball.y,2.4,0,2*Math.PI);
           labels.lineWidth=.85;labels.strokeStyle='#143227';labels.stroke();
           labels.fillStyle='#fffef4';labels.fill();
         }
@@ -207,7 +207,7 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
       const run=celebration?.current;
       const shot=run&&celebrate(scene,run,width/height);
       if(shot||view!=='tv')tracking.current=null;
-      if(shot)return {...shot,labels:[],dynamic:actorMesh(scene,home,away,looks,extras),
+      if(shot)return {...shot,labels:[],dynamic:actorMesh(scene,home,away,looks,extras,light),
         cheer:run.goal.teamSide==='home'?1:-1,home:plan.primary,away:match.awayColor};
       const key=scene.carrier||selectedId;
       const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current):null;
@@ -220,7 +220,7 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
       const side=close&&actionZ>11?-1:1;
       const eye:V3=close?[Math.min(56,actionX+12),15*narrow,actionZ+side*23*narrow]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
       return {
-        target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,fov:tv?.fov??(follow&&!close?48:49),dynamic:actorMesh(scene,home,away,looks,extras),
+        target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,fov:tv?.fov??(follow&&!close?48:49),dynamic:actorMesh(scene,home,away,looks,extras,light),
         cheer,home:plan.primary,away:match.awayColor,
         labels:[
           ...scene.people.map(p=>({
