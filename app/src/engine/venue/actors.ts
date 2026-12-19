@@ -160,7 +160,7 @@ function shadow(mesh:Mesh,x:number,z:number,dx:number,dz:number,radius:number,op
   vertex(-1,-1);vertex(1,1);vertex(-1,1);
 }
 
-export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,light:CampusLight='day'){
+export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,light:CampusLight='day',detail=true){
   const depth=angleSize(p.dx,p.dz)||1, facing=p.dx/depth, forward=p.dz/depth;
   const hairHeight=hairSize(look.hairStyle);
   const size=look.stature/Math.max(1.859,1.796+hairHeight);
@@ -181,21 +181,42 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
   const dx=.57*stretch,dz=.38*stretch;
   shadow(mesh,p.x+dx*(1+height),p.z+dz*(1+height),dx*1.58,dz*1.58,.39*size,light==='night'?.27:.43,.073);
   shadow(mesh,p.x,p.z,.48*size,0,.34*size,.59/(1+height*3),.079);
-  // Costura os anéis da camisa, mais larga nos ombros do que na cintura.
-  const rings=[[.82,.195,.132],[.98,.185,.137],[1.02,.18,.134],[1.35,.236,.154],[1.45,.239,.125],[1.51,.095,.088],[1.535,.085,.082]];
-  const ring=(j:number,i:number)=>{
-    const [y,w,d]=rings[j],a=i*Math.PI/4;
-    return point(w*Math.sin(a),y,d*Math.cos(a));
+  // Perfis locais acompanham a orientação e a inclinação do atleta.
+  const sides=detail?16:10,segments=detail?10:7;
+  const circle=Array.from({length:sides},(_,i)=>{
+    const angle=i*2*Math.PI/sides;
+    return {s:Math.sin(angle),c:Math.cos(angle)};
+  });
+  const shades=circle.map(({s,c})=>.90-.19*(c*facing-s*forward)-.13*(c*forward+s*facing));
+  const profile=(rows:[number,number,number,number,RGB][])=>{
+    let prev:V3[]=[];
+    for(const [y,w,d,offset,material] of rows){
+      const row=circle.map(({s,c})=>point(w*s,y,offset+d*c));
+      if(prev.length)mesh.smoothBand(prev,row,shades,material);
+      prev=row;
+    }
   };
-  for(let j=0;j<rings.length-1;j++)for(let i=0;i<8;i++)
-    mesh.quad(ring(j,i),ring(j+1,i),ring(j+1,i+1),ring(j,i+1),[shorts,trim,kit,kit,trim,ink][j]);
-  mesh.beam(point(0,1.50,0),point(0,1.64,0),.08*size,tone);
-  mesh.ellipsoid(point(0,1.693,.026),[.138*size,.166*size,.144*size],tone,8,5);
-
-  mesh.ellipsoid(point(0,1.796,.009),[.145*size,hairHeight*size,.151*size],hair,8,4);
-  mesh.ellipsoid(point(0,1.739,-.063),[.137*size,.109*size,.081*size],hair,7,3);
-  mesh.ellipsoid(point(0,1.68,.16),[.025*size,.032*size,.026*size],tone,5,3);
-  mesh.beam(point(-.044,1.617,.148),point(.044,1.617,.148),.009*size,tint(tone,.56));
+  profile([
+    [.82,.195,.132,0,shorts],[.98,.185,.137,0,shorts],[1.015,.19,.137,0,trim],
+    [1.11,.185,.138,0,kit],[1.30,.223,.157,.004,kit],[1.39,.24,.152,0,kit],
+    [1.455,.224,.126,0,kit],[1.49,.17,.105,0,trim],[1.51,.10,.09,0,kit],
+    [1.531,.081,.08,0,ink],[1.63,.076,.075,0,tone]
+  ]);
+  const jaw=look.hasBeard?hair:tint(tone,.88);
+  profile([
+    [1.548,.034,.039,.064,jaw],[1.574,.091,.098,.048,jaw],
+    [1.623,.123,.129,.03,jaw],[1.694,.137,.145,.018,tone],
+    [1.762,.134,.14,.015,tone],[1.811,.11,.119,.008,tone],
+    [1.848,.05,.055,.005,hair],[1.852,0,0,.005,hair]
+  ]);
+  // Linha do cabelo desce até a nuca, deixando a testa livre.
+  const hairline=circle.map(({s,c})=>point(.152*s,1.726+.074*c,.008+.158*c));
+  const crown=circle.map(({s,c})=>point(.148*s,1.80+hairHeight*.18,.009+.15*c));
+  mesh.smoothBand(hairline,crown,shades,hair);
+  mesh.smoothBand(crown,circle.map(({s,c})=>point(.105*s,1.81+hairHeight*.68,.009+.102*c)),shades,hair);
+  profile([[1.81+hairHeight*.68,.105,.102,.009,hair],[1.824+hairHeight*.78,0,0,.01,hair]]);
+  mesh.ellipsoid(point(0,1.68,.162),[.021*size,.03*size,.023*size],tone,6,3);
+  mesh.beam(point(-.037,1.619,.154),point(.037,1.619,.154),.007*size,tint(tone,.53));
   mesh.beam(point(.107,1.39,.128),point(.107,1.33,.144),.033*size,ink,.019*size,5);
   if(p.number){
     const numeral=p.number.toString();
@@ -229,14 +250,18 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
     const foot=point(side*.128,ankle,reach);
     const between=(a:V3,b:V3,f:number):V3=>[lerp(a[0],b[0],f),lerp(a[1],b[1],f),lerp(a[2],b[2],f)];
     const hem=between(hip,knee,.62),sock=between(knee,foot,.22);
-    mesh.beam(hip,hem,.111*size,shorts,.102*size,6);
+    mesh.limb(hip,hem,.112*size,.102*size,shorts,segments);
     mesh.beam(between(hip,hem,.88),hem,.106*size,trim,.104*size,5);
-    mesh.beam(hem,knee,.087*size,tone,.07*size,5);
-    mesh.beam(knee,sock,.075*size,tone,.073*size,5);
-    mesh.beam(sock,foot,.082*size,kit,.046*size,6);
-    mesh.beam(sock,between(sock,foot,.13),.085*size,ink,.081*size,6);
+    mesh.limb(hem,knee,.091*size,.07*size,tone,segments);
+    mesh.limb(knee,sock,.071*size,.077*size,tone,segments);
+    const calf=between(sock,foot,.21);
+    mesh.limb(sock,calf,.079*size,.084*size,kit,segments);
+    mesh.limb(calf,foot,.084*size,.044*size,kit,segments);
+    mesh.limb(sock,between(sock,foot,.11),.084*size,.085*size,ink,segments);
+    if(detail)mesh.ellipsoid(knee,[.072*size,.075*size,.072*size],tone,8,4);
     const toe=point(side*.135,ankle-.016-.09*rise+.09*Math.max(0,strike),reach+.177);
-    mesh.beam(foot,toe,.076*size,boot,.057*size,6);
+    mesh.limb(foot,toe,.072*size,.055*size,boot,segments);
+    if(detail)mesh.ellipsoid(toe,[.056*size,.052*size,.056*size],boot,8,4);
     mesh.beam([foot[0],foot[1]-.057*size,foot[2]],[toe[0],toe[1]-.045*size,toe[2]],.023*size,dark);
     const up=p.flagRaised&&side===1?1:lift;
     const pump=-stride*.217-side*kick*.125;
@@ -245,23 +270,30 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
     const hand=point(side*(.306+.175*weight+.45*Math.sin(up*2.6)),.86+.286*gait+pump*.79+up*(1.06-.31*gait),.087+.145*gait+pump);
     const cuff=between(shoulder,elbow,.59);
     mesh.beam(point(side*.095,1.515,0),point(side*.226,1.462,0),.022*size,ink,.027*size,4);
-    mesh.beam(shoulder,cuff,.094*size,kit,.083*size,6);
+    mesh.ellipsoid(shoulder,[.094*size,.095*size,.095*size],kit,segments,4);
+    mesh.limb(shoulder,cuff,.094*size,.083*size,kit,segments);
     mesh.beam(cuff,between(cuff,elbow,.22),.085*size,ink,.083*size,5);
-    mesh.beam(between(cuff,elbow,.22),elbow,.068*size,tone,.056*size,5);
-    mesh.beam(elbow,hand,.061*size,tone,.042*size,5);
-    mesh.ellipsoid(hand,[.064*size,.076*size,.06*size],p.keeper?color('#f5f1dd'):tone,5,3);
+    mesh.limb(between(cuff,elbow,.22),elbow,.068*size,.056*size,tone,segments);
+    mesh.limb(elbow,hand,.061*size,.042*size,tone,segments);
+    mesh.ellipsoid(hand,[.064*size,.076*size,.06*size],p.keeper?color('#f5f1dd'):tone,detail?10:7,detail?6:4);
     if(p.flag&&side===1){
       const top:V3=[hand[0],hand[1]+.56,hand[2]];
       mesh.beam(hand,top,.029,color('#677179'));
       const direction=point(.66,1.95,.03)[0]-p.x;
       mesh.triangle(top,[top[0]+(.22+direction*.4),top[1]-.05,top[2]+.29],[top[0],top[1]-.31,top[2]],color('#ffce2d'),true);
     }
-    mesh.ellipsoid(point(side*.052,1.718,.163),[.018*size,.017*size,.022*size],dark,5,3);
+    mesh.ellipsoid(point(side*.052,1.708,.154),[.014*size,.011*size,.014*size],dark,6,3);
+    if(detail){
+      mesh.ellipsoid(point(side*.143,1.678,.004),[.021*size,.034*size,.022*size],tone,7,4);
+      mesh.beam(point(side*.028,1.738,.157),point(side*.082,1.732,.139),.008*size,hair);
+      mesh.ellipsoid(elbow,[.06*size,.061*size,.06*size],tone,7,4);
+    }
   }
 }
 
 export function actorMesh(scene:ReturnType<typeof readMatchScene>,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh=new Mesh(),light:CampusLight='day') {
-  for(const p of scene.people)drawAthlete(mesh,p,p.keeper?(p.team==='home'?color('#35ba84'):color('#f2892c')):p.team==='home'?home:p.team==='away'?away:color('#d6e462'),looks.get(p.id),light);
+  for(const p of scene.people)drawAthlete(mesh,p,p.keeper?(p.team==='home'?color('#35ba84'):color('#f2892c')):p.team==='home'?home:p.team==='away'?away:color('#d6e462'),looks.get(p.id),light,
+    !!p.carrier || (p.x-scene.ball[0])**2+(p.z-scene.ball[2])**2<144);
   const blur=Math.min(1,Math.max(0,scene.ball[1]-.15)*.5);
   shadow(mesh,scene.ball[0],scene.ball[2],.23+blur*.13,0,.18+blur*.13,.85-blur*.55,.082);
   mesh.ellipsoid(scene.ball,[ballRadius,ballRadius,ballRadius],color('#fbf9e9'),12,8);

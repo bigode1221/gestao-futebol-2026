@@ -213,12 +213,12 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
       const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current):null;
       tracking.current=tv?.state??null;
       const follow=view!=='arena', close=view==='close';
-      const actionX=follow?scene.ball[0]*(close?.96:.81):0;
-      const actionZ=follow?scene.ball[2]*(close?.86:.60):0;
-      const target:V3=[actionX,close?.7:0,actionZ];
+      const actionX=follow?scene.ball[0]*(close?1:.81):0;
+      const actionZ=follow?scene.ball[2]*(close?1:.60):0;
+      const target:V3=[actionX,close?Math.max(.85,scene.ball[1]*.65):0,actionZ];
       const narrow=Math.max(1,1.24/(width/height));
       const side=close&&actionZ>11?-1:1;
-      const eye:V3=close?[Math.min(56,actionX+12),15*narrow,actionZ+side*23*narrow]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
+      const eye:V3=close?[Math.min(55,actionX+6),7.5*narrow,actionZ+side*13*narrow]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
       return {
         target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,fov:tv?.fov??(follow&&!close?48:49),dynamic:actorMesh(scene,home,away,looks,extras,light),
         cheer,home:plan.primary,away:match.awayColor,
