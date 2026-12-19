@@ -1,6 +1,6 @@
 import { settlePayroll } from './payroll';
-import type { Club, FaceRegion, FormationId, GameSave, MacroPosition, ManagerProfile, Player, RoleId } from './types';
-import { buildClubFromSeed, type SeedClubConfig } from './database';
+import type { Club, CommunityPackData, FaceRegion, FormationId, GameSave, MacroPosition, ManagerProfile, Player, RoleId } from './types';
+import { buildClubFromSeed, getPackForeignClubs, type SeedClubConfig } from './database';
 import { hashSeed } from './cutscene/scenes';
 import { resolvePersonality } from './personalities';
 import { availableCash, hasRoom, repairTactics, windowOpen, type IncomingBid } from './transferMarket';
@@ -42,6 +42,7 @@ export interface ForeignClub {
   primaryColor: string;
   secondaryColor: string;
   badgeStyle: Club['badgeStyle'];
+  customBadgeUrl?: string;
   reputation: number;
   budgetMillions: number;
   salaryMotivation?: boolean;
@@ -148,37 +149,140 @@ function seeded(seed: number): () => number {
   };
 }
 
-export function createInitialForeignClubs(seasonYear: number): ForeignClub[] {
-  return FOREIGN_CLUB_SEEDS.map((seed, clubIdx) => {
-    const rand = seeded(hashSeed(`${seed.id}|${seasonYear}|${clubIdx}`));
-    const region = REGION_BY_COUNTRY[seed.country] ?? 'cone_sul';
-    const [firsts, lasts] = NAMES_POOL[region];
-    const players: ForeignPlayer[] = FOREIGN_ROSTER_TEMPLATE.map((slot, i) => {
-      const age = i % 4 === 0 ? 19 + Math.floor(rand() * 4) : 23 + Math.floor(rand() * 10);
-      const baseOvr = Math.round(seed.reputation - 6 + (rand() - 0.35) * 9);
-      const overall = Math.max(64, Math.min(91, baseOvr));
-      const potential = Math.max(overall, Math.min(95, overall + (age <= 22 ? Math.round(5 + rand() * 8) : Math.round(rand() * 3))));
-      const valMult = seed.marketRegion === 'Europa' ? 1.35 : seed.marketRegion === 'Mercados Emergentes' ? 1.15 : 0.92;
-      const marketValue = Math.max(0.8, Number((Math.pow(Math.max(1, overall - 55), 1.82) * 0.045 * valMult * (age <= 24 ? 1.2 : age >= 31 ? 0.65 : 1)).toFixed(1)));
-      const wageWeekly = Math.max(8, Math.round(Math.pow(Math.max(1, overall - 54), 1.65) * 0.25 * (seed.salaryMotivation ? 1.55 : valMult)));
-      return {
-        id: `${seed.id}-p${i + 1}`,
-        name: `${firsts[Math.floor(rand() * firsts.length)]} ${lasts[Math.floor(rand() * lasts.length)]}`,
-        age,
-        nationality: seed.country,
-        region,
-        macroPosition: slot.macro,
-        naturalRole: slot.role,
-        preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
-        overall,
-        potential,
-        marketValue,
-        wageWeekly,
-        faceSeed: Math.floor(rand() * 999999),
-      };
-    });
-    return { ...seed, players };
+function buildForeignClubFromSeed(
+  seed: Omit<ForeignClub, 'players'>,
+  seasonYear: number,
+  clubIdx: number,
+  modPlayers?: CommunityPackData['clubs'][number]['players']
+): ForeignClub {
+  const rand = seeded(hashSeed(`${seed.id}|${seasonYear}|${clubIdx}`));
+  const region = REGION_BY_COUNTRY[seed.country] ?? 'cone_sul';
+  const [firsts, lasts] = NAMES_POOL[region];
+  const valMult = seed.marketRegion === 'Europa' ? 1.35 : seed.marketRegion === 'Mercados Emergentes' ? 1.15 : 0.92;
+  const players: ForeignPlayer[] =
+    modPlayers && modPlayers.length > 0
+      ? modPlayers.slice(0, 18).map((mp, i) => {
+          const roleId: RoleId =
+            mp.naturalRole ??
+            (mp.macroPosition === 'GOL'
+              ? 'gk_classic'
+              : mp.macroPosition === 'DEF'
+              ? 'cb_ball_playing'
+              : mp.macroPosition === 'MEI'
+              ? 'cm_box_to_box'
+              : 'st_pressing');
+          const overall = Math.max(45, Math.min(95, mp.overall));
+          const potential = Math.max(overall, Math.min(95, overall + (mp.age <= 22 ? Math.round(5 + rand() * 8) : Math.round(rand() * 3))));
+          const marketValue =
+            typeof mp.marketValue === 'number' && mp.marketValue >= 0.01
+              ? mp.marketValue
+              : Math.max(0.8, Number((Math.pow(Math.max(1, overall - 55), 1.82) * 0.045 * valMult * (mp.age <= 24 ? 1.2 : mp.age >= 31 ? 0.65 : 1)).toFixed(1)));
+          const wageWeekly = Math.max(6, Math.round(Math.pow(Math.max(1, overall - 54), 1.65) * 0.25 * (seed.salaryMotivation ? 1.55 : valMult)));
+          return {
+            id: `${seed.id}-p${i + 1}`,
+            name: mp.name,
+            age: mp.age,
+            nationality: mp.nationality || seed.country,
+            region: mp.region ?? region,
+            macroPosition: mp.macroPosition,
+            naturalRole: roleId,
+            preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+            overall,
+            potential,
+            marketValue,
+            wageWeekly,
+            faceSeed: Math.floor(rand() * 999999),
+          };
+        })
+      : FOREIGN_ROSTER_TEMPLATE.map((slot, i) => {
+          const age = i % 4 === 0 ? 19 + Math.floor(rand() * 4) : 23 + Math.floor(rand() * 10);
+          const baseOvr = Math.round(seed.reputation - 6 + (rand() - 0.35) * 9);
+          const overall = Math.max(64, Math.min(91, baseOvr));
+          const potential = Math.max(overall, Math.min(95, overall + (age <= 22 ? Math.round(5 + rand() * 8) : Math.round(rand() * 3))));
+          const marketValue = Math.max(0.8, Number((Math.pow(Math.max(1, overall - 55), 1.82) * 0.045 * valMult * (age <= 24 ? 1.2 : age >= 31 ? 0.65 : 1)).toFixed(1)));
+          const wageWeekly = Math.max(8, Math.round(Math.pow(Math.max(1, overall - 54), 1.65) * 0.25 * (seed.salaryMotivation ? 1.55 : valMult)));
+          return {
+            id: `${seed.id}-p${i + 1}`,
+            name: `${firsts[Math.floor(rand() * firsts.length)]} ${lasts[Math.floor(rand() * lasts.length)]}`,
+            age,
+            nationality: seed.country,
+            region,
+            macroPosition: slot.macro,
+            naturalRole: slot.role,
+            preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+            overall,
+            potential,
+            marketValue,
+            wageWeekly,
+            faceSeed: Math.floor(rand() * 999999),
+          };
+        });
+  return { ...seed, players };
+}
+
+export function createInitialForeignClubs(seasonYear: number, customPack?: CommunityPackData | null): ForeignClub[] {
+  const defaults = FOREIGN_CLUB_SEEDS.map((seed, clubIdx) => buildForeignClubFromSeed(seed, seasonYear, clubIdx));
+  if (!customPack) return defaults;
+
+  const modForeign = getPackForeignClubs(customPack);
+  if (!modForeign.length) return defaults;
+
+  const badgeCycle: Club['badgeStyle'][] = ['shield', 'stripes', 'diagonal', 'circle', 'chevron'];
+  const formations: FormationId[] = ['4-3-3', '4-2-3-1', '4-4-2', '3-5-2', '3-4-3'];
+  const mgrStyles: ManagerProfile['style'][] = ['Posse de Bola', 'Gegenpress', 'Contra-Ataque', 'Equilibrado'];
+
+  const modConmebol: ForeignClub[] = [];
+  const modEurope: ForeignClub[] = [];
+  const modEmerging: ForeignClub[] = [];
+
+  modForeign.forEach((mc, idx) => {
+    const country = mc.country?.trim() || 'Argentina';
+    const marketRegion: ForeignRegion =
+      mc.confederation === 'UEFA'
+        ? 'Europa'
+        : mc.confederation === 'CONMEBOL' || ['Argentina', 'Uruguai', 'Paraguai', 'Chile', 'Equador', 'Colômbia', 'Peru', 'Bolívia', 'Venezuela'].includes(country)
+        ? 'América do Sul'
+        : 'Mercados Emergentes';
+    const seed: Omit<ForeignClub, 'players'> = {
+      id: mc.id,
+      name: mc.name,
+      shortName: mc.shortName.toUpperCase(),
+      city: mc.city,
+      country,
+      marketRegion,
+      stadium: mc.stadium,
+      primaryColor: mc.primaryColor,
+      secondaryColor: mc.secondaryColor,
+      badgeStyle: mc.badgeStyle ?? badgeCycle[idx % badgeCycle.length],
+      customBadgeUrl: mc.customBadgeUrl,
+      reputation: Math.max(55, Math.min(95, mc.reputation)),
+      budgetMillions: mc.budgetMillions ?? Math.max(12, Math.round(18 + (mc.reputation - 68) * 2.2)),
+      salaryMotivation: marketRegion === 'Mercados Emergentes',
+      managerName: mc.managerName,
+      managerStars: mc.managerStars,
+      managerStyle: mgrStyles[idx % mgrStyles.length],
+      formation: formations[idx % formations.length],
+    };
+    const built = buildForeignClubFromSeed(seed, seasonYear, 100 + idx, mc.players);
+    if (marketRegion === 'América do Sul') modConmebol.push(built);
+    else if (marketRegion === 'Europa') modEurope.push(built);
+    else modEmerging.push(built);
   });
+
+  const mergeRegion = (region: ForeignRegion, modList: ForeignClub[]) => {
+    const base = defaults.filter((c) => c.marketRegion === region);
+    if (!modList.length) return base;
+    if (modList.length >= base.length) return modList;
+    const usedIds = new Set(modList.map((c) => c.id));
+    const filler = base.filter((c) => !usedIds.has(c.id));
+    return [...modList, ...filler.slice(-(base.length - modList.length))];
+  };
+
+  return [
+    ...mergeRegion('América do Sul', modConmebol),
+    ...mergeRegion('Europa', modEurope),
+    ...mergeRegion('Mercados Emergentes', modEmerging),
+  ];
 }
 
 /** Hydrates a ForeignPlayer into a full playable Player object when signed or playing a live Continental match. */
@@ -274,6 +378,7 @@ export function hydrateForeignClubForMatch(fc: ForeignClub, seasonYear: number):
     formation: fc.formation,
   };
   const base = buildClubFromSeed(seedCfg, hashSeed(fc.id) % 40, seasonYear);
+  base.customBadgeUrl = fc.customBadgeUrl;
   base.players = [...fullPlayers, ...base.players.slice(0, extrasNeeded)];
   base.youthSub18 = [];
   base.youthSub20 = [];

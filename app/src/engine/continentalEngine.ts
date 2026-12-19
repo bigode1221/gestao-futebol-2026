@@ -19,6 +19,7 @@ export interface ContinentalParticipant {
   primaryColor: string;
   secondaryColor: string;
   badgeStyle: Club['badgeStyle'];
+  customBadgeUrl?: string;
   reputation: number;
   group: GroupName;
   isForeign: boolean;
@@ -112,7 +113,7 @@ function lookupMeta(save: GameSave, clubId: string): Omit<ContinentalParticipant
     return {
       clubId: active.id, name: active.name, shortName: active.shortName,
       country: active.country, primaryColor: active.primaryColor, secondaryColor: active.secondaryColor,
-      badgeStyle: active.badgeStyle, reputation: active.reputation, isForeign: false,
+      badgeStyle: active.badgeStyle, customBadgeUrl: active.customBadgeUrl, reputation: active.reputation, isForeign: false,
     };
   }
   for (const divId of ['A', 'B', 'C'] as const) {
@@ -121,7 +122,7 @@ function lookupMeta(save: GameSave, clubId: string): Omit<ContinentalParticipant
       return {
         clubId: wc.id, name: wc.name, shortName: wc.shortName,
         country: wc.country, primaryColor: wc.primaryColor, secondaryColor: wc.secondaryColor,
-        badgeStyle: wc.badgeStyle, reputation: wc.reputation, isForeign: false,
+        badgeStyle: wc.badgeStyle, customBadgeUrl: wc.customBadgeUrl, reputation: wc.reputation, isForeign: false,
       };
     }
   }
@@ -130,7 +131,7 @@ function lookupMeta(save: GameSave, clubId: string): Omit<ContinentalParticipant
     return {
       clubId: fc.id, name: fc.name, shortName: fc.shortName,
       country: fc.country, primaryColor: fc.primaryColor, secondaryColor: fc.secondaryColor,
-      badgeStyle: fc.badgeStyle, reputation: fc.reputation, isForeign: true,
+      badgeStyle: fc.badgeStyle, customBadgeUrl: fc.customBadgeUrl, reputation: fc.reputation, isForeign: true,
     };
   }
   return null;

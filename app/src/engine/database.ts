@@ -765,7 +765,89 @@ export function createDefaultClubs(): Club[] {
   return clubs.map(c => initializeAcademy(c, 2026));
 }
 
-export function buildClubsFromCommunityPack(pack: CommunityPackData): Club[] {
+export function isBrazilianPackClub(club: CommunityPackData['clubs'][number]): boolean {
+  return (club.country ?? 'Brasil').trim().toLowerCase() === 'brasil';
+}
+
+export function packHasDivisions(pack?: CommunityPackData | null): boolean {
+  if (!pack) return false;
+  return pack.clubs.some(
+    (c) => isBrazilianPackClub(c) && (c.division === 'A' || c.division === 'B' || c.division === 'C')
+  );
+}
+
+export function getPackDivisionClubs(
+  pack: CommunityPackData,
+  division: 'A' | 'B' | 'C'
+): CommunityPackData['clubs'] {
+  return pack.clubs.filter((c) => isBrazilianPackClub(c) && c.division === division);
+}
+
+export function getPackForeignClubs(pack: CommunityPackData): CommunityPackData['clubs'] {
+  return pack.clubs.filter((c) => !isBrazilianPackClub(c));
+}
+
+export function buildModSquad(
+  c: Pick<CommunityPackData['clubs'][number], 'players' | 'id' | 'reputation'>,
+  idx: number
+): Player[] {
+  const basePlayers = generateSquad(c.id || `mod-club-${idx + 1}`, c.reputation || 75, idx + 101);
+
+  // Se o pack trouxe jogadores customizados, sobrepõe mantendo atributos coerentes (até 32 atletas)
+  if (c.players && c.players.length > 0) {
+    const rand = seededRandom((idx + 1) * 9973);
+    const extra = generateSquad(c.id || `mod-club-${idx + 1}`, c.reputation || 75, idx + 501);
+    while (basePlayers.length < Math.min(32, c.players.length)) {
+      const i = basePlayers.length;
+      basePlayers.push({ ...extra[i % extra.length], id: `${basePlayers[0].id}-extra-${i}` });
+    }
+    c.players.slice(0, basePlayers.length).forEach((cp, pIdx) => {
+      const target = basePlayers[pIdx];
+      const roleId: RoleId =
+        cp.naturalRole ??
+        (cp.macroPosition === 'GOL'
+          ? 'gk_classic'
+          : cp.macroPosition === 'DEF'
+          ? 'cb_ball_playing'
+          : cp.macroPosition === 'MEI'
+          ? 'cm_box_to_box'
+          : 'st_pressing');
+      const attrs = generateAttributesForRole(roleId, cp.overall, rand);
+      if (typeof cp.passe === 'number' && Number.isInteger(cp.passe) && cp.passe >= 1 && cp.passe <= 20) {
+        attrs.passe = cp.passe;
+      }
+      const marketValue = cp.marketValue;
+      basePlayers[pIdx] = {
+        ...target,
+        ...(typeof marketValue === 'number' && marketValue >= 0.01 && marketValue <= 3000
+          ? { marketValue, wageWeekly: Math.max(1, Math.round(marketValue * 2)) }
+          : {}),
+        name: cp.name,
+        shirtNumber: cp.shirtNumber,
+        age: cp.age,
+        nationality: cp.nationality || 'Brasil',
+        region: cp.region ?? target.region,
+        macroPosition: cp.macroPosition,
+        naturalRole: roleId,
+        overall: cp.overall,
+        potential: Math.max(cp.overall, target.potential),
+        attributes: attrs,
+        customPhotoUrl: cp.customPhotoUrl,
+        isNewgen: false,
+        personality: resolvePersonality(
+          generateHiddenMentals(false, rand),
+          attrs.determinacao,
+          attrs.lideranca,
+          false
+        ),
+      };
+    });
+  }
+
+  return basePlayers;
+}
+
+export function buildClubsFromCommunityPack(pack: CommunityPackData, activeIds?: Set<string>): Club[] {
   const styles: Club['badgeStyle'][] = ['shield', 'stripes', 'diagonal', 'circle', 'chevron'];
   const formations: FormationId[] = ['4-3-3', '4-2-3-1', '3-5-2', '4-4-2', '3-4-3', '5-3-2'];
   const mgrStyles: ManagerProfile['style'][] = [
@@ -776,108 +858,83 @@ export function buildClubsFromCommunityPack(pack: CommunityPackData): Club[] {
     'Retranca Organizada',
   ];
 
-  return pack.clubs.map((c, idx): Club => {
-    const basePlayers = generateSquad(c.id || `mod-club-${idx + 1}`, c.reputation || 75, idx + 101);
+  const clubs = pack.clubs
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ c }) => !activeIds || activeIds.has(c.id))
+    .map(({ c, idx }): Club => {
+      const basePlayers = buildModSquad(c, idx);
+      const formation = formations[idx % formations.length];
+      const stars = c.managerStars ?? 3;
+      const savedTactics = createSavedTactics(formation, basePlayers);
+      const rep = clamp(c.reputation || 75, 40, 95);
+      const defaultBudget = Math.max(1, Math.round(15 + (rep - 60) * 2.2));
+      const budget = typeof c.budgetMillions === 'number' && Number.isFinite(c.budgetMillions) ? c.budgetMillions : defaultBudget;
+      const ticketPrice =
+        typeof c.ticketPrice === 'number' && Number.isFinite(c.ticketPrice)
+          ? c.ticketPrice
+          : Math.max(15, Math.round(45 + (rep - 65) * 1.4));
+      const division = c.division === 'A' || c.division === 'B' || c.division === 'C' ? c.division : undefined;
+      return {
+        id: c.id || `mod-club-${idx + 1}`,
+        name: c.name,
+        shortName: (c.shortName || c.name.slice(0, 3)).toUpperCase(),
+        city: c.city || 'Cidade',
+        stateUf: c.stateUf,
+        country: c.country?.trim() || 'Brasil',
+        division,
+        stadium: c.stadium || `Estádio ${c.name}`,
+        primaryColor: c.primaryColor || '#2563EB',
+        secondaryColor: c.secondaryColor || '#F8FAFC',
+        badgeStyle: c.badgeStyle ?? styles[idx % styles.length],
+        customBadgeUrl: c.customBadgeUrl,
+        reputation: rep,
+        budgetMillions: budget,
+        ticketPrice,
+        facilities: createInitialFacilities(rep, budget),
+        trainingFocus: 'balanceado' as const,
+        assistant: {
+          name: ASSISTANT_NAMES[idx % ASSISTANT_NAMES.length],
+          stars: Math.max(2, Math.min(5, stars)) as 2 | 3 | 4 | 5,
+          specialty: 'Tática' as const,
+          avatar: generateUniqueCharacterDNA({
+            role: 'assistant',
+            seed: (idx + 1) * 829 + 41,
+            accentColor: c.primaryColor || '#2563EB',
+            usedDNAs: [],
+          }),
+        },
+        rivalClubIds: c.rivalClubIds ?? [],
+        presidentName: c.presidentName ?? PRESIDENT_NAMES[idx % PRESIDENT_NAMES.length],
+        presidentAvatar: makePresidentAvatar(idx, c.primaryColor || '#2563EB'),
+        manager: {
+          id: `mgr-${c.id || idx}`,
+          name: c.managerName || 'Técnico Convidado',
+          nationality: c.country?.trim() || 'Brasil',
+          stars,
+          style: mgrStyles[idx % mgrStyles.length],
+          preferredFormation: formation,
+          adaptability: stars * 4,
+          avatar: generateUniqueCharacterDNA({
+            role: 'manager',
+            seed: (idx + 1) * 563 + 23,
+            accentColor: c.primaryColor || '#2563EB',
+            usedDNAs: [],
+          }),
+        },
+        players: basePlayers,
+        tactic: savedTactics[0],
+        savedTactics,
+        activeTacticIndex: 0,
+      };
+    })
+    .map((c) => initializeAcademy(c, 2026));
 
-    // Se o pack trouxe jogadores customizados, sobrepõe mantendo atributos coerentes
-    if (c.players && c.players.length > 0) {
-      const rand = seededRandom((idx + 1) * 9973);
-      const extra = generateSquad(c.id, c.reputation, idx+501);
-      while (basePlayers.length < Math.min(32,c.players.length)) {
-        const i=basePlayers.length;
-        basePlayers.push({...extra[i-22], id:basePlayers[0].id+'-extra-'+i});
-      }
-      c.players.slice(0, basePlayers.length).forEach((cp, pIdx) => {
-        const target = basePlayers[pIdx];
-        const roleId: RoleId =
-          cp.naturalRole ??
-          (cp.macroPosition === 'GOL'
-            ? 'gk_classic'
-            : cp.macroPosition === 'DEF'
-            ? 'cb_ball_playing'
-            : cp.macroPosition === 'MEI'
-            ? 'cm_box_to_box'
-            : 'st_pressing');
-        const attrs = generateAttributesForRole(roleId, cp.overall, rand);
-        basePlayers[pIdx] = {
-          ...target,
-          name: cp.name,
-          shirtNumber: cp.shirtNumber,
-          age: cp.age,
-          nationality: cp.nationality || 'Brasil',
-          region: cp.region ?? target.region,
-          macroPosition: cp.macroPosition,
-          naturalRole: roleId,
-          overall: cp.overall,
-          potential: Math.max(cp.overall, target.potential),
-          attributes: attrs,
-          customPhotoUrl: cp.customPhotoUrl,
-          isNewgen: false,
-          personality: resolvePersonality(
-            generateHiddenMentals(false, rand),
-            attrs.determinacao,
-            attrs.lideranca,
-            false
-          ),
-        };
-      });
+  for (const club of clubs) {
+    if (!club.rivalClubIds.length) {
+      club.rivalClubIds = clubs.filter((o) => o.id !== club.id && o.city === club.city).map((o) => o.id);
     }
-
-    const formation = formations[idx % formations.length];
-    const stars = c.managerStars ?? 3;
-    const savedTactics = createSavedTactics(formation, basePlayers);
-    const rep = clamp(c.reputation || 75, 50, 95);
-    return {
-      id: c.id || `mod-club-${idx + 1}`,
-      name: c.name,
-      shortName: (c.shortName || c.name.slice(0, 3)).toUpperCase(),
-      city: c.city || 'Cidade',
-      country: 'Brasil',
-      stadium: c.stadium || `Estádio ${c.name}`,
-      primaryColor: c.primaryColor || '#2563EB',
-      secondaryColor: c.secondaryColor || '#F8FAFC',
-      badgeStyle: styles[idx % styles.length],
-      customBadgeUrl: c.customBadgeUrl,
-      reputation: rep,
-      budgetMillions: Math.round(15 + (rep - 60) * 2.2),
-      ticketPrice: Math.round(45 + (rep - 65) * 1.4),
-      facilities: createInitialFacilities(rep, Math.round(15 + (rep - 60) * 2.2)),
-      trainingFocus: 'balanceado' as const,
-      assistant: {
-        name: ASSISTANT_NAMES[idx % ASSISTANT_NAMES.length],
-        stars: Math.max(2, Math.min(5, stars)) as 2 | 3 | 4 | 5,
-        specialty: 'Tática' as const,
-        avatar: generateUniqueCharacterDNA({
-          role: 'assistant',
-          seed: (idx + 1) * 829 + 41,
-          accentColor: c.primaryColor || '#2563EB',
-          usedDNAs: [],
-        }),
-      },
-      rivalClubIds: [],
-      presidentName: PRESIDENT_NAMES[idx % PRESIDENT_NAMES.length],
-      presidentAvatar: makePresidentAvatar(idx, c.primaryColor || '#2563EB'),
-      manager: {
-        id: `mgr-${c.id || idx}`,
-        name: c.managerName || 'Técnico Convidado',
-        nationality: 'Brasil',
-        stars,
-        style: mgrStyles[idx % mgrStyles.length],
-        preferredFormation: formation,
-        adaptability: stars * 4,
-        avatar: generateUniqueCharacterDNA({
-          role: 'manager',
-          seed: (idx + 1) * 563 + 23,
-          accentColor: c.primaryColor || '#2563EB',
-          usedDNAs: [],
-        }),
-      },
-      players: basePlayers,
-      tactic: savedTactics[0],
-      savedTactics,
-      activeTacticIndex: 0,
-    };
-  }).map(c => initializeAcademy(c, 2026));
+  }
+  return clubs;
 }
 
 export function validateCommunityPack(raw: unknown): { ok: true; data: CommunityPackData } | { ok: false; error: string } {

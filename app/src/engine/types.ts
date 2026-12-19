@@ -703,6 +703,9 @@ export interface CommunityPackMeta {
   sourceLabel: string;
 }
 
+export type PackDivision = 'A' | 'B' | 'C' | 'D' | 'SEM_DIVISAO';
+export type PackConfederation = 'CONMEBOL' | 'UEFA' | 'CONCACAF' | 'AFC' | 'CAF' | 'OFC';
+
 export interface CommunityPackData {
   meta: CommunityPackMeta;
   clubs: Array<{
@@ -710,10 +713,20 @@ export interface CommunityPackData {
     name: string;
     shortName: string;
     city: string;
+    stateUf?: string;
+    country?: string;
+    confederation?: PackConfederation;
+    division?: PackDivision;
     stadium: string;
     primaryColor: string;
     secondaryColor: string;
+    badgeStyle?: Club['badgeStyle'];
     reputation: number;
+    rankingPoints?: number;
+    budgetMillions?: number;
+    ticketPrice?: number;
+    presidentName?: string;
+    rivalClubIds?: string[];
     managerName: string;
     managerStars: 1 | 2 | 3 | 4 | 5;
     customBadgeUrl?: string;
@@ -726,6 +739,8 @@ export interface CommunityPackData {
       naturalRole?: RoleId;
       shirtNumber?: number;
       overall: number;
+      marketValue?: number;
+      passe?: number;
       customPhotoUrl?: string;
     }>;
   }>;

@@ -191,7 +191,32 @@ export function deleteSavedGame(saveId:string){
   }
 }
 
-export function loadCommunityPacks(): CommunityPackData[] {
+// Keep the legacy copy until IndexedDB commits successfully.
+function packStore(write?: CommunityPackData[]): Promise<CommunityPackData[] | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gf-community', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('mods');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('mods', write ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('mods');
+      const op = write ? store.put(write, PACKS_KEY) : store.get(PACKS_KEY);
+      tx.oncomplete = () => { db.close(); resolve(write ?? op.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+export async function loadCommunityPacks(): Promise<CommunityPackData[]> {
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const packs = await packStore();
+      if (packs) return packs;
+    } catch {
+      // Fall back to legacy localStorage if IndexedDB is unavailable in this environment
+    }
+  }
   try {
     const raw = localStorage.getItem(PACKS_KEY);
     if (!raw) return [];
@@ -201,9 +226,14 @@ export function loadCommunityPacks(): CommunityPackData[] {
   }
 }
 
-export function saveCommunityPacks(packs: CommunityPackData[]): boolean {
+export async function saveCommunityPacks(packs: CommunityPackData[]): Promise<boolean> {
   try {
-    localStorage.setItem(PACKS_KEY, JSON.stringify(packs));
+    if (typeof indexedDB === 'undefined') {
+      localStorage.setItem(PACKS_KEY, JSON.stringify(packs));
+    } else {
+      await packStore(packs);
+      try { localStorage.removeItem(PACKS_KEY); } catch { /* already committed in IndexedDB */ }
+    }
     return true;
   } catch {
     return false;

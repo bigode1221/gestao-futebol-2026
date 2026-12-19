@@ -11,7 +11,7 @@ interface ModsAndAboutViewProps {
   save: GameSave;
   subTab: string;
   communityPacks: CommunityPackData[];
-  onImportPack: (pack: CommunityPackData) => void | boolean;
+  onImportPack: (pack: CommunityPackData) => void | boolean | Promise<boolean>;
   onToggleFacepack: (enabled: boolean) => void;
   onToggle3DAvatars: (enabled: boolean) => void;
   onUpdateCutsceneMode?: (mode: 'completas' | 'reduzidas' | 'desligadas') => void;

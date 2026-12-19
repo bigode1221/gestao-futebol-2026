@@ -1,5 +1,13 @@
-import type { Club, FormationId, GameSave, ManagerProfile, StandingRow } from './types';
-import { buildClubFromSeed, createDefaultClubs, type SeedClubConfig } from './database';
+import type { Club, CommunityPackData, FormationId, GameSave, ManagerProfile, StandingRow } from './types';
+import {
+  buildClubFromSeed,
+  buildClubsFromCommunityPack,
+  buildModSquad,
+  createDefaultClubs,
+  getPackDivisionClubs,
+  packHasDivisions,
+  type SeedClubConfig,
+} from './database';
 import { hashSeed } from './cutscene/scenes';
 import { createInitialForeignClubs, type ForeignClub } from './internationalMarket';
 import { calibrateClubWagesOnRollover, divisionFinanceScale, initializeDivisionClubEconomy } from './financeBalance';
@@ -23,6 +31,7 @@ export interface WorldClub {
   primaryColor: string;
   secondaryColor: string;
   badgeStyle: Club['badgeStyle'];
+  customBadgeUrl?: string;
   division: DivisionId;
   reputation: number;
   budgetMillions: number;
@@ -31,6 +40,8 @@ export interface WorldClub {
   managerStars: 1 | 2 | 3 | 4 | 5;
   managerStyle: ManagerProfile['style'];
   formation: FormationId;
+  /** Optional custom players from a community mod for accurate promotion hydration */
+  modPlayers?: CommunityPackData['clubs'][number]['players'];
   /** Lightweight preserved full club snapshot when relegated out of user's active division */
   dehydratedClub?: Club;
   snapshotYear?: number;
@@ -125,6 +136,7 @@ export function clubToWorldClub(club: Club, division: DivisionId, keepSnapshot =
     primaryColor: club.primaryColor,
     secondaryColor: club.secondaryColor,
     badgeStyle: club.badgeStyle,
+    customBadgeUrl: club.customBadgeUrl,
     division,
     reputation: club.reputation,
     budgetMillions: club.budgetMillions,
@@ -178,6 +190,9 @@ export function hydrateWorldClub(wc: WorldClub, seedIndex: number, year: number)
     calibrateClubWagesOnRollover(restored, wc.division);
     return restored;
   }
+  const customPlayers = wc.modPlayers?.length
+    ? buildModSquad({ id: wc.id, reputation: wc.reputation, players: wc.modPlayers }, seedIndex)
+    : undefined;
   const club = buildClubFromSeed(
     {
       id: wc.id,
@@ -200,44 +215,98 @@ export function hydrateWorldClub(wc: WorldClub, seedIndex: number, year: number)
       formation: wc.formation,
     },
     seedIndex,
-    year
+    year,
+    customPlayers
   );
+  club.customBadgeUrl = wc.customBadgeUrl;
   initializeDivisionClubEconomy(club, wc.division);
   return club;
 }
 
-/** Returns selectable clubs for StartScreen when choosing Série A, B, or C! */
-export function getDivisionPreviewClubs(division: DivisionId): Club[] {
+function packClubToWorldClub(
+  mc: CommunityPackData['clubs'][number],
+  division: DivisionId,
+  idx: number
+): WorldClub {
+  const styles: Club['badgeStyle'][] = ['shield', 'stripes', 'diagonal', 'circle', 'chevron'];
+  const formations: FormationId[] = ['4-3-3', '4-2-3-1', '3-5-2', '4-4-2', '3-4-3', '5-3-2'];
+  const mgrStyles: ManagerProfile['style'][] = ['Posse de Bola', 'Gegenpress', 'Contra-Ataque', 'Equilibrado', 'Retranca Organizada'];
+  const rep = Math.max(40, Math.min(95, mc.reputation || 70));
+  const avgOvr = mc.players?.length
+    ? Math.round(mc.players.reduce((s, p) => s + p.overall, 0) / mc.players.length)
+    : Math.max(54, Math.min(86, Math.round(rep - 3)));
+  const budget = typeof mc.budgetMillions === 'number' && Number.isFinite(mc.budgetMillions)
+    ? mc.budgetMillions
+    : Math.max(1, Math.round(15 + (rep - 60) * 2.2));
+  return {
+    id: mc.id,
+    name: mc.name,
+    shortName: mc.shortName.toUpperCase(),
+    city: mc.city,
+    stateUf: mc.stateUf ?? 'BR',
+    country: mc.country?.trim() || 'Brasil',
+    stadium: mc.stadium,
+    primaryColor: mc.primaryColor,
+    secondaryColor: mc.secondaryColor,
+    badgeStyle: mc.badgeStyle ?? styles[idx % styles.length],
+    customBadgeUrl: mc.customBadgeUrl,
+    division,
+    reputation: rep,
+    budgetMillions: budget,
+    strengthOvr: avgOvr,
+    managerName: mc.managerName,
+    managerStars: mc.managerStars,
+    managerStyle: mgrStyles[idx % mgrStyles.length],
+    formation: formations[idx % formations.length],
+    modPlayers: mc.players,
+  };
+}
+
+/** Returns selectable clubs for StartScreen when choosing Série A, B, or C (supports multi-division mods!). */
+export function getDivisionPreviewClubs(division: DivisionId, customPack?: CommunityPackData | null): Club[] {
+  if (customPack && packHasDivisions(customPack)) {
+    const divClubs = getPackDivisionClubs(customPack, division);
+    if (divClubs.length >= 4 && divClubs.length % 2 === 0) {
+      const clubs = buildClubsFromCommunityPack(customPack, new Set(divClubs.map((c) => c.id)));
+      for (const c of clubs) c.division = division;
+      return clubs;
+    }
+  }
   return createClubsForDivision(division, 2026);
 }
 
-/** Creates the initial full WorldState (3 divisions + 24 foreign clubs). Automatically adapts to small mods! */
+/** Creates the initial full WorldState (3 divisions + foreign clubs). Adapts cleanly to single-division & multi-division mods! */
 export function createInitialWorldState(params: {
   activeClubs: Club[];
   userDivision: DivisionId;
   seasonYear: number;
   isCustomMod?: boolean;
+  customPack?: CommunityPackData | null;
 }): WorldState {
-  const { activeClubs, userDivision, seasonYear, isCustomMod } = params;
+  const { activeClubs, userDivision, seasonYear, isCustomMod, customPack } = params;
+  const multiDivMod = Boolean(customPack && packHasDivisions(customPack));
   // Small custom packs (< 12 clubs) run in clean single-division mode preserving mod rules (PDF p.15)
-  const pyramidEnabled = !isCustomMod || activeClubs.length >= 16;
+  const pyramidEnabled = multiDivMod || !isCustomMod || activeClubs.length >= 16;
 
   for (const c of activeClubs) c.division = userDivision;
 
-  const serieAClubs = userDivision === 'A'
-    ? activeClubs.map(c => clubToWorldClub(c, 'A'))
-    : createDefaultClubs().map(c => clubToWorldClub(c, 'A'));
-  const serieBClubs = userDivision === 'B'
-    ? activeClubs.map(c => clubToWorldClub(c, 'B'))
-    : SERIE_B_SEEDS.map(s => seedToWorldClub(s, 'B'));
-  const serieCClubs = userDivision === 'C'
-    ? activeClubs.map(c => clubToWorldClub(c, 'C'))
-    : SERIE_C_SEEDS.map(s => seedToWorldClub(s, 'C'));
+  const buildDivList = (div: DivisionId): WorldClub[] => {
+    if (userDivision === div) return activeClubs.map((c) => clubToWorldClub(c, div));
+    if (customPack && multiDivMod) {
+      const packDiv = getPackDivisionClubs(customPack, div);
+      if (packDiv.length >= 4 && packDiv.length % 2 === 0) {
+        return packDiv.map((mc, idx) => packClubToWorldClub(mc, div, idx));
+      }
+    }
+    if (div === 'A') return createDefaultClubs().map((c) => clubToWorldClub(c, 'A'));
+    if (div === 'B') return SERIE_B_SEEDS.map((s) => seedToWorldClub(s, 'B'));
+    return SERIE_C_SEEDS.map((s) => seedToWorldClub(s, 'C'));
+  };
 
   const makeDiv = (division: DivisionId, clubs: WorldClub[]): WorldDivisionState => ({
     division,
     clubs,
-    standings: clubs.map(c => emptyStanding(c.id)),
+    standings: clubs.map((c) => emptyStanding(c.id)),
     roundsSimulated: 0,
   });
 
@@ -245,11 +314,11 @@ export function createInitialWorldState(params: {
     pyramidEnabled,
     userDivision,
     divisions: {
-      A: makeDiv('A', serieAClubs),
-      B: makeDiv('B', serieBClubs),
-      C: makeDiv('C', serieCClubs),
+      A: makeDiv('A', buildDivList('A')),
+      B: makeDiv('B', buildDivList('B')),
+      C: makeDiv('C', buildDivList('C')),
     },
-    foreignClubs: createInitialForeignClubs(seasonYear),
+    foreignClubs: createInitialForeignClubs(seasonYear, customPack),
     lastSeasonPromoted: {},
     lastSeasonRelegated: {},
   };
@@ -414,8 +483,12 @@ export function applyDivisionPromotionRelegation(
   const world = save.world;
   if (!world || !world.pyramidEnabled) return { promotedNames: [], relegatedNames: [] };
 
-  // Ensure background divisions finished all 38 rounds before deciding promotion/relegation
-  simulateBackgroundDivisionsUpToRound(save, 38, finalUserStandings);
+  // Ensure background divisions finished all rounds before deciding promotion/relegation
+  const maxBgRounds = Math.max(
+    38,
+    ...(['A', 'B', 'C'] as DivisionId[]).map((d) => Math.max(0, (world.divisions[d].clubs.length - 1) * 2))
+  );
+  simulateBackgroundDivisionsUpToRound(save, maxBgRounds, finalUserStandings);
 
   const oldUserDiv = world.userDivision;
   const activeClubMap = new Map(save.clubs.map(c => [c.id, c]));
