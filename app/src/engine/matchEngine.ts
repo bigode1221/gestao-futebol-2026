@@ -139,6 +139,7 @@ export interface LiveMatchState {
   finished: boolean;
   isHalftime: boolean;
   needsPenalties: boolean;
+  shootoutKicks?: {side:'home'|'away';playerId:string;scored:boolean}[];
   penaltyHome?: number;
   penaltyAway?: number;
   attendance: number;
@@ -1864,11 +1865,49 @@ function penaltyAudit(state:LiveMatchState|undefined,side:'home'|'away',trace:Pr
   if(!state?.auditEntries)return;
   state.auditEntries.push({id:(state.auditEntries.at(-1)?.id??0)+1,minute:90,second:0,teamSide:side,kind:'shot',actorId:taker?.id,actorName:taker?.name,targetId:keeper?.id,targetName:keeper?.name,defenders:keeper?[{id:keeper.id,name:keeper.name}]:[],zone:'Grande área',...trace,roll,outcome:scored?'gol':'pênalti perdido',summary:`Pênalti${taker?' de '+taker.name:''}: ${scored?'converteu':'perdeu'}`,rule:'Disputa de pênaltis; sorteio contínuo menor que a chance final.'});
 }
+export function penaltyGroup(match:LiveMatchState,side:'home'|'away',selectedTakerIds:string[]=[]): { takers: Player[]; gk: Player } {
+    const tactic = side === 'home' ? match.homeTactic : match.awayTactic;
+    const players = side === 'home' ? match.homePlayers : match.awayPlayers;
+    const sentOff = side === 'home' ? match.homeSentOff : match.awaySentOff;
+    const onIds = new Set(
+      tactic.slots.map((s) => s.playerId).filter((id): id is string => Boolean(id && !sentOff.includes(id)))
+    );
+    const active = players.filter((p) => onIds.has(p.id));
+    const keeper = tactic.slots.find(s => s.macroHint === 'GOL')?.playerId;
+    const gk = active.find(p => p.id === keeper) ?? active.find(p => p.macroPosition === 'GOL') ?? active[0] ?? players[0];
+
+    if (!active.length) return { takers: [gk], gk };
+    if (selectedTakerIds.length > 0) {
+      const chosen = selectedTakerIds
+        .map((id) => active.find((p) => p.id === id))
+        .filter((p): p is Player => Boolean(p));
+      const rest = active
+        .filter((p) => !selectedTakerIds.includes(p.id))
+        .sort((a, b) => b.attributes.finalizacao - a.attributes.finalizacao);
+      return { takers: [...chosen, ...rest], gk };
+    }
+
+    const sorted = [...active].sort(
+      (a, b) => b.attributes.finalizacao + b.attributes.decisoes - (a.attributes.finalizacao + a.attributes.decisoes)
+    );
+    const first=sorted.find(p=>p.id===tactic.setPieces.penaltyTakerId);return { takers: first?[first,...sorted.filter(p=>p.id!==first.id)]:sorted, gk };
+  };
+
+export function shootoutDecided(hTaken:number,aTaken:number,hScore:number,aScore:number){
+  if(hTaken<=5 && aTaken<=5) return hScore>aScore+5-aTaken || aScore>hScore+5-hTaken;
+  return hTaken===aTaken && hScore!==aScore;
+}
+
 export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: number, rng:()=>number=Math.random, audit?:{state:LiveMatchState;side:'home'|'away';studiedByKeeper?:boolean}): boolean {
   const pers = PERSONALITIES[taker.personality];
   const studied = Boolean(audit?.studiedByKeeper);
-  const modifiers=[{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
+  const prep=audit?.state?.matchPrep;
+  const trained=audit?.side==='home'
+    ? prep?.homeExtraFocus==='penaltis' && prep.homeExtraSpecialists.includes(taker.id)
+    : prep?.awayExtraFocus==='penaltis' && prep.awayExtraSpecialists.includes(taker.id);
+  const modifiers=[{label:'Treino extra de pênaltis',deltaPct:trained?3.2:0},{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
   const trace=probabilityTrace(72,modifiers,42,94), roll=rng()*100, scored=roll<trace.finalPct;
+  if(audit?.state) (audit.state.shootoutKicks??=[]).push({side:audit.side,playerId:taker.id,scored});
   if(audit)penaltyAudit(audit.state,audit.side,trace,roll,scored,taker,goalkeeper);
   return scored;
 }
@@ -1887,17 +1926,17 @@ export function simulateFullMatchFast(
     if(options?.userClubId)stepMatchMinute(state,options.userClubId,{skipMicroSteps:true});else stepLegacyMinute(state, null, { skipMicroSteps: true });
   }
   if (state.needsPenalties) {
-    const rng=createSeededRng(state.rngSeed+110901);
-    let pH = 0;
-    let pA = 0;
-    const kick=(side:'home'|'away',chance:number)=>{const roll=rng()*100,scored=roll<chance;penaltyAudit(state,side,probabilityTrace(chance,[]),roll,scored);return scored;};
-    for (let i = 0; i < 5; i++) {
-      if (kick('home',76)) pH++;
-      if (kick('away',76)) pA++;
-    }
-    while (pH === pA) {
-      if (kick('home',75)) pH++;
-      if (kick('away',75)) pA++;
+    const homeGroup=penaltyGroup(state,'home'), awayGroup=penaltyGroup(state,'away');
+    let pH=0,pA=0;
+    for(let i=0;;i++){
+      const h=homeGroup.takers[i%homeGroup.takers.length];
+      const a=awayGroup.takers[i%awayGroup.takers.length];
+      if(resolvePenaltyKick(h,awayGroup.gk,state.homeStamina[h.id]??75,
+        createSeededRng(state.rngSeed+100003+i*31),{state,side:'home',studiedByKeeper:state.matchPrep?.awayStudiedTakers.includes(h.id)}))pH++;
+      if(shootoutDecided(i+1,i,pH,pA))break;
+      if(resolvePenaltyKick(a,homeGroup.gk,state.awayStamina[a.id]??75,
+        createSeededRng(state.rngSeed+200003+i*31),{state,side:'away',studiedByKeeper:state.matchPrep?.homeStudiedTakers.includes(a.id)}))pA++;
+      if(shootoutDecided(i+1,i+1,pH,pA))break;
     }
     state.penaltyHome = pH;
     state.penaltyAway = pA;

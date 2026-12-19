@@ -2,11 +2,11 @@
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [Baixar APK de teste](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
 
-O código-fonte fica em [app](app). Esta versão (branch `feat/etapas-4-5`) implementa integralmente as **Etapas 4 (Consequências no campo)** e **5 (Mundo ampliado)** sobre a base `0.20.1`, preservando saves anteriores e sem alterar cutscenes.
+O código-fonte fica em [app](app). Esta versão inclui a revisão das etapas 4 e 5, com ajustes em treinos, disputas de pênaltis, escalações, estádios e transferências.
 
 ## Continuar o desenvolvimento
 
-Consulte a [ordem de desenvolvimento](PLANO_SEMANA_DO_TECNICO.md#ordem-de-desenvolvimento). As próximas etapas são 4, consequências no campo, e 5, mundo ampliado. Confira o que já existe antes de implementar cada item. Preserve os saves e teste com as cenas completas, reduzidas e desligadas.
+Consulte a [ordem de desenvolvimento](PLANO_SEMANA_DO_TECNICO.md#ordem-de-desenvolvimento). Preserve os saves e teste com as cenas completas, reduzidas e desligadas.
 
 - [Motor de jogo](app/src/engine) e [interface](app/src/components)
 - [Cenas](app/src/engine/cutscene) e [prévia](previa.png)

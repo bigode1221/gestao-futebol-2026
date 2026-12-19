@@ -445,6 +445,8 @@ export interface Club {
   matchPrepDrill?: import('./tacticalIntel').MatchPrepDrill;
   extraSpecialistSession?: import('./tacticalIntel').ExtraSpecialistSession;
   tacticalMemory?: import('./tacticalIntel').ClubTacticalMemory;
+  lastOpenTraining?: {year:number;round:number};
+  sponsoredStands?: Partial<Record<import('./clubCampus').StadiumProjectKey,number>>;
   openIdleSectorForPopular?: boolean;
   sectorHistory?: Array<{
     fixtureId: string;

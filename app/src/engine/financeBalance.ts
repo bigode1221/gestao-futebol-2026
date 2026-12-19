@@ -162,21 +162,29 @@ export function settleSellOnClauseOnResale(
 
   save.sellOnClauses = list.filter(c => c.id !== clause.id);
   const profitM = Math.max(0, money(resaleFeeM - clause.originalFeeM));
-  if (profitM <= 0.05) return 0;
+  if (profitM <= 0) return 0;
 
   const payoutM = money(profitM * (clause.pct / 100));
+  if (!payoutM) return 0;
+  // A mais-valia sai da receita do vendedor, mesmo após mudança de divisão.
+  const move = (id:string, amount:number) => {
+    const active = save.clubs.find(c => c.id === id);
+    if (active) {
+      recordMoney(save, active, `Mais-valia (${clause.pct}%): revenda de ${clause.playerName}`,
+        amount, 'transferencia', `sellon-${id}-${save.seasonYear}-${playerId}`);
+      return;
+    }
+    const foreign = save.world?.foreignClubs.find(c => c.id === id);
+    if (foreign) { foreign.budgetMillions = money(foreign.budgetMillions + amount); return; }
+    const other = Object.values(save.world?.divisions ?? {}).flatMap(d=>d.clubs).find(c=>c.id===id);
+    if (other) {
+      other.budgetMillions = money(other.budgetMillions + amount);
+      if(other.dehydratedClub) other.dehydratedClub.budgetMillions = other.budgetMillions;
+    }
+  };
+  move(clause.currentOwnerId,-payoutM);
+  move(clause.originalSellerId,payoutM);
   const beneficiary = save.clubs.find(c => c.id === clause.originalSellerId);
-  if (beneficiary) {
-    recordMoney(
-      save,
-      beneficiary,
-      `Mais-valia (${clause.pct}%): revenda de ${clause.playerName}`,
-      payoutM,
-      'transferencia',
-      `sellon-pay-${save.seasonYear}-${playerId}`
-    );
-  }
-
   // Credit generation revenue history if academy product
   if (clause.cohortYear && save.academyCohorts) {
     const cohort = save.academyCohorts.find(

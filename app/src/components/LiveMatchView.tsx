@@ -26,7 +26,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  resolvePenaltyKick,
+  penaltyGroup, shootoutDecided, resolvePenaltyKick,
   stepMatchMinute,
   type LiveMatchState,
   type MatchMicroStep,
@@ -399,49 +399,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   };
 
   // Helpers para Disputa de Pênaltis
-  const getOnPitchOrdered = (side: 'home' | 'away'): { takers: Player[]; gk: Player } => {
-    const tactic = side === 'home' ? match.homeTactic : match.awayTactic;
-    const players = side === 'home' ? match.homePlayers : match.awayPlayers;
-    const sentOff = side === 'home' ? match.homeSentOff : match.awaySentOff;
-    const onIds = new Set(
-      tactic.slots.map((s) => s.playerId).filter((id): id is string => Boolean(id && !sentOff.includes(id)))
-    );
-    const active = players.filter((p) => onIds.has(p.id));
-    const keeper = tactic.slots.find(s => s.macroHint === 'GOL')?.playerId;
-    const gk = active.find(p => p.id === keeper) ?? active.find(p => p.macroPosition === 'GOL') ?? active[0] ?? players[0];
-
-    const isUsersSide = (side === 'home' && isUserHome) || (side === 'away' && !isUserHome);
-    if (isUsersSide && selectedTakerIds.length > 0) {
-      const chosen = selectedTakerIds
-        .map((id) => active.find((p) => p.id === id))
-        .filter((p): p is Player => Boolean(p));
-      const rest = active
-        .filter((p) => !selectedTakerIds.includes(p.id))
-        .sort((a, b) => b.attributes.finalizacao - a.attributes.finalizacao);
-      return { takers: [...chosen, ...rest], gk };
-    }
-
-    const sorted = [...active].sort(
-      (a, b) => b.attributes.finalizacao + b.attributes.decisoes - (a.attributes.finalizacao + a.attributes.decisoes)
-    );
-    const first=sorted.find(p=>p.id===tactic.setPieces.penaltyTakerId);return { takers: first?[first,...sorted.filter(p=>p.id!==first.id)]:sorted, gk };
-  };
-
-  const checkPenaltyWinner = (hList: PenaltyAttempt[], aList: PenaltyAttempt[]): boolean => {
-    const hScore = hList.filter((x) => x.scored).length;
-    const aScore = aList.filter((x) => x.scored).length;
-    const hTaken = hList.length;
-    const aTaken = aList.length;
-
-    if (hTaken <= 5 && aTaken <= 5) {
-      const hRem = 5 - hTaken;
-      const aRem = 5 - aTaken;
-      if (hScore > aScore + aRem || aScore > hScore + hRem) return true;
-      if (hTaken === 5 && aTaken === 5 && hScore !== aScore) return true;
-      return false;
-    }
-    return hTaken === aTaken && hScore !== aScore;
-  };
+  const getOnPitchOrdered = (side:'home'|'away') =>
+    penaltyGroup(match,side,(side==='home')===isUserHome?selectedTakerIds:[]);
+  const checkPenaltyWinner = (home:PenaltyAttempt[],away:PenaltyAttempt[]) =>
+    shootoutDecided(home.length,away.length,home.filter(k=>k.scored).length,away.filter(k=>k.scored).length);
 
   const finalizePenalties = (hList: PenaltyAttempt[], aList: PenaltyAttempt[]) => {
     const pH = hList.filter((x) => x.scored).length;
@@ -458,7 +419,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         id: 999,
         kind: 'fulltime',
         title: `PÊNALTIS: ${copy.homeShort} ${pH} x ${pA} ${copy.awayShort}`,
-        subtitle: `${winner} avança na Copa Nacional!`,
+        subtitle: `${winner} vence a disputa!`,
         accentColor: '#10B981',
       };
       copy.events.push({

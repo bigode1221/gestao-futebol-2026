@@ -150,7 +150,7 @@ export interface PenaltyObservation {
   playerName: string;
   taken: number;
   scored: number;
-  preferredSide: 'esquerda' | 'centro' | 'direita';
+  preferredSide?: 'esquerda' | 'centro' | 'direita';
   lastDateIso: string;
 }
 
@@ -412,7 +412,6 @@ export function recordPostMatchTacticalMemory(
     club: Club | undefined,
     oppId: string,
     oppPlayersList: Player[],
-    oppPenaltyTakerId: string | undefined,
     side: 'home' | 'away'
   ) => {
     if (!club) return;
@@ -462,38 +461,18 @@ export function recordPostMatchTacticalMemory(
     // Record observed penalty kicks taken by opponent players (domestic OR foreign!) into THIS club's penalty book
     if (oppId && oppPlayersList.length) {
       const oppPlayers = new Map(oppPlayersList.map(p => [p.id, p]));
-      const penEvents = state.events.filter(
-        e => e.teamId === oppId && (e.finishType === 'pênalti' || /p[êe]nalti/i.test(e.text)) && e.playerId
-      );
-      for (const e of penEvents) {
-        const taker = oppPlayers.get(e.playerId!);
+      const observed = state.events
+        .filter(e => e.teamId === oppId && e.finishType === 'pênalti' && e.playerId && (e.type === 'goal' || e.type === 'chance'))
+        .map(e => ({ playerId: e.playerId!, scored: e.type === 'goal' }));
+      observed.push(...(state.shootoutKicks ?? []).filter(k => k.side !== side));
+      for (const kick of observed) {
+        const taker = oppPlayers.get(kick.playerId);
         if (!taker) continue;
         const prev = mem.penaltyBook[taker.id];
-        const sides = ['esquerda', 'centro', 'direita'] as const;
-        const pref = prev?.preferredSide ?? sides[hashSeed(taker.id + taker.preferredFoot) % 3];
         mem.penaltyBook[taker.id] = {
-          playerId: taker.id,
-          playerName: taker.name,
-          taken: (prev?.taken ?? 0) + 1,
-          scored: (prev?.scored ?? 0) + (e.type === 'goal' ? 1 : 0),
-          preferredSide: pref,
-          lastDateIso: fixture.dateIso,
+          playerId: taker.id, playerName: taker.name, taken: (prev?.taken ?? 0) + 1,
+          scored: (prev?.scored ?? 0) + Number(kick.scored), lastDateIso: fixture.dateIso,
         };
-      }
-      // Also record designated opponent penalty taker if scoutingLab >= 3
-      if ((club.facilities?.scoutingLab?.level ?? 1) >= 3 && oppPenaltyTakerId) {
-        const taker = oppPlayers.get(oppPenaltyTakerId);
-        if (taker && !mem.penaltyBook[taker.id]) {
-          const sides = ['esquerda', 'centro', 'direita'] as const;
-          mem.penaltyBook[taker.id] = {
-            playerId: taker.id,
-            playerName: taker.name,
-            taken: 1,
-            scored: 1,
-            preferredSide: sides[hashSeed(taker.id + taker.preferredFoot) % 3],
-            lastDateIso: fixture.dateIso,
-          };
-        }
       }
       // Keep penalty book bounded for mobile save performance
       const entries = Object.entries(mem.penaltyBook);
@@ -514,8 +493,8 @@ export function recordPostMatchTacticalMemory(
     }
   };
 
-  recordClub(home, fixture.awayClubId, state.awayPlayers, state.awayTactic.setPieces.penaltyTakerId ?? undefined, 'home');
-  recordClub(away, fixture.homeClubId, state.homePlayers, state.homeTactic.setPieces.penaltyTakerId ?? undefined, 'away');
+  recordClub(home, fixture.awayClubId, state.awayPlayers, 'home');
+  recordClub(away, fixture.homeClubId, state.homePlayers, 'away');
 }
 
 /** Builds a rich opponent scouting dossier distinguishing confirmed observations from hypotheses. */

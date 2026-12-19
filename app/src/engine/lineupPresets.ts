@@ -23,13 +23,18 @@ export function updateLineupPreset(club: Club, preset: LineupPreset, action: 'ap
   const reserve = (p: Club['players'][number]) => p.stamina * .43 + p.overall * .12 - (firstIds.has(p.id) ? 55 : 0);
   let mapped = first;
   if (saved) {
-    const byId = new Map(club.players.map(p => [p.id, p]));
+    const byId = new Map(eligible.map(p => [p.id, p]));
     const used = new Set<string>();
     mapped = slots.map((slot, index) => {
       const id = saved[index]; const player = typeof id === 'string' ? byId.get(id) : undefined;
       if (!player || used.has(player.id)) return { ...slot, playerId: null };
       used.add(player.id); return { ...slot, playerId: player.id };
     });
+    const vacancies = mapped.filter((slot, i) => !slot.playerId && saved[i]);
+    if (vacancies.length) {
+      const replacements = fitLineup(vacancies, eligible.filter(p => !used.has(p.id)), p => p.stamina * .15 + p.overall * .25);
+      mapped = mapped.map(slot => replacements.find(r => r.slotIndex === slot.slotIndex) ?? slot);
+    }
   } else if (preset === 'reserva') {
     mapped = fitLineup(slots, eligible, reserve);
   } else if (preset === 'misto') {
@@ -51,6 +56,6 @@ export function updateLineupPreset(club: Club, preset: LineupPreset, action: 'ap
   const missing = saved?.filter((id): id is string => typeof id === 'string' && !validFirst.has(id)).length ?? 0;
   return {
     club: { ...club, tactic, savedLineups, activeLineupPreset: preset },
-    message: missing ? `${missing} atleta(s) fora do elenco ou indisponível(is). Confira as posições marcadas.` : '',
+    message: missing ? `${missing} atleta(s) fora do elenco ou indisponível(is). Confira os substitutos disponíveis.` : '',
   };
 }

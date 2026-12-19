@@ -23,7 +23,7 @@ export const windowOpen=(s:GameSave)=>s.currentRound<=5||s.currentRound>=Math.ce
 export function weeklyPayroll(club:Club,save?:GameSave){return money(payrollRates(save?.clubs ?? [club]).get(club.id) ?? 0);}
 export function weeklySponsor(club:Club){return money(.9+Math.max(0,club.reputation-60)*.045);}
 export function reservedCash(s:GameSave,clubId:string){return money((s.signedSales??[]).filter(a=>a.buyerId===clubId).reduce((sum,a)=>sum+a.fee,0)+(s.installments??[]).filter(i=>i.buyerId===clubId).reduce((n,i)=>n+(i.balanceM??i.amountM*i.remaining),0));}
-export function availableCash(s:GameSave,club:Club){return money(club.budgetMillions-reservedCash(s,club.id));}
+export function availableCash(s:GameSave,club:Pick<Club,"id"|"budgetMillions">){return money(club.budgetMillions-reservedCash(s,club.id));}
 function canLose(c:Club,p:Player){return c.players.length>16&&(p.macroPosition!=='GOL'||c.players.filter(q=>q.macroPosition==='GOL').length>2);}
 export function repairTactics(club:Club){const players=club.players;const map=new Map(players.map(p=>[p.id,p]));const fix=(t:TeamTactic)=>{const used=new Set<string>();for(const slot of t.slots){if(slot.playerId&&map.has(slot.playerId)&&!used.has(slot.playerId)){used.add(slot.playerId);continue;}slot.playerId=null;}for(const slot of t.slots){if(slot.playerId)continue;const next=players.filter(p=>!used.has(p.id)&&p.injuryDays<=0&&(slot.macroHint==='GOL'?p.macroPosition==='GOL':p.macroPosition!=='GOL')).sort((a,b)=>calculateRoleAffinity(b,slot.roleId)-calculateRoleAffinity(a,slot.roleId))[0];if(next){slot.playerId=next.id;used.add(next.id);}}t.benchIds=players.filter(p=>!used.has(p.id)&&p.injuryDays<=0).sort((a,b)=>b.overall-a.overall).slice(0,9).map(p=>p.id);for(const key of ['captainId','penaltyTakerId','freeKickTakerId','cornerTakerId'] as const)if(t.setPieces[key]&&!map.has(t.setPieces[key]!))t.setPieces[key]=null;};fix(club.tactic);for(const t of club.savedTactics??[])fix(t);}
 function ledger(s:GameSave,clubId:string,label:string,amountM:number,id:string,category:'transferencia'|'salarios'|'patrocinio'|'manutencao'='transferencia'){if(clubId===s.userClubId)s.financeHistory.unshift({id,round:s.currentRound,dateIso:s.currentDateIso,label,amountM:money(amountM),category});}
@@ -80,7 +80,7 @@ export interface SignedSale {
   fee:number; date:string; sellOnPct?:number;
 }
 
-export function hasRoom(s:GameSave,c:Club) {
+export function hasRoom(s:GameSave,c:{id:string;players:readonly unknown[]}) {
   return c.players.length + (s.signedSales??[]).filter(a=>a.buyerId===c.id).length < 32;
 }
 
@@ -108,8 +108,8 @@ export function releaseOptions(s:GameSave,bid:IncomingBid) {
   const p=seller?.players.find(x=>x.id===bid.playerId);
   const options:{kind:Release;date:string;fee:number;sellOnFee?:number;sellOnPct?:number}[]=[];
   if(!p||!seller||(!buyer&&!foreignBuyer)||!canPromiseSale(s,seller,p))return options;
-  if(buyer && !hasRoom(s,buyer))return options;
-  const buyerCash=buyer ? availableCash(s,buyer) : (foreignBuyer?.budgetMillions ?? 0);
+  if(!hasRoom(s,buyer??foreignBuyer!))return options;
+  const buyerCash=availableCash(s,buyer??foreignBuyer!);
   const ct=contractOf(p,s.seasonYear);
   const end=ct.untilIso??ct.until+'-12-31';
   const sellOnPct=bid.sellOnOptionPct ?? (p.age<=24 ? 20 : undefined);

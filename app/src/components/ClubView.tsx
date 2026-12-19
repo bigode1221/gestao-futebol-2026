@@ -652,7 +652,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
           <div className="bg-[#111929] border border-amber-500/40 rounded-xl p-3 space-y-2 text-xs">
             <div className="flex items-center justify-between">
               <span className="font-black uppercase text-amber-300">💡 Luz Acesa no CT (Treino Extra)</span>
-              <span className="text-[10px] text-slate-400">1–2 atletas · +10 carga</span>
+              <span className="text-[10px] text-slate-400">1–2 atletas · +10 carga · −4 energia</span>
             </div>
             {userClub.extraSpecialistSession && (
               <p className="text-[10px] text-emerald-300">
@@ -673,9 +673,9 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 ))}
               </select>
             </div>
-            <button
+            {userClub.players.filter(p=>extraPlayers.includes(p.id) && (p.stamina<72 || (p.trainingLoad??28)>60)).map(p=><p key={p.id} className="text-amber-200">{p.name} está perto do limite físico. O preparador recomenda adiar.</p>)}<button
               type="button"
-              disabled={!extraPlayers.length}
+              disabled={!extraPlayers.length || !nextFx || userClub.extraSpecialistSession?.fixtureId===nextFx.id}
               onClick={() => {
                 const res = scheduleExtraSpecialistTraining(save, extraPlayers, extraFocus, nextFx);
                 if (res.ok) onUpdateSave(res.save);

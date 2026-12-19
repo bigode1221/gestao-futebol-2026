@@ -1,6 +1,6 @@
 import type { Club, Fixture, GameSave } from './types';
 import { commerce, demand, fairTicket, fanbase, gameType, SECTORS, type GameType, type Sector, recordMoney } from './phase2Finance';
-import { PROJECTS, projectState, stadiumCapacity, type StadiumProjectKey } from './clubCampus';
+import { clubMaintenance, PROJECTS, projectState, stadiumCapacity, type StadiumProjectKey } from './clubCampus';
 import { STADIUM_CAPACITIES } from './facilities';
 
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n));
@@ -56,7 +56,7 @@ export interface SectorExpansionROI {
   estimatedNewPayingPerGame: number;
   extraGrossPerGameM: number;
   extraWeeklyMaintM: number;
-  paybackGames: number;
+  paybackGames: number | null;
   selloutStreak: number;
   avgUnmetDemand: number;
   recommended: boolean;
@@ -115,16 +115,6 @@ export function simulateSectorAttendance(params: {
   const state = commerce(home);
   const caps = sectorCapacities(home);
 
-  // If user activated opening idle upper/away seats for popular fans, shift up to 12% of Cadeiras into Geral at Geral's price
-  const idleOpened = Boolean(home.openIdleSectorForPopular);
-  const shiftSeats = idleOpened ? Math.round(caps.Cadeiras * 0.12) : 0;
-  const effectiveCaps: Record<Sector, number> = {
-    Geral: caps.Geral + shiftSeats,
-    'Arquib.': caps['Arquib.'],
-    Cadeiras: Math.max(500, caps.Cadeiras - shiftSeats),
-    Camarotes: caps.Camarotes,
-  };
-
   const comfort = 1 + projectState(home, 'lighting').level * 0.012 + projectState(home, 'roof').level * 0.018;
   const derbyMult = isDerby ? 1.18 : 1.0;
   const compMult = fixture?.competition === 'continental' ? 1.16 : fixture?.competition === 'cup' ? 1.1 : 1.0;
@@ -132,7 +122,7 @@ export function simulateSectorAttendance(params: {
   const divMult = home.division === 'C' ? 0.65 : home.division === 'B' ? 0.82 : 1.0;
   const fanScale = clamp(fanbase(home) / Math.max(10000, stadiumCapacity(home) * 2.8), 0.55, 1.45);
 
-  const totalCap = Object.values(effectiveCaps).reduce((a, b) => a + b, 0);
+  const totalCap = Object.values(caps).reduce((a, b) => a + b, 0);
   let membersLeft = Math.min(
     Math.floor(Math.min(state.members, fanbase(home) * 0.012 * demand(state.membersPrice / 40) * 1.55) * 0.15),
     Math.floor(totalCap * 0.38)
@@ -147,7 +137,7 @@ export function simulateSectorAttendance(params: {
   };
 
   const rows: SectorAttendanceRow[] = SECTORS.map(sector => {
-    const cap = effectiveCaps[sector];
+    const cap = caps[sector];
     const fair = fairTicket(home, gType, sector);
     const price = state.prices[gType][sector];
     const ratio = price / Math.max(8, fair);
@@ -182,17 +172,33 @@ export function simulateSectorAttendance(params: {
     };
   });
 
-  const popularCap = effectiveCaps.Geral + effectiveCaps['Arquib.'];
+  // Realocar só cadeiras vagas para quem de fato ficou sem ingresso.
+  const geral=rows[0], cadeiras=rows[2];
+  const shifted = home.openIdleSectorForPopular ? Math.min(
+    Math.floor(caps.Cadeiras*.12), cadeiras.capacity-cadeiras.total, geral.unmetDemand
+  ) : 0;
+  if (shifted>0) {
+    cadeiras.capacity-=shifted;
+    geral.capacity+=shifted;
+    geral.paying+=shifted;
+    geral.total+=shifted;
+    geral.unmetDemand-=shifted;
+    geral.revenueM=money(geral.paying*geral.price*.76/1_000_000);
+    for (const row of [geral,cadeiras]) {
+      row.occupancyPct=Math.round(row.total*100/row.capacity);
+      row.soldOut=row.total>=row.capacity*.98;
+    }
+  }
+  const popularCap = geral.capacity + rows[1].capacity;
   const popularTotal = rows[0].total + rows[1].total;
   const popularOccupancyPct = popularCap > 0 ? Math.round((popularTotal / popularCap) * 100) : 0;
 
   const awayCaravan = estimateAwayCaravan(home, away, isDerby, isCupOrCont, rows[0].price);
   const homeTotal = rows.reduce((n, r) => n + r.total, 0);
   const awaySeatsCap = Math.max(0, totalCap - homeTotal);
-  const awayActual = Math.min(awayCaravan, Math.max(awaySeatsCap, Math.min(awayCaravan, Math.round(totalCap * 0.05))));
-  const totalAttendance = Math.min(totalCap, homeTotal + awayActual);
-  const billableAway = Math.max(0, totalAttendance - homeTotal);
-  const totalRevenueM = money(rows.reduce((n, r) => n + r.revenueM, 0) + (billableAway * rows[0].price) / 1_000_000);
+  const awayActual = Math.min(awayCaravan,awaySeatsCap);
+  const totalAttendance = homeTotal + awayActual;
+  const totalRevenueM = money(rows.reduce((n,r)=>n+r.revenueM,0)+awayActual*geral.price*.76/1_000_000);
   const occupancyPct = totalCap > 0 ? Math.round((totalAttendance / totalCap) * 100) : 0;
 
   // "Mosaico incompleto": high prices emptying popular sectors hurt stadium cauldron & fan mood!
@@ -231,12 +237,12 @@ export function simulateSectorAttendance(params: {
     rows,
     totalCapacity: totalCap,
     totalAttendance,
-    awayCaravan,
+    awayCaravan: awayActual,
     totalRevenueM,
     occupancyPct,
     popularOccupancyPct,
     mosaicIncomplete,
-    idleSectorOpened: idleOpened,
+    idleSectorOpened: shifted>0,
     homeAdvantageBonusPct,
     fanMoodDelta,
     verdict,
@@ -264,8 +270,8 @@ export function recordSectorMatchHistory(club: Club, report: SectorMatchReport):
 }
 
 /** Computes realistic payback ROI for expanding each stadium sector (PDF p.7). */
-export function computeSectorExpansionROIs(club: Club, fanConfidence: number): SectorExpansionROI[] {
-  const preview = simulateSectorAttendance({ home: club, fanConfidence, typeOverride: 'Jogo comum' });
+export function computeSectorExpansionROIs(club: Club, fanConfidence: number, typeOverride:GameType='Jogo comum'): SectorExpansionROI[] {
+  const preview = simulateSectorAttendance({ home: club, fanConfidence, typeOverride });
   const history = club.sectorHistory ?? [];
 
   return SECTORS.map((sector, idx) => {
@@ -287,22 +293,17 @@ export function computeSectorExpansionROIs(club: Club, fanConfidence: number): S
       ? Math.round(unmetSamples.reduce((a, b) => a + b, 0) / unmetSamples.length)
       : row.unmetDemand;
 
-    // Conservative paying fill of new seats based on observed unmet demand + current occupancy
-    const estimatedNewPayingPerGame = Math.min(
-      addedSeats,
-      Math.max(Math.round(addedSeats * (row.occupancyPct / 100) * 0.65), Math.round(avgUnmetDemand * 0.85))
-    );
-    const extraGrossPerGameM = money((estimatedNewPayingPerGame * row.price) / 1_000_000);
-    const extraWeeklyMaintM = 0.035;
-    // Roughly 1 home game every 2 weeks => 0.07M maintenance per home game
-    const netPerHomeGameM = Math.max(0.005, extraGrossPerGameM - extraWeeklyMaintM * 2);
-    const paybackGames = costM > 0 ? Math.ceil(costM / netPerHomeGameM) : 0;
-    const recommended = st.level < 3 && (selloutStreak >= 2 || avgUnmetDemand >= 600) && paybackGames <= 85;
-
-    const summary =
-      st.level >= 3
-        ? 'Setor já ampliado ao nível máximo.'
-        : `${addedSeats.toLocaleString('pt-BR')} lugares extras por R$ ${costM}M · est. ${estimatedNewPayingPerGame.toLocaleString('pt-BR')} pagantes/jogo (~R$ ${(extraGrossPerGameM * 1000).toFixed(0)} mil brutos) · retorno em ~${paybackGames} jogos em casa.`;
+    const estimatedNewPayingPerGame = Math.min(addedSeats, Math.round(avgUnmetDemand*.85));
+    const extraGrossPerGameM = estimatedNewPayingPerGame * row.price / 1_000_000;
+    const expanded = {...club,campus:{...club.campus,[projectKey]:{level:st.level+1,remaining:0}}};
+    const extraWeeklyMaintM = money(clubMaintenance(expanded)-clubMaintenance(club));
+    const net = extraGrossPerGameM*.76-extraWeeklyMaintM*2;
+    const paybackGames = costM>0 && net>0 ? Math.ceil(costM/net) : null;
+    const recommended = paybackGames!==null && !st.remaining && (selloutStreak>=2 || avgUnmetDemand>=600) && paybackGames<=85;
+    const summary = st.level>=3 ? 'Setor no nível máximo.' :
+      `${st.remaining?'Obra em andamento. ':''}+${addedSeats.toLocaleString('pt-BR')} lugares · R$ ${costM} mi · ${estimatedNewPayingPerGame} novos pagantes previstos por jogo. `+
+      `R$ ${(extraGrossPerGameM*1000).toFixed(1)} mil brutos. `+
+      (paybackGames===null?'Sem retorno previsto após custos.':`Retorno em cerca de ${paybackGames} jogos em casa.`);
 
     return {
       sector,
@@ -326,8 +327,7 @@ export function computeSectorExpansionROIs(club: Club, fanConfidence: number): S
 /** Sponsor co-financing offer for stadium works in exchange for open training (PDF p.7 & p.25). */
 export function buildOpenTrainingOffers(club: Club): OpenTrainingSponsorOffer[] {
   const standKeys: StadiumProjectKey[] = ['north', 'south', 'east', 'west'];
-  const activeKey = standKeys.find(k => projectState(club, k).remaining > 0)
-    ?? standKeys.find(k => projectState(club, k).level < 3);
+  const activeKey = standKeys.find(k => projectState(club,k).remaining>0 && club.sponsoredStands?.[k]!==projectState(club,k).level);
   if (!activeKey) return [];
   const def = PROJECTS[activeKey];
   const st = projectState(club, activeKey);
@@ -360,6 +360,9 @@ export function acceptOpenTrainingDeal(
 ): { save: GameSave; ok: boolean; message: string } {
   const club = save.clubs.find(c => c.id === save.userClubId);
   if (!club) return { save, ok: false, message: 'Clube indisponível.' };
+  const last = club.lastOpenTraining;
+  if (last?.year===save.seasonYear && save.currentRound-last.round<8)
+    return {save,ok:false,message:'Aguarde oito rodadas entre treinos patrocinados.'};
   const cooldownKey = `open-train-${save.seasonYear}-${Math.floor(save.currentRound / 8)}`;
   if (save.financeHistory.some(f => f.id === cooldownKey)) {
     return { save, ok: false, message: 'Ação de treino aberto com patrocinador já realizada neste ciclo (disponível a cada 8 rodadas).' };
@@ -369,6 +372,11 @@ export function acceptOpenTrainingDeal(
 
   const next = structuredClone(save);
   const nextClub = next.clubs.find(c => c.id === next.userClubId)!;
+  const stage = projectState(club,offer.projectKey).level;
+  if (club.sponsoredStands?.[offer.projectKey]===stage)
+    return {save,ok:false,message:'Esta etapa da obra já recebeu patrocínio.'};
+  nextClub.lastOpenTraining={year:save.seasonYear,round:save.currentRound};
+  nextClub.sponsoredStands={...club.sponsoredStands,[offer.projectKey]:stage};
   recordMoney(
     next,
     nextClub,

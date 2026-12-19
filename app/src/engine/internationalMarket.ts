@@ -1,3 +1,4 @@
+import { settlePayroll } from './payroll';
 import type { Club, FaceRegion, FormationId, GameSave, MacroPosition, ManagerProfile, Player, RoleId } from './types';
 import { buildClubFromSeed, type SeedClubConfig } from './database';
 import { hashSeed } from './cutscene/scenes';
@@ -351,7 +352,7 @@ export function tryGenerateForeignIncomingBid(save: GameSave, userClub: Club): I
       .sort((a, b) => (b.overall + (b.age <= 23 ? 5 : 0)) - (a.overall + (a.age <= 23 ? 5 : 0)));
 
     for (const p of candidates.slice(0, 4)) {
-      if (buyer.budgetMillions < p.marketValue * 1.15) continue;
+      if (!hasRoom(save,buyer) || availableCash(save,buyer) < p.marketValue * 1.15) continue;
       if (buyer.marketRegion === 'Europa' && p.overall < 76 && p.potential < 84) continue;
       const leap = foreignCareerLeap(p, userClub, buyer);
       if (!leap.isLeap && !p.transferListed) continue;
@@ -404,6 +405,10 @@ export function signForeignPlayer(
   if (!userClub || !fc || !fp) return { save, ok: false, message: 'Atleta estrangeiro indisponível.' };
   if (!windowOpen(save)) return { save, ok: false, message: 'Janela de transferências fechada.' };
   if (!hasRoom(save, userClub)) return { save, ok: false, message: 'Elenco cheio (32 atletas).' };
+  if (!Number.isFinite(offerM) || offerM <= 0) return { save, ok: false, message: 'Valor de proposta inválido.' };
+  offerM = money(offerM);
+  if (fp.macroPosition === 'GOL' && fc.players.filter(p => p.macroPosition === 'GOL').length <= 1)
+    return { save, ok: false, message: 'O clube não libera seu único goleiro.' };
   if (fc.players.length <= 12) return { save, ok: false, message: `${fc.name} não aceita liberar por falta de reposição.` };
   if (fc.reputation >= userClub.reputation + 10 && fp.age <= 28) {
     return { save, ok: false, message: `${fp.name} prefere continuar atuando em ${fc.country} no momento.` };
@@ -421,6 +426,9 @@ export function signForeignPlayer(
   const nextFc = next.world!.foreignClubs.find(c => c.id === foreignClubId)!;
   const nextFp = nextFc.players.find(p => p.id === playerId)!;
 
+  settlePayroll(next);
+  if (availableCash(next,nextUser) < offerM) return {save,ok:false,message:'Caixa insuficiente após fechar a folha.'};
+  settleSellOnClauseOnResale(next,playerId,offerM,nextUser.name);
   nextFc.players = nextFc.players.filter(p => p.id !== playerId);
   nextFc.budgetMillions = money(nextFc.budgetMillions + offerM);
 
@@ -471,7 +479,7 @@ export function rolloverForeignClubs(save: GameSave): void {
       const shouldResell = (hasClause && fp.overall >= 76 && (hashSeed(`${save.id}|resell|${save.seasonYear}|${fp.id}`) % 100) < 35)
         || (fp.originClubId && fp.age <= 26 && (hashSeed(`${save.id}|resell2|${save.seasonYear}|${fp.id}`) % 100) < 22);
       if (!shouldResell) continue;
-      const richer = foreigns.find(b => b.id !== fc.id && b.reputation >= fc.reputation + 4 && b.budgetMillions >= fp.marketValue * 1.4);
+      const richer = foreigns.find(b => b.id !== fc.id && b.reputation >= fc.reputation + 4 && hasRoom(save,b) && availableCash(save,b) >= money(fp.marketValue * 1.48));
       if (!richer) continue;
       const resaleFee = money(fp.marketValue * 1.48);
       settleSellOnClauseOnResale(save, fp.id, resaleFee, `${richer.name} (${richer.country})`);
@@ -499,8 +507,14 @@ export function rolloverForeignClubs(save: GameSave): void {
       })
       .filter(fp => fp.age <= 37);
 
-    while (fc.players.length < 14) {
-      const slot = FOREIGN_ROSTER_TEMPLATE[fc.players.length % FOREIGN_ROSTER_TEMPLATE.length];
+    // Repor a posição perdida, inclusive quando já há atacantes de sobra.
+    const missing = [...FOREIGN_ROSTER_TEMPLATE];
+    for (const player of fc.players) {
+      const index = missing.findIndex(slot => slot.macro === player.macroPosition);
+      if (index >= 0) missing.splice(index, 1);
+    }
+    for (const slot of missing) {
+      if (!hasRoom(save,fc)) break;
       const overall = Math.max(64, Math.min(89, Math.round(fc.reputation - 8 + rand() * 8)));
       fc.players.push({
         id: `${fc.id}-ng-${save.seasonYear}-${fc.players.length + 1}`,
@@ -526,11 +540,11 @@ export function rolloverForeignClubs(save: GameSave): void {
   for (const club of save.clubs) {
     if (exportsDone >= 2 || club.id === save.userClubId || club.players.length <= 19) continue;
     const star = club.players
-      .filter(p => !p.loan && p.age <= 24 && p.overall >= 79 && p.macroPosition !== 'GOL')
+      .filter(p => !p.loan && !save.signedSales?.some(a=>a.playerId===p.id) && p.age <= 24 && p.overall >= 79 && p.macroPosition !== 'GOL')
       .sort((a, b) => b.overall - a.overall)[0];
     if (!star) continue;
     const buyer = euroBuyers[hashSeed(`${save.id}|exp|${save.seasonYear}|${star.id}`) % euroBuyers.length];
-    if (!buyer || buyer.budgetMillions < star.marketValue * 1.2) continue;
+    if (!buyer || !hasRoom(save,buyer) || availableCash(save,buyer) < money(star.marketValue * 1.22)) continue;
     const fee = money(star.marketValue * 1.22);
     settleSellOnClauseOnResale(save, star.id, fee, `${buyer.name} (${buyer.country})`);
     club.players = club.players.filter(p => p.id !== star.id);

@@ -109,6 +109,7 @@ const targetFp = saClub.players[0];
 myClub.budgetMillions = 120;
 const scRes = scoutForeignPlayer(baseA, saClub.id, targetFp.id);
 assert(scRes.ok, scRes.message);
+assert(!signForeignPlayer(scRes.save, saClub.id, targetFp.id,NaN).ok);
 const buyRes = signForeignPlayer(scRes.save, saClub.id, targetFp.id, Math.round(targetFp.marketValue * 1.15 * 100) / 100);
 assert(buyRes.ok, buyRes.message);
 assert(buyRes.save.clubs.find(c => c.id === myClub.id)!.players.some(p => p.id === targetFp.id));
@@ -125,7 +126,11 @@ registerSellOnClause(sellOnSave, {
   originalFeeM: 15,
   pct: 20,
 });
+const lisboa=sellOnSave.world!.foreignClubs.find(c=>c.id==='for-por-lis')!;
+const beforeLisboa=lisboa.budgetMillions;
 const payout = settleSellOnClauseOnResale(sellOnSave, prospect.id, 50, 'Real Castela CF');
+assert.equal(lisboa.budgetMillions,Math.round((beforeLisboa-7)*100)/100);
+assert.equal(settleSellOnClauseOnResale(sellOnSave,prospect.id,50,'Real Castela CF'),0);
 assert.equal(payout, 7, `Cláusula 20% sobre lucro de 35M deve pagar exatamente 7M, pagou ${payout}`);
 assert.equal(sellerClub.budgetMillions, Math.round((cashBeforeSellOn + 7) * 100) / 100);
 

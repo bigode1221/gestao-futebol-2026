@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createNewGameSave, getNextUserFixture, commitRoundAndAdvance } from '../src/engine/seasonEngine';
-import { createLiveMatch, resolvePenaltyKick, simulateFullMatchFast, stepMatchMinute } from '../src/engine/matchEngine';
+import { createLiveMatch, shootoutDecided, resolvePenaltyKick, simulateFullMatchFast, stepMatchMinute } from '../src/engine/matchEngine';
 import { createSeededRng } from '../src/engine/playChain';
 import { orientTimedOrder } from '../src/engine/phase2Match';
 import {
@@ -136,6 +136,17 @@ assert(
 // 4. Goalkeeper Penalty Study Book
 const oppTaker = oppClub.players.find(p => p.macroPosition === 'ATA') ?? oppClub.players[0];
 const userGk = userClub.players.find(p => p.macroPosition === 'GOL') ?? userClub.players[0];
+assert(shootoutDecided(3, 3, 3, 0));
+assert(!shootoutDecided(6, 5, 5, 4));
+assert(shootoutDecided(6, 6, 5, 4));
+const opponentSide = userSide === 'home' ? 'away' : 'home';
+live.events = [];
+live.shootoutKicks = [];
+live[opponentSide === 'home' ? 'homeTactic' : 'awayTactic'].setPieces.penaltyTakerId = oppTaker.id;
+userClub.tacticalMemory!.penaltyBook = {};
+recordPostMatchTacticalMemory(save, firstFx, live);
+assert.equal(userClub.tacticalMemory!.penaltyBook[oppTaker.id], undefined);
+resolvePenaltyKick(oppTaker, userGk, 85, () => .99, { state: live, side: opponentSide });
 live.events.push({
   minute: 40,
   type: 'goal',
@@ -146,6 +157,8 @@ live.events.push({
 });
 recordPostMatchTacticalMemory(save, firstFx, live);
 assert(userClub.tacticalMemory?.penaltyBook[oppTaker.id], 'Goleiro deve registrar cobrador adversário no caderno de pênaltis');
+assert.equal(userClub.tacticalMemory!.penaltyBook[oppTaker.id].taken, 2);
+assert.equal(userClub.tacticalMemory!.penaltyBook[oppTaker.id].scored, 1);
 // Statistical proof that studiedByKeeper reduces penalty conversion rate
 let scoredNormal = 0;
 let scoredStudied = 0;
@@ -233,11 +246,22 @@ assert(fairRep.homeAdvantageBonusPct > abusiveRep.homeAdvantageBonusPct, 'Caldei
 recordSectorMatchHistory(uClubNow, fairRep);
 const rois = computeSectorExpansionROIs(uClubNow, 90);
 assert.equal(rois.length, 4);
-assert(rois.every(r => r.paybackGames > 0), 'Payback ROI deve ser positivo e calculável');
+assert(rois.every(r => r.paybackGames === null ? !r.recommended : r.paybackGames > 0));
+assert.equal(rois[0].paybackGames, null, 'Ingressos de R$25 não cobrem a manutenção de 2 mil novos lugares');
+assert.equal(fairRep.totalAttendance, fairRep.rows.reduce((n,r)=>n+r.total,0)+fairRep.awayCaravan);
+const idleTest=structuredClone(uClubNow);
+idleTest.openIdleSectorForPopular=true;
+idleTest.commerce!.prices['Jogo comum'].Geral=600;
+assert.equal(simulateSectorAttendance({home:idleTest,fanConfidence:50}).idleSectorOpened,false);
+assert(!acceptOpenTrainingDeal(save,'aquecimento',firstFx.dateIso).ok);
+uClubNow.campus.north={level:1,remaining:3};
 
 // Open training tradeoff: aquecimento = 0 leak vs treino_completo = 0.35 leak
 const dealWarm = acceptOpenTrainingDeal(save, 'aquecimento', firstFx.dateIso);
 assert(dealWarm.ok);
+const repeat=structuredClone(dealWarm.save);
+repeat.currentRound+=8;
+assert(!acceptOpenTrainingDeal(repeat,'treino_completo',firstFx.dateIso).ok);
 assert.equal(dealWarm.save.clubs.find(c => c.id === userClub.id)!.tacticalMemory?.openTrainingLeakLevel, undefined);
 const dealFull = acceptOpenTrainingDeal(save, 'treino_completo', firstFx.dateIso);
 assert(dealFull.ok);
