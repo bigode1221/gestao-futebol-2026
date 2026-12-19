@@ -1,3 +1,4 @@
+import {observeClubStories} from './engine/clubStories';
 import { CareerScenes } from './components/CareerScenes';
 import { venuePlan } from './engine/venue/model';
 import { ClubPreparation } from './components/ClubPreparation';
@@ -252,7 +253,7 @@ export default function App() {
 
   const commitSave = (next: GameSave) => {
     next={...next,schemaVersion:11,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
-    if(activeSave)next=observeAction(activeSave,next);
+    if(activeSave){observeClubStories(activeSave,next);next=observeAction(activeSave,next);}
     checkCrisis(next);
     setActiveSave(next);
     setSavedOnDisk(next);
@@ -1220,6 +1221,7 @@ export default function App() {
                 if(!source || index<0 || (principal && c.players.length>=32))return;
                 const [p]=source.splice(index,1);
                 if(principal){
+                  p.promotedAtClub=c.id;
                   c.players.push(p);
                   ensureClubShirtNumbers(c);
                   recordYouthPromotion(next, p.name);

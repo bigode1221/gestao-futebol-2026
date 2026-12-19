@@ -254,6 +254,7 @@ export interface Player {
   /** Etapa 4/5: papel de mentor veterano, histórico de carreira e rastreio de base */
   mentorRole?: boolean;
   mentorIds?: string[];
+  promotedAtClub?: string;
   academyClubId?: string;
   academyCohortYear?: number;
   formerClubIds?: string[];
@@ -795,6 +796,7 @@ export interface GameSave {
   youthIntakeDoneSeason?: number;
   activePackMeta: CommunityPackMeta;
   clubs: Club[];
+  clubStoryLog?: {stamp:string;seen:string[]};
   travelScenes?: { season:number; clubId:string; seen:string[] };
   ctVisits?: {clubId:string; guest:string; date:string}[];
   stories?: import('./careerScenes').CareerScene[];

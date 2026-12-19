@@ -1,3 +1,5 @@
+import {clubFilm} from './club';
+import {clubTitles} from '../../clubStories';
 import {travelFilm} from './travel';
 import type {CareerScene} from '../../careerScenes';
 import type {Club} from '../../types';
@@ -11,9 +13,15 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
   const fire=event.kind==='fireworks',signed=event.kind==='signed';
   const player=event.player;
   const travel=!fire&&!signed&&event.kind!=='farewell';
-  const paint=travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
+  const people=event.kind in clubTitles;
+  const paint=people?clubFilm(c,event,club):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
   const cues:[number,CutsceneSoundKind][]=travel?
+    event.kind==='debut'?[[.5,'cloth'],[1.3,'cloth'],[3.3,'cheer'],[4.74,'flash']]:
+    event.kind==='freeKick'?[[.26,'footstep'],[.58,'footstep'],[1.05,'impact'],[2.19,'cloth'],[5.95,'door']]:
+    event.kind==='lunch'?[[0,'murmur'],[.5,'chair'],[1.45,'footstep'],[3.6,'impact'],[4.94,'impact']]:
+    event.kind==='clearance'?[[.81,'cloth'],[2.09,'cloth'],[3.49,'cheer'],[4,'footstep']]:
+    event.kind==='key'?[[0,'door'],[1.76,'cloth'],[2.84,'handshake'],[3.95,'cloth']]:
     event.kind==='bag'?[[0,'cloth'],[1.3,'cloth'],[3.4,'footstep'],[4,'cloth']]:
     event.kind==='partner'?[[0,'footstep'],[1.7,'door'],[3.55,'cloth']]:
     event.kind==='airport'?[[0,'cheer'],[1.8,'cheer'],[3.2,'door']]:

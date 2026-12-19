@@ -10,15 +10,16 @@ import {badge,ease,path,rect,spot,type Ctx} from './art';
 type PlayerRef=NonNullable<CareerScene['player']>;
 const hairstyles=['degrade_baixo','topete','social_lateral','cacheado'] as const;
 export function playerCutout(c:Ctx,team:Club,p:PlayerRef,t:number,x:number,y:number,size:number,
-  action:'wave'|'speak'|'tired'|'wait'|'ticket'|'work',target?:{x:number;y:number},left?:{x:number;y:number}){
+  action:'wave'|'speak'|'tired'|'wait'|'ticket'|'work',target?:{x:number;y:number},left?:{x:number;y:number},kick=0){
   const look=playerLook(p);
   const dna=normalizeAvatarConfig({skinColor:look.skin,hairColor:look.hair,hairStyle3D:hairstyles[look.hairStyle],
     beardStyle3D:look.hasBeard?'curta':'sem',outfitStyle3D:action==='work'?'corta_vento':'agasalho_clube',dnaSeed:look.seed});
   const pose=evaluateClipPose('idle',t);
+  pose.kick=kick;
   const tired=action==='tired', waving=action==='wave', speaking=action==='speak'||tired;
   const lift=ease((t-.18)/.65);
   pose.smile=tired?-.28:action==='work'?0:.8;
-  pose.torsoLean=Math.sin(t*3)*.039+(tired?.07:0);
+  pose.torsoLean=-kick*.1+Math.sin(t*3)*.039+(tired?.07:0);
   pose.headNod=.06*Math.sin(t*4.6)+(speaking?.052*Math.sin(t*8):0);
   const hand=target??(waving?{x:x+size*(80+lift*22*Math.sin(t*9)),y:y+size*(143-150*lift+10*Math.sin(t*7))}:
     tired?{x:x+size*44,y:y+size*(115-112*lift+6*Math.sin(10*t))}:undefined);
@@ -27,7 +28,7 @@ export function playerCutout(c:Ctx,team:Club,p:PlayerRef,t:number,x:number,y:num
     mouthOpen:speaking||waving?([0,1,2,1,0,2,0,0,1,2,1,0] as const)[Math.floor(t*8)%12]:0});
 }
 
-const fans=['cacheado','longo_liso','social_lateral','careca','coque','topete','longo_ondulado','degrade_baixo','cacheado','longo_liso','careca','topete'] as const;
+const fans=['cacheado','degrade_alto','social_lateral','careca','raspado','topete','social_lateral','degrade_baixo','cacheado','degrade_baixo','careca','topete'] as const;
 const skins=['#b97148','#f4bf89','#7a412e','#d78956','#945136','#f5ce9d'];
 const ink='#181528';
 const heads=new Map<number,HTMLCanvasElement>();
@@ -39,9 +40,9 @@ function fanFace(i:number,blink:boolean,sing:boolean,team:ClubBrandInfo){
   const sprite=document.createElement('canvas');sprite.width=180;sprite.height=210;
   const c=sprite.getContext('2d')!;
   c.translate(90,117);
-  const dna=normalizeAvatarConfig({gender:[1,4,6,9].includes(i)?'female':'male',dnaSeed:101+i,
+  const dna=normalizeAvatarConfig({gender:'male',dnaSeed:101+i,
     skinColor:skins[i%6],hairColor:['#2b1720','#63351d','#201822','#422c24','#12101c','#ad582a','#27181a'][i%7],
-    beardStyle3D:i===3?'cheia':i===7?'cavanhaque':i===10?'curta':'sem',
+    beardStyle3D:i===3||i===6?'cheia':i===7||i===1?'cavanhaque':i===10||i===4||i===9?'curta':'sem',
     glassesStyle3D:i===2||i===6?'metal_prata':'sem',hairStyle3D:fans[i]});
   for(const part of ['backHair','face'] as const)renderSouthParkActorPart({ctx:c,dna,brand:team,part,
     mood:'feliz',hem:152,blink,gaze:i%2?.6:-.6,mouthOpen:sing?2:0});
@@ -80,7 +81,6 @@ function fan(c:Ctx,team:ClubBrandInfo,i:number,t:number,x:number,y:number,size:n
     const hair=['#241926','#4b2821','#141321','#612c1e'][i%4];
     spot(c,0,-2,66,ink,63);spot(c,0,-2,62,skin,59);
     path(c,'M-62 9 Q-75 -66 -3 -68 Q70 -69 63 12 L43 41 L31 32 Q-7 51 -46 37Z',hair);
-    if(i%2)path(c,'M-56 5 Q-58 60 -71 90 Q-12 118 66 89 L53 7Z',hair);
   }else{
     const blink=(t+i*.47)%2.42<.14;
     c.drawImage(fanFace(i,blink,chant,team),-90,-117);

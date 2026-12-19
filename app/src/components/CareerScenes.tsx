@@ -1,3 +1,4 @@
+import {clubText} from '../engine/cutscene/career/club';
 import {resolveContinentalClub} from '../engine/continentalEngine';
 import {travelText} from '../engine/cutscene/career/travel';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -106,11 +107,12 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const affected=club.players.filter(p=>trip?.disturbed?.includes(p.id));
   const {jogos,gols,assistencias}=event.season??{};
   const stats=[jogos===1?'1 jogo':jogos+' jogos',gols===1?'1 gol':gols+' gols',assistencias===1?'1 assistência':assistencias+' assistências'].join('  ·  ');
+  const people=clubText(event,shot===1);
   const travel=travelText(event,club,other,shot===1);
-  const location=travel?travel.title:fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
-  const speaker=travel?(airport?club.city:event.kind==='plaza'?'Final continental':other.city):fire?['Dia de jogo','03h17  /  Em frente ao hotel',affected[0]?.name??'Elenco'][shot]:
+  const location=people?people.title:travel?travel.title:fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
+  const speaker=people?people.speaker:travel?(airport?club.city:event.kind==='plaza'?'Final continental':other.city):fire?['Dia de jogo','03h17  /  Em frente ao hotel',affected[0]?.name??'Elenco'][shot]:
     signed?(shot?player?.name:'Transferência acertada'):shot&&jogos?player?.name+'  /  Nesta temporada':club.name;
-  const caption=travel?travel.caption:fire?['O primeiro estouro vem da rua.', 'A torcida do '+other.name+' acordou o time.',
+  const caption=people?people.caption:travel?travel.caption:fire?['O primeiro estouro vem da rua.', 'A torcida do '+other.name+' acordou o time.',
     '“Professor, não consegui dormir. O treino de manhã tá de pé?”'][shot]:
     signed?(shot?'“Até lá, professor, eu jogo por essa camisa.”':player?.name+' vai para o '+other.name+' em '+date+'.'):
     shot?(jogos?stats:'O próximo clube de '+player?.name+' é o '+other.name+'.'):

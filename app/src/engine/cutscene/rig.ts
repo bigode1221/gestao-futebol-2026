@@ -7,6 +7,7 @@ import { blendHexColors, type ClubBrandInfo } from '../characterTextures';
 export type ActorClip = 'idle' | 'walk' | 'handshake' | 'sit' | 'gesture_open' | 'check_watch';
 
 export interface RigPose {
+  kick:number;
   hipOffsetY: number;
   torsoLean: number;
   headNod: number;
@@ -33,6 +34,7 @@ export const ease = (n: number) => {
 };
 
 const rest: RigPose = {
+  kick:0,
   hipOffsetY: 0,
   torsoLean: 0,
   headNod: 0,
@@ -376,8 +378,9 @@ export function actorTrouserGeometry(d: NormalizedCharacterDNA, p: RigPose) {
   const bodyOffset = walking ? Math.max(-3.3, Math.min(0, p.hipOffsetY)) * (1 - sit) : 0;
   const legs = ([-1, 1] as const).map((side) => {
     const swing = walking ? (side === 1 ? p.legFrontAngle : p.legBackAngle) : 0;
-    const step = Math.max(-3, Math.min(3, Math.sin(swing) * 20)) * (1 - sit);
-    const lift = walking ? Math.max(0, Math.sin(p.walkPhase) * side) * 3.5 * (1 - sit) : 0;
+    const kick=side===1?(p.kick??0):0;
+    const step = kick*72+Math.max(-3, Math.min(3, Math.sin(swing) * 20)) * (1 - sit);
+    const lift = kick*kick*42+(walking ? Math.max(0, Math.sin(p.walkPhase) * side) * 3.5 * (1 - sit) : 0);
     const top = { x: side * half * 0.52, y: topY };
     const ankle = { x: side * (half * 0.53 + sit * 0.5) + step, y: foot - 10 - lift - bodyOffset };
     const knee = { x: mix(top.x, ankle.x, 0.53) + side * 0.65 * sit, y: mix(top.y, ankle.y, 0.53) - 7 * sit };

@@ -385,6 +385,7 @@ export function runSeasonYouthAndRetirementCycle(save: GameSave, userClub: Club 
       const minPosNeeded = p.macroPosition === 'GOL' ? 3 : p.macroPosition === 'ATA' ? 4 : 6;
       const needsSlot = peers.length < minPosNeeded;
       if (club.players.length < 32 && (p.overall >= avgPeer - 7 || needsSlot || p.potential >= 80)) {
+        p.promotedAtClub=club.id;
         club.players.push(p);
         promotedNames.push(p.name);
         promotedTotal++;
