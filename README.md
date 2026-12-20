@@ -1,4 +1,4 @@
-# Gestão de Futebol 26 · Web 0.27.0
+# Gestão de Futebol 26 · Web 0.28.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste da versão anterior](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
 

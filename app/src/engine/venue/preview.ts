@@ -9,7 +9,10 @@ export async function previewPlays(){
   const home=save.clubs.find(c=>c.id===fixture.homeClubId)!;
   const away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
   const match=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
-  match.rngSeed=141;
+  // A demonstração abre num escanteio. O motor da partida resolve o cruzamento e a conclusão.
+  match.rngSeed=124;
+  match.homeTactic.setPieces.cornerRoutine='primeira_trave';
+  match.spatial!.ball={x:104.75,y:.25,carrier:null,flight:null,restart:'corner',restartSide:'home',wait:1};
   for(const tactic of [match.homeTactic,match.awayTactic]){
     tactic.inPossession.crossType='flutuados';
     tactic.inTransition.gkDistribution='curto_zagueiros';

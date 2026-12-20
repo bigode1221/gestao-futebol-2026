@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.28.0',date:'2026-12-20',title:'Entre as linhas',changes:[
+    'A defesa sobe com a bola. Quando um zagueiro sai para pressionar, o companheiro cobre o centro.',
+    'O pivô disputa espaço com o marcador, o falso 9 recua e os mais rápidos atacam as costas da zaga em diagonal.',
+    'Na área, o jogador procura o chute ou o passe para quem chega livre. Sem ângulo, pode rolar para trás.',
+    'Os atacantes ajustam a corrida pela linha de impedimento. Vale a posição no toque, inclusive em rebotes de defesa.'
+  ]},
   {version:'0.27.0',date:'2026-12-20',title:'Da saída de bola à final',changes:[
     'Menos desarmes seguidos, passes mais seguros no campo de defesa e rivais à distância nas cobranças.',
     'Ritmo mais natural, bola em escala no 3D e goleiros com as duas luvas na bola.',

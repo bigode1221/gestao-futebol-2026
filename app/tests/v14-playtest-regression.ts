@@ -187,7 +187,7 @@ assert(unmarked > 200);
 assert(clean / unmarked >= .86 && clean / unmarked <= .97, `Passes curtos livres: ${clean}/${unmarked}`);
 assert(completed / attempted > .68, `Passes totais: ${completed}/${attempted}`);
 assert(goals / sample.length >= 1.5 && goals / sample.length <= 4.5, `Gols: ${goals}/${sample.length}`);
-assert.equal(GAME_VERSION, '0.27.0');
+assert.equal(GAME_VERSION, '0.28.0');
 assert.deepEqual(CHANGELOG.slice(-4).map(x => x.version), ['0.13.0', '0.12.0', '0.11.0', '0.10.17']);
 assert.equal(createHash('sha256').update(JSON.stringify(CHANGELOG.slice(-4))).digest('hex'),
   'fd6bdc175f1bb0947717e4e8e736a263e6240ce41172b2b20275db02668c07a8');
