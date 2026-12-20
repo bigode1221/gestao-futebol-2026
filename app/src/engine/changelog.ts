@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.29.0',date:'2026-12-20',title:'Bola de pé em pé',changes:[
+    'O time solta a bola mais cedo e busca apoios curtos. No ataque, o domínio e a pressão influenciam o passe rápido.',
+    'Os atacantes começam a diagonal mais cedo e podem errar o tempo da arrancada.',
+    'A distância pesa na mira do chute. A defesa do goleiro leva em conta o ângulo, o posicionamento e o tempo de reação.',
+    'Desarmes e finalizações foram ajustados com base nas médias do Brasileirão de 2026.'
+  ]},
   {version:'0.28.0',date:'2026-12-20',title:'Entre as linhas',changes:[
     'A defesa sobe com a bola. Quando um zagueiro sai para pressionar, o companheiro cobre o centro.',
     'O pivô disputa espaço com o marcador, o falso 9 recua e os mais rápidos atacam as costas da zaga em diagonal.',
