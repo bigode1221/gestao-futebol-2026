@@ -9,7 +9,7 @@ export async function previewPlays(){
   const home=save.clubs.find(c=>c.id===fixture.homeClubId)!;
   const away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
   const match=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
-  match.rngSeed=128;
+  match.rngSeed=141;
   for(const tactic of [match.homeTactic,match.awayTactic]){
     tactic.inPossession.crossType='flutuados';
     tactic.inTransition.gkDistribution='curto_zagueiros';

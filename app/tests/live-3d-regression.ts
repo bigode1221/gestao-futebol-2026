@@ -12,8 +12,11 @@ async function test(){
       const depth=.11*height/(2.5*Math.tan(fov*Math.PI/360));
       const near=ballScreenRadius(height,depth-.01,fov);
       const far=ballScreenRadius(height,depth+.01,fov);
-      assert(near.radius>=far.radius && far.radius>2.4 && near.radius-far.radius<.01);
-      assert(ballScreenRadius(height,120,fov).radius>2.4);
+      assert(near.radius>=far.radius && far.radius>=far.physical && far.radius<1.45 && near.radius-far.radius<.01);
+      const distant=ballScreenRadius(height,120,fov);
+      assert(distant.radius>=1 && distant.radius<=Math.max(1.35,distant.physical*1.1));
+      const close=ballScreenRadius(height,5,fov);
+      assert(Math.abs(close.radius-close.physical)<.05);
     }
   }
   const {match,clips}=await previewPlays();

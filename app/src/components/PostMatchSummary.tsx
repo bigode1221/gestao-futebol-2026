@@ -27,7 +27,7 @@ export function PostMatchSummary({clips,save,onScout,match,home,away,userClubId,
  const avatar=(e:MatchEvent)=>{const p=players.get(e.playerId??'');return p?<PlayerAvatar player={{...p,customPhotoUrl:undefined}} jerseyColor={e.teamId===home.id?match.homeColor:match.awayColor} size={28}/>:null;};
  const report = buildPostMatchTacticalReport(match, userClubId);
  const compLabel = match.competition==='cup'
-   ? `Copa Nacional · ${match.cupStage??'Mata-mata'}`
+   ? `Copa Nacional · ${match.cupStage??'Mata-mata'}${match.cupLeg===1?' · Ida':match.cupLeg===2?' · Volta · Agregado '+(match.homeGoals+(match.priorHome??0))+'–'+(match.awayGoals+(match.priorAway??0)):''}`
    : match.competition==='continental'
      ? `${match.continentalTier==='sul_americana'?'Sul-Continental':'Libertadores Continental'} · ${match.continentalStage??'Grupos'}`
      : `Campeonato · ${match.round}ª rodada`;

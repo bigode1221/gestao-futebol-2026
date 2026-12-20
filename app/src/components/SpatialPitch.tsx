@@ -282,13 +282,13 @@ export function SpatialPitch(props: Props) {
             if(ref){ctx.fillStyle='#111827';ctx.strokeStyle='#fef08a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X(ref.x, ref.y),Y(ref.y),5,0,Math.PI*2);ctx.fill();ctx.stroke();}
             ctx.fillStyle = 'rgba(0,0,0,.38)';
             ctx.beginPath();
-            ctx.ellipse(x, y + 1, 3.5, 2.5, 0, 0, Math.PI * 2);
+            ctx.ellipse(x, y + 1, Math.max(2,r*.31), Math.max(1.4,r*.22), 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.fillStyle = '#fff';
             ctx.strokeStyle = '#111a17';
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.arc(x, y - Math.min(15, height * 3.2), Math.max(3, r * .42), 0, Math.PI * 2);
+            ctx.arc(x, y - Math.min(15, height * 3.2), Math.max(2, r * .30), 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
             raf = requestAnimationFrame(draw);

@@ -130,36 +130,39 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
     return (
       <div className="h-full grid grid-cols-12 gap-2 overflow-hidden">
         {pressCutscene && pendingPress && (
-          <CutsceneStage filmOptions={save.filmOptions} key={pendingPress.id} config={pressCutscene} coachAvatar={save.managerAvatar} coachName={save.managerName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={()=>onUpdateSave?.({...save,soundEnabled:!(save.soundEnabled??true)})} onDone={()=>{}} pressAction={pressDraft?.id===pendingPress.id?(pressDraft.rude?'rude':pressDraft.tone):undefined} conversationMood={pressDraft?.id===pendingPress.id?(pressDraft.tone==='provocar'?'pressured':pressDraft.tone==='confiante'?'confident':'neutral'):undefined} conversation={<div className="phase3-press-content space-y-2 text-white">
-            <div className="flex items-center gap-2"><div className="phase3-reporter-icon">{save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.initials??'IM'}</div><div className="min-w-0"><b className="block text-sm">{pendingPress.journalistName}</b><span className="text-[11px] text-sky-300">{pendingPress.outletName??save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.name??'Imprensa'}</span></div></div><div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{pendingPress.contextLabel}</div>
-            <div className="text-sm leading-snug font-medium">“{pendingPress.question}”</div>
-            {pressDraft?.id===pendingPress.id?<>
-              <blockquote className="rounded-lg bg-white/10 p-3 text-sm">
-                <b>{save.managerName} </b>“{pressReply(pendingPress,pressDraft.tone,pressDraft.rude)}”
-              </blockquote>
-              <div className="text-[11px] text-emerald-300">{getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').gain}</div>
-              <div className="text-[11px] text-rose-300">{pressDraft.rude?'Gesto obsceno ao vivo · Diretoria −8% · Rival motivado':getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').risk}</div>
-              <div className="flex gap-2">
-                <button className="flex-1 rounded bg-slate-700 p-2 text-xs" onClick={()=>setPressDraft(null)}>Escolher outra resposta</button>
-                <button className="flex-1 rounded bg-emerald-500 text-slate-950 font-bold p-2 text-xs" onClick={()=>{
+          <CutsceneStage filmOptions={save.filmOptions} key={pendingPress.id} config={pressCutscene} coachAvatar={save.managerAvatar} coachName={save.managerName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={()=>onUpdateSave?.({...save,soundEnabled:!(save.soundEnabled??true)})} onDone={()=>{}} pressAction={pressDraft?.id===pendingPress.id?(pressDraft.rude?'rude':pressDraft.tone):undefined} conversationMood={pressDraft?.id===pendingPress.id?(pressDraft.tone==='provocar'?'pressured':pressDraft.tone==='confiante'?'confident':'neutral'):undefined} conversation={<div className="dialogue-press">
+            <div className="dialogue-by"><b>{pendingPress.journalistName}</b>
+              <span>{pendingPress.outletName??save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.name??'Imprensa'}</span>
+              <small>{pendingPress.contextLabel.replace(/^🎙️?\s*/,'')}</small>
+            </div>
+            <p className="dialogue-quote">{pendingPress.question}</p>
+            {pressDraft?.id===pendingPress.id?<div aria-live="polite">
+              <blockquote>“{pressReply(pendingPress,pressDraft.tone,pressDraft.rude)}”</blockquote>
+              <div className="dialogue-impact"><span>{getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').gain}</span>
+                <span>{pressDraft.rude?'Gesto obsceno ao vivo · Diretoria −8% · Rival motivado':getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').risk}</span>
+              </div>
+              <div className="dialogue-pair">
+                <button onClick={()=>setPressDraft(null)}>Trocar resposta</button>
+                <button className="dialogue-confirm" onClick={()=>{
                   setPlayedPressIds(prev=>[...prev,pendingPress.id]);
                   onAnswerPress(pendingPress.id,pressDraft.tone,pressDraft.rude);
                   setPressDraft(null);
-                }}>Confirmar e encerrar coletiva</button>
+                }}>Confirmar e encerrar coletiva →</button>
               </div>
-            </>:<div className="grid grid-cols-2 gap-1.5">
-              {(['confiante','humilde','provocar','blindar'] as const).map(tone=>{
-                const info=getPressToneCardInfo(tone,pendingPress.contextKind??'equilibrado');
-                const reply=pressReply(pendingPress,tone);
-                return <button key={tone} className="rounded-lg border border-slate-500 bg-slate-900/85 p-2 text-left text-xs" onClick={()=>setPressDraft({id:pendingPress.id,tone})}>
-                  <b>{info.title}</b>{getPressRepeatLevel(save,tone)>0&&<span className="ml-2 text-amber-300">Repetido</span>}
-                  <span className="block text-[11px] text-slate-200">{reply}</span>
-                </button>;
-              })}
-              <button className="col-span-2 rounded-lg border border-rose-500/60 bg-rose-950/70 p-2 text-xs text-rose-100" onClick={()=>setPressDraft({id:pendingPress.id,tone:'provocar',rude:true})}>
-                <b>Sem filtro</b> · Palavrão e dedo do meio · Diretoria −8%
+            </div>:<>
+              <div className="dialogue-options">
+                {(['confiante','humilde','provocar','blindar'] as const).map(tone=>{
+                  const info=getPressToneCardInfo(tone,pendingPress.contextKind??'equilibrado');
+                  return <button key={tone} onClick={()=>setPressDraft({id:pendingPress.id,tone})}>
+                    {info.title.replace(/^[^\p{L}]+/u,'')}{getPressRepeatLevel(save,tone)>0&&<em> · Repetido</em>}
+                    <small>{pressReply(pendingPress,tone)}</small>
+                  </button>;
+                })}
+              </div>
+              <button className="dialogue-risk" onClick={()=>setPressDraft({id:pendingPress.id,tone:'provocar',rude:true})}>
+                Sem filtro · Palavrão e gesto obsceno · Diretoria −8%
               </button>
-            </div>}
+            </>}
           </div>}/>
         )}
         {/* Bancada 3D da Sala de Imprensa */}

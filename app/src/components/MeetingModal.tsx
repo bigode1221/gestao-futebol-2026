@@ -48,8 +48,8 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
   const [mood, setMood] = useState<'neutro' | 'feliz' | 'serio' | 'tenso'>('neutro');
   const [dialogue, setDialogue] = useState<string>(
     save.seasonYear === 2026
-      ? `Bem-vindo ao ${userClub.name}, ${save.managerName}! Nossa meta oficial na ${save.leagueName} é "${save.seasonObjective.label}", com caixa inicial de R$ ${userClub.budgetMillions}M. O que acha dos termos?`
-      : `Início da Temporada ${save.seasonYear}, ${save.managerName}! Precisamos alinhar a meta ("${save.seasonObjective.label}") e o orçamento de R$ ${userClub.budgetMillions}M.`
+      ? `Bem-vindo ao ${userClub.name}, ${save.managerName}! O que acha da nossa proposta para esta temporada?`
+      : `${save.managerName}, vamos acertar a meta e o orçamento de ${save.seasonYear}?`
   );
 
   const canFireOnRenewal = save.seasonYear > 2026 && save.boardConfidence < 45;
@@ -234,10 +234,35 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
   const finalBudgetDisplay = Number((userClub.budgetMillions + budgetDelta).toFixed(1));
   const previewBoardConf = Math.max(20, Math.min(100, save.boardConfidence + confDelta));
 
-  const content = (
-    <div className={scene?"phase3-press-content w-full":"fixed inset-0 z-50 bg-[#050811]/92 flex items-center justify-center p-2.5"}>
+  const sign=()=>onComplete({
+    objective:{...objective,negotiated:true},budgetDeltaM:budgetDelta,boardConfidenceDelta:confDelta,
+    fanConfidenceDelta:ruptured&&!firedOnRenewal?-8:0,moraleDelta:ruptured&&!firedOnRenewal?-4:0,
+    ruptureTriggered:ruptured,activateProbation:ruptured&&!firedOnRenewal,firedOnRenewal,
+  });
+  const content = scene?<div className="dialogue-board">
+    <div className="dialogue-by"><ClubBadge club={userClub} size={24}/><b>{userClub.presidentName}</b>
+      <span>Presidente · {save.seasonYear}</span>
+      <small title={patienceStage.label}>Paciência <b style={{color:patience<35?'#ff8e93':undefined}}>{patience}%</b></small>
+    </div>
+    <p className="dialogue-quote" aria-live="polite">{dialogue}</p>
+    <div className="dialogue-metrics">
+      <span>Meta <b>{objective.label}{objective.youthFocusPromised?' + base':''}</b></span>
+      <span>Caixa <b>R$ {finalBudgetDisplay.toLocaleString('pt-BR')} mi</b></span>
+      <span>Confiança <b>{previewBoardConf}%</b></span>
+    </div>
+    {ruptured?<p className="dialogue-warning">{firedOnRenewal?'A diretoria encerrou a negociação.':
+      'Acordo sob pressão · Torcida −8% · Moral −4 · Obras suspensas por 5 rodadas · Meta de 8 pontos'}</p>:
+    <div className="dialogue-options">
+      <button onClick={handlePromiseHigherGoal} disabled={higherPromised||objective.goalType==='titulo'}>Subir a meta<small>+20% no caixa</small></button>
+      <button onClick={handleAskMoreBudgetSameGoal} disabled={budgetTries>=3}>Pedir mais verba<small>Barganha de {power.pct}% · {3-budgetTries} tentativas</small></button>
+      <button onClick={handleAskEasierGoal} disabled={easeTried||objective.goalType==='permanencia'}>Reduzir a meta<small>−10% no caixa</small></button>
+      <button onClick={handleProposeYouthProject} disabled={youthTried||objective.youthFocusPromised}>Apostar na base<small>Priorizar os jovens</small></button>
+    </div>}
+    <button className="dialogue-confirm" onClick={sign}>{firedOnRenewal?'Encerrar ciclo e ver propostas':ruptured?'Assinar sob pressão':'Assinar acordo e iniciar temporada'} <span aria-hidden>→</span></button>
+  </div>:(
+    <div className="fixed inset-0 z-50 bg-[#050811]/92 flex items-center justify-center p-2.5">
       <div
-        className={`w-full ${scene?"bg-[#0F172A]/85":"max-w-4xl max-h-[96vh] overflow-y-auto bg-[#0F172A]/90"} border rounded-xl flex flex-col ${
+        className={`w-full max-w-4xl max-h-[96vh] overflow-y-auto bg-[#0F172A]/90 border rounded-xl flex flex-col ${
           ruptured ? 'border-rose-500/80' : patience <= 34 ? 'border-orange-500/70' : 'border-slate-700'
         }`}
       >
@@ -290,7 +315,7 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
         </div>
 
         {/* Palco + Balão de Diálogo + Negociação */}
-        <div className={scene?"p-2":"p-3 grid grid-cols-12 gap-3 items-center"}>
+        <div className="p-3 grid grid-cols-12 gap-3 items-center">
           {!scene&&<div className="col-span-3 flex flex-col items-center gap-1">
             <Avatar3D
               config={userClub.presidentAvatar}
@@ -311,7 +336,7 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
             </div>
           </div>}
 
-          <div className={scene?"space-y-1.5":"col-span-6 space-y-2"}>
+          <div className="col-span-6 space-y-2">
             <div
               className={`bg-[#090D16] border rounded-xl p-2.5 text-[11.5px] text-slate-100 leading-snug shadow-inner ${
                 ruptured ? 'border-rose-500/70' : patience <= 34 ? 'border-orange-500/60' : 'border-emerald-500/40'
@@ -406,18 +431,7 @@ export const BoardMeetingModal: React.FC<BoardMeetingModalProps> = ({ save, user
             )}
 
             <button
-              onClick={() =>
-                onComplete({
-                  objective: { ...objective, negotiated: true },
-                  budgetDeltaM: budgetDelta,
-                  boardConfidenceDelta: confDelta,
-                  fanConfidenceDelta: ruptured && !firedOnRenewal ? -8 : 0,
-                  moraleDelta: ruptured && !firedOnRenewal ? -4 : 0,
-                  ruptureTriggered: ruptured,
-                  activateProbation: ruptured && !firedOnRenewal,
-                  firedOnRenewal,
-                })
-              }
+              onClick={sign}
               className={`w-full py-2 px-3 rounded-lg text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer transition ${
                 firedOnRenewal
                   ? 'bg-rose-600 hover:bg-rose-500 text-white'
@@ -507,9 +521,16 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
     description: 'Fazer no mínimo 6 pontos nos próximos 3 jogos para permanecer no cargo.',
   };
 
-  const content = (
-    <div className={scene?"phase3-press-content w-full":"fixed inset-0 z-50 bg-[#050811]/92 flex items-center justify-center p-3"}>
-      <div className={`w-full ${scene?"":"max-w-3xl"} bg-[#130D14] border-2 border-rose-500/70 rounded-2xl overflow-hidden shadow-2xl`}>
+  const content = scene?<div>
+    <div className="dialogue-by"><ClubBadge club={userClub} size={24}/><b>{challenge.source}</b><span>{userClub.name}</span></div>
+    <p className="dialogue-quote">Precisamos de 6 pontos nos próximos 3 jogos. Você assume o compromisso, {save.managerName}?</p>
+    <div className="dialogue-pair">
+      <button onClick={onResign}>Pedir demissão<small>Encerrar o ciclo e ouvir propostas</small></button>
+      <button className="dialogue-confirm" onClick={()=>onAcceptChallenge(challenge)}>Assumir a responsabilidade<small>Se a meta não for cumprida, você perde o cargo</small></button>
+    </div>
+  </div>:(
+    <div className="fixed inset-0 z-50 bg-[#050811]/92 flex items-center justify-center p-3">
+      <div className={`w-full max-w-3xl max-h-full overflow-y-auto bg-[#130D14] border-2 border-rose-500/70 rounded-2xl shadow-2xl`}>
         <div className="px-3.5 py-2 bg-rose-950/60 border-b border-rose-500/40 flex items-center justify-between gap-2 flex-wrap">
           <div className="text-xs font-black uppercase text-rose-300 flex items-center gap-2">
             <AlertTriangle className="w-4 h-4" />
@@ -520,7 +541,7 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
           </span>
         </div>
 
-        <div className={scene?"p-2":"p-4 grid grid-cols-12 gap-4 items-center"}>
+        <div className="p-4 grid grid-cols-12 gap-4 items-center">
           {!scene&&<div className="col-span-4 flex flex-col items-center gap-1.5">
             <Avatar3D
               config={torcidaAvatar}
@@ -538,7 +559,7 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
             <div className="text-xs font-extrabold text-rose-300">{challenge.source==='Torcida Organizada'?`Líder da Organizada (${userClub.shortName})`:'Representante da diretoria'}</div>
           </div>}
 
-          <div className={scene?"space-y-2":"col-span-8 space-y-3"}>
+          <div className="col-span-8 space-y-3">
             <div className="bg-[#090D16] border border-rose-500/40 rounded-xl p-3.5 text-xs text-slate-100 leading-relaxed">
               &ldquo;Mister {save.managerName}, {challenge.source==='Torcida Organizada'?'viemos ao treino cobrar uma reação. A arquibancada perdeu a paciência!':'a diretoria exige uma reação.'} A campanha está muito abaixo do que o{' '}
               <strong>{userClub.name}</strong> merece. A meta de recuperação é clara: ou você entrega{' '}

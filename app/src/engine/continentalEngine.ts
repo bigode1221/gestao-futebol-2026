@@ -3,6 +3,7 @@ import { addDays } from './clubWeek';
 import { hashSeed } from './cutscene/scenes';
 import { assignFixtureTimes, fixtureKickoff } from './fixtureTime';
 import { hydrateForeignClubForMatch } from './internationalMarket';
+import {regionalClub} from './nationalCup';
 import { hydrateWorldClub } from './worldDivisions';
 import { simulateFullMatchFast } from './matchEngine';
 import { recordMoney } from './phase2Finance';
@@ -117,7 +118,7 @@ function lookupMeta(save: GameSave, clubId: string): Omit<ContinentalParticipant
     };
   }
   for (const divId of ['A', 'B', 'C'] as const) {
-    const wc = save.world?.divisions[divId].clubs.find(c => c.id === clubId);
+    const wc = save.world?.divisions[divId].clubs.find(c => c.id === clubId) ?? regionalClub(clubId);
     if (wc) {
       return {
         clubId: wc.id, name: wc.name, shortName: wc.shortName,
@@ -145,6 +146,8 @@ export function resolveContinentalClub(save: GameSave, clubId: string): Club | n
     const wc = save.world?.divisions[divId].clubs.find(c => c.id === clubId);
     if (wc) return hydrateWorldClub(wc, hashSeed(wc.id) % 50, save.seasonYear);
   }
+  const regional=regionalClub(clubId);
+  if(regional)return hydrateWorldClub(regional,hashSeed(clubId)%50,save.seasonYear);
   const fc = save.world?.foreignClubs.find(c => c.id === clubId);
   if (fc) return hydrateForeignClubForMatch(fc, save.seasonYear);
   return null;

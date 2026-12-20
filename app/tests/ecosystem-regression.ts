@@ -124,5 +124,5 @@ assert(clubOf(updated).players.some(p=>p.recentMinutes));
 const secondSeason=startNextSeason(updated);
 assert.equal(secondSeason.payroll?.through,secondSeason.currentDateIso);
 assert(secondSeason.financeHistory.filter(e=>e.label==='Folha salarial mensal').length>=11);
-assert.equal(CHANGELOG[0].version,'0.26.0');
+assert.equal(CHANGELOG[0].version,'0.27.0');
 console.log(JSON.stringify({status:'PASS',feb,highLine:h.lineSum/h.lineSamples,lowLine:l.lineSum/l.lineSamples,short,direct,rounds:2,medical:true,plays:true}));

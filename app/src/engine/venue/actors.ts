@@ -56,7 +56,7 @@ function touchPosition(a:MatchMicroStep|undefined,b:MatchMicroStep|undefined,mat
 // Instantes relativos ao quadro de soltura. A mesma curva posiciona a luva e a bola.
 function throwingArm(t:number):V3 {
   const keys=[
-    [-2,.105,1.24,.33],[-1,.38,1.4,-.29],[-.48,.36,1.88,-.19],
+    [-2,.173,1.24,.354],[-1,.38,1.4,-.29],[-.48,.36,1.88,-.19],
     [0,.27,1.78,.43],[.78,.17,1.23,.59],[1.8,.32,.9,.13]
   ];
   for(let i=1;i<keys.length;i++){
@@ -185,8 +185,9 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
       const t=p.handPhase,[u,y,v]=throwingArm(Math.min(0,t));
       const releasing=b?.ballAction?.kind==='throw';
       const weight=t>0?Math.max(0,1-t):held===p.id&&!releasing&&b?.ballAction?.kind!=='hold'&&b?1-f:1;
-      contact(u-.105*Math.min(1,Math.max(0,-1-t)),y,v+.062,weight,t>0?p.contact?.frame:weight<1?a:undefined);
+      contact(u-.173*Math.min(1,Math.max(0,-1-t)),y,v+.038,weight,t>0?p.contact?.frame:weight<1?a:undefined);
     }else if(b?.ballAction?.kind==='hold'&&b.ballAction.playerId===p.id){
+      p.handPhase=-2;
       contact(0,1.24,.392,f,b);
     }
     if(p.contact&&p.handPhase===undefined){
@@ -384,7 +385,7 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
     if(handling){
       const t=p.handPhase!, [u,y,v]=throwingArm(t);
       const open=Math.max(0,Math.min(1,(t+2)*1.3));
-      hand=side>0?point(u,y,v):point(-.105-.43*open,1.24+.1*open,.33-.08*open);
+      hand=side>0?point(u,y,v):point(-.173-.36*open,1.24+.1*open,.354-.1*open);
       elbow=side>0?point(.31+.13*open,y-.22+(1.24-y)*.28,v*.52-.06)
         :point(-.32-.08*open,1.07+.14*open,.08);
     }

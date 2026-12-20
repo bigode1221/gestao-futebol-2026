@@ -119,6 +119,9 @@ export interface LiveMatchState {
   fixtureId: string;
   competition: Fixture['competition'];
   cupStage?: Fixture['cupStage'];
+  cupLeg?: 1|2;
+  priorHome?:number;
+  priorAway?:number;
   continentalTier?: Fixture['continentalTier'];
   continentalStage?: Fixture['continentalStage'];
   isDerby: boolean;
@@ -684,6 +687,7 @@ export function createLiveMatch(
     bonusPct:options?.bonusM?Math.min(5,options.bonusM/Math.max(1,userClub?.budgetMillions??1)*100):0,
     competition: fixture.competition ?? 'league',
     cupStage: fixture.cupStage,
+    cupLeg:fixture.cupLeg,priorHome:fixture.priorHome,priorAway:fixture.priorAway,
     continentalTier: fixture.continentalTier,
     continentalStage: fixture.continentalStage,
     isDerby,
@@ -1746,7 +1750,7 @@ function stepLegacyMinute(
 
   if (state.minute >= 90) {
     const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
-    if (isKnockout && state.homeGoals === state.awayGoals) {
+    if (isKnockout && needsShootout(state)) {
       state.needsPenalties = true;
       state.finished = false;
       state.phaseLabel = '⚖️ Empate no mata-mata! Vamos para a DISPUTA DE PÊNALTIS!';
@@ -1865,12 +1869,16 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
   }
   if(state.minute>=90){
     const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
-    state.needsPenalties=isKnockout&&state.homeGoals===state.awayGoals;
+    state.needsPenalties=isKnockout&&needsShootout(state);
     state.finished=!state.needsPenalties;
     state.events.push({minute:90,type:'fulltime',text:state.needsPenalties?'Empate: disputa de pênaltis':`Fim de jogo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:90,kind:'fulltime',title:state.needsPenalties?'PÊNALTIS':'FIM DE JOGO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#10B981'};
   }
   return state;
+}
+
+export function needsShootout(state: Pick<LiveMatchState,'homeGoals'|'awayGoals'|'cupLeg'|'priorHome'|'priorAway'>){
+  return state.cupLeg!==1 && state.homeGoals+(state.priorHome??0)===state.awayGoals+(state.priorAway??0);
 }
 
 function penaltyAudit(state:LiveMatchState|undefined,side:'home'|'away',trace:ProbabilityTrace,roll:number,scored:boolean,taker?:Player,keeper?:Player){

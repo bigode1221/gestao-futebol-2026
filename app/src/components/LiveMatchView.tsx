@@ -615,7 +615,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           {match.competition === 'cup' && (
             <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-black inline-flex items-center gap-1 whitespace-nowrap">
               <Trophy className="w-3 h-3" />
-              COPA • {match.cupStage}
+              COPA • {match.cupStage}{match.cupLeg===1?' · Ida':match.cupLeg===2?' · Volta · Ag. '+(match.homeGoals+(match.priorHome??0))+'–'+(match.awayGoals+(match.priorAway??0)):''}
             </span>
           )}
           <div className="text-xl font-black text-white bg-[#090D16] border border-slate-700 px-3.5 py-0.5 rounded-xl tracking-wider whitespace-nowrap">
@@ -1199,7 +1199,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         <div className="live-command-group">
           {!match.finished?<>
             <button className="live-play" disabled={match.needsPenalties||replayOpen} onClick={()=>setPaused(p=>!p)}>{paused?(match.isHalftime?'2º tempo':'Retomar'):'Pausar'}</button>
-            <select aria-label="Velocidade de reprodução" value={speedMode} onChange={e=>setSpeedMode(e.target.value as SpeedMode)}>{(['normal','rapido','ultra'] as SpeedMode[]).map(mode=><option key={mode} value={mode}>{MATCH_TIMING[mode].label}</option>)}</select>
+            <select aria-label="Velocidade de reprodução" value={speedMode} onChange={e=>setSpeedMode(e.target.value as SpeedMode)}>{(['real','normal','rapido','ultra'] as SpeedMode[]).map(mode=><option key={mode} value={mode}>{MATCH_TIMING[mode].label}</option>)}</select>
             <button type="button" aria-label="Alternar câmera do campo" aria-pressed={camera==='3d'} disabled={cameraFailed} onClick={()=>setCamera(camera==='2d'?'3d':'2d')}>{camera==='2d'?'Ver em 3D':'Voltar ao 2D'}</button>
             <details className="live-more"><summary>Mais</summary><div className="live-more-menu"><StadiumSound m={match} muted={!filmSound||paused||!!scene||replayOpen||match.isHalftime||match.finished}/><label className="flex gap-2 items-center"><input type="checkbox" checked={autoGoalReplay} onChange={e=>onAutoGoalReplayChange(e.target.checked)}/> Replay automático de gols</label><label>Postura<select disabled={match.needsPenalties||replayOpen} value={userTactic.mentality} onChange={e=>handleLiveMentality(e.target.value as Mentality)}>{(['muito_defensiva','defensiva','equilibrada','positiva','ofensiva','muito_ofensiva'] as Mentality[]).map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</select></label><button disabled={match.needsPenalties||replayOpen} onClick={handleSkipChunk}>{skipLabel}</button><button disabled={match.needsPenalties||replayOpen} onClick={()=>{if(window.confirm('Simular o restante da partida sem acompanhar os lances?'))handleSimulateRest()}}>Simular restante</button></div></details>
           </>:<><button onClick={()=>setRatingsOpen(true)}>Notas / MVP</button><button className="live-play" onClick={()=>onFinishMatch({...match,matchMoments:shownMoments.current})}>Concluir partida</button></>}

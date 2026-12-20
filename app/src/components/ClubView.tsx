@@ -315,7 +315,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
     const contracts=userClub.players.filter(p=>filterContract(p,contractFilter)).sort((a,b)=>contractSort==='Força'?b.overall-a.overall:contractSort==='Salário'?b.wageWeekly-a.wageWeekly:contractMonths(a,save)-contractMonths(b,save));
     const page = Math.min(marketPage, Math.max(0, Math.ceil(marketPlayers.length/30)-1));
     return (
-      <div className="h-full flex flex-col gap-2 overflow-hidden">
+      <div className="club-market h-full flex flex-col gap-2 overflow-y-auto">
         <div className="bg-[#111929] border border-slate-800 rounded-xl px-2.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-1.5">
             <button
@@ -408,6 +408,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
               </div>
             </div>
           )}
+          <div className="market-grid-scroll">
           {marketMode==='intl'?(()=>{
             const foreignClubs=save.world?.foreignClubs??[];
             const filteredForeign=foreignClubs.filter(fc=>intlRegion==='Todos'||fc.marketRegion===intlRegion);
@@ -590,6 +591,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
               </tbody>
             </table>
           )}
+          </div>
         </div>
       </div>
     );

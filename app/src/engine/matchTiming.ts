@@ -1,4 +1,4 @@
-export type SpeedMode = 'normal' | 'rapido' | 'ultra';
+export type SpeedMode = 'real' | 'normal' | 'rapido' | 'ultra';
 
 export const MATCH_TIMING: Record<
   SpeedMode,
@@ -10,17 +10,24 @@ export const MATCH_TIMING: Record<
     slowMoMultiplier: number;
   }
 > = {
+  real: {
+    label: 'Tempo real',
+    shortLabel: 'Real',
+    msPerMinute: 18000,
+    transitionMs: 120,
+    slowMoMultiplier: 1,
+  },
   normal: {
-    label: '0.5x Cadenciado',
+    label: 'Cadenciado',
     shortLabel: '0.5x',
-    msPerMinute: 7200, // 18 segundos ativos condensados em 7,2 s de apresentação.
+    msPerMinute: 10800, // 18 segundos ativos, com câmera mais lenta nos lances decisivos.
     transitionMs: 100,
     slowMoMultiplier: 1.5,
   },
   rapido: {
-    label: '1x Dinâmico',
+    label: 'Dinâmico',
     shortLabel: '1x',
-    msPerMinute: 3600,
+    msPerMinute: 5400,
     transitionMs: 50,
     slowMoMultiplier: 1.4,
   },

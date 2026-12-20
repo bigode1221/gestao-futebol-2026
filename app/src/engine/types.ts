@@ -527,7 +527,10 @@ export interface MatchTeamStats {
 export interface Fixture {
   id: string;
   competition: 'league' | 'cup' | 'continental';
-  cupStage?: 'Oitavas' | 'Quartas' | 'Semifinal' | 'Final';
+  cupStage?: import('./nationalCup').CupStage;
+  cupLeg?: 1 | 2;
+  priorHome?: number;
+  priorAway?: number;
   continentalTier?: 'libertadores' | 'sul_americana';
   continentalStage?: 'Grupos' | 'Quartas' | 'Semifinal' | 'Final';
   groupName?: 'A' | 'B' | 'C' | 'D';
@@ -804,6 +807,7 @@ export interface GameSave {
   bonuses?: Record<string,number>;
   scoutAssignments?: import("./phase2Market").ScoutAssignment[];
   cupFixtures: Fixture[];
+  cupEntries?: string[];
   cupChampionClubId?: string | null;
   youthIntakeDoneSeason?: number;
   activePackMeta: CommunityPackMeta;

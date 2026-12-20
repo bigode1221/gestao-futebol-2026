@@ -3,7 +3,8 @@ import { project, type V3 } from './mesh';
 // Raio em pixels CSS. A projeção da esfera tende suavemente ao mínimo legível.
 export function ballScreenRadius(height:number, depth:number, fov:number) {
   const physical = .11 * height / (2 * depth * Math.tan(fov * Math.PI / 360));
-  const minimum = Math.min(3.65, 2.12 + height * .0019);
+  // Esfera de 22 cm. Só reforça o contraste perto do limite de um pixel.
+  const minimum = 1.05;
   return { physical, radius: (physical ** 4 + minimum ** 4) ** .25 };
 }
 
@@ -40,7 +41,7 @@ export function drawMatchBall(ctx:CanvasRenderingContext2D, matrix:Float32Array,
   ctx.globalAlpha=Math.min(1,Math.max(0,(5.4-physical)/2.25));
   ctx.translate(x,y);
   ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);
-  ctx.lineWidth=1.05;ctx.strokeStyle='#102220';ctx.stroke();
+  ctx.lineWidth=Math.min(.85,r*.32);ctx.strokeStyle='#102220';ctx.stroke();
   const gloss=ctx.createRadialGradient(-.3*r,-.4*r,.08*r,0,0,r);
   gloss.addColorStop(0,'#ffffff');gloss.addColorStop(.63,'#fffef0');gloss.addColorStop(1,'#bdc9ca');
   ctx.fillStyle=gloss;ctx.fill();

@@ -328,7 +328,7 @@ export function recordUserMatchMemory(save: GameSave, fixture: Fixture, userClub
     } else {
       riv.draws += 1;
     }
-    const isKnockout = fixture.competition === 'cup' || (fixture.competition === 'continental' && fixture.continentalStage !== 'Grupos');
+    const isKnockout = (fixture.competition === 'cup' && fixture.cupLeg!==1) || (fixture.competition === 'continental' && fixture.continentalStage !== 'Grupos');
     if (isKnockout) {
       riv.cupEliminations += 1;
       riv.heat = Math.min(100, riv.heat + 16);

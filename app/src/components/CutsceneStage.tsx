@@ -532,7 +532,7 @@ export function renderCutsceneFrame(params: {
   const z = dialogue ? Math.min(cover, w / (sidePress ? 410 : 550)) : cover;
   if (z < cover) rect(c, 0, 0, w, h, '#070d19');
   c.save();
-  c.translate(w / 2, h / 2);
+  c.translate(w / 2, dialogue ? Math.max(h/2,h*.27+80*z) : h/2);
   c.scale(z, z);
   c.translate(-480, -270);
   c.lineCap = 'round';
@@ -971,32 +971,25 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
     venue,
   ]);
 
-  const lateralHud = ready && hasConversation;
-  const lowerTag = config.id === 'press_arrival' ? '● AO VIVO' : '● REUNIÃO';
-  const lowerLabel =
-    config.id === 'press_arrival'
-      ? `SALA DE IMPRENSA · ${coachName}`
-      : config.id === 'board_arrival'
-        ? `SALA DA PRESIDÊNCIA · ${presidentName ? `${presidentName} & ${coachName}` : coachName}`
-        : `${config.title.toUpperCase()} · ${coachName}`;
-
+  const dialogueHud = ready && hasConversation;
+  const lowerTag=config.id==='press_arrival'?'Ao vivo':config.id==='board_arrival'?'Diretoria':'Reunião';
   const [speaker, caption] = sceneCaption(config, coachName, brand.name ?? brand.shortName, secondBeat, presidentName);
   return (
     <div
-      className={`fixed inset-0 z-[120] overflow-hidden select-none bg-black text-white grid place-items-center ${lateralHud ? 'phase3-press-layout' : ''}`}
+      className={`fixed inset-0 z-[120] overflow-hidden select-none bg-black text-white grid place-items-center ${dialogueHud ? 'phase3-press-layout' : ''}`}
       style={{ touchAction: 'manipulation' }}
       role="region"
       aria-label={config.title}
     >
       <div
-        className={lateralHud ? 'phase3-press-canvas absolute' : 'relative overflow-hidden'}
-        style={lateralHud ? undefined : { width: 'min(100vw, 177.77dvh)', containerType: 'inline-size' }}
+        className={dialogueHud ? 'phase3-press-canvas absolute' : 'relative overflow-hidden'}
+        style={dialogueHud ? undefined : { width: 'min(100vw, 177.77dvh)', containerType: 'inline-size' }}
       >
         <canvas
           ref={ref}
           width={960}
           height={540}
-          className={`block w-full ${lateralHud ? 'h-full' : 'aspect-video h-auto'}`}
+          className={`block w-full ${dialogueHud ? 'h-full' : 'aspect-video h-auto'}`}
           aria-hidden
         />
         {!ready && (
@@ -1016,15 +1009,8 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
       </div>
       {ready && hasConversation && (
         <>
-          <div className="phase3-press-lower">
-            <b>{lowerTag}</b>
-            <span>{lowerLabel}</span>
-          </div>
-          <div
-            className="phase3-press-header absolute top-0 flex justify-between items-center gap-2 px-3 py-1.5"
-            style={{ paddingTop: 'max(6px,env(safe-area-inset-top))' }}
-          >
-            <b className="text-xs tracking-wide truncate">{config.title}</b>
+          <div className="dialogue-bar">
+            <span><b data-live={config.id==='press_arrival'}>{lowerTag}</b>{config.title}</span>
             <button
               type="button"
               onClick={onToggleSound}
@@ -1034,10 +1020,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
               {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
           </div>
-          <div
-            className="phase3-press-panel absolute overflow-y-auto overscroll-contain px-3 pt-2"
-            style={{ paddingBottom: 'max(8px,env(safe-area-inset-bottom))' }}
-          >
+          <div className="dialogue-panel" key={pressAction??'question'} role="group" aria-label="Diálogo">
             {conversation}
           </div>
         </>

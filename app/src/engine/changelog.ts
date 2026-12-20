@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.27.0',date:'2026-12-20',title:'Da saída de bola à final',changes:[
+    'Menos desarmes seguidos, passes mais seguros no campo de defesa e rivais à distância nas cobranças.',
+    'Ritmo mais natural, bola em escala no 3D e goleiros com as duas luvas na bola.',
+    'A Copa Nacional reúne 126 times em nove fases. A Série A entra na quinta fase. A final é em jogo único.',
+    'Coletivas e reuniões com diálogo sobre a cena. Propostas no mercado com rolagem em telas menores.'
+  ]},
   {version:'0.26.0',date:'2026-12-20',title:'Da redação ao gramado',changes:[
     'O Jornal da Bola ganhou uma capa com escudos, placares, calendário, mercado e as tabelas das divisões.',
     'Em Social, a Caixa de entrada guarda pedidos, respostas, relatórios, propostas e coletivas por data. Busque por assunto ou remetente.',

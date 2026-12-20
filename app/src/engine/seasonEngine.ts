@@ -4,6 +4,7 @@ import {rememberMoment} from './moments';
 import {afterLegacyGame,generationStory,leagueSecured} from './legacyStories';
 import {homeStories,rememberExpansion} from './stadiumStories';
 import {travelScene, departureScenes, planTrip, hotelNight, farewell} from './careerScenes';
+import {startNationalCup,advanceNationalCup,cupClub,cupWinner,aggregate} from './nationalCup';
 import {hashSeed} from './cutscene/scenes';
 import { emptyPlayerActions } from './spatialMatch';
 import { addDays as addDaysIso, calendarDays, canBeSelected, advancePreparation, diagnose, playedMinutes, trainRole } from './clubWeek';
@@ -176,40 +177,9 @@ export function generateLeagueFixtures(clubs: Club[], seasonStartIso: string): F
   return assignFixtureTimes(fixtures);
 }
 
-/**
- * Gera Oitavas de Final da Copa Nacional (16 clubes, garantindo o clube do usuário!)
- */
-export function generateCupRoundOf16(clubs: Club[], userClubId: string, seasonStartIso: string): Fixture[] {
-  const userClub = clubs.find((c) => c.id === userClubId);
-  const others = clubs.filter((c) => c.id !== userClubId).sort((a, b) => b.reputation - a.reputation);
-  const participants = userClub ? [userClub, ...others.slice(0, Math.min(15, others.length))] : clubs.slice(0, 16);
-  const count = participants.length - (participants.length % 2);
-  const pool = participants.slice(0, count);
-
-  const fixtures: Fixture[] = [];
-  for (let i = 0; i < pool.length; i += 2) {
-    const flip=hashSeed(seasonStartIso+pool[i].id+pool[i+1].id)%2;
-    const home = pool[i+flip];
-    const away = pool[i+1-flip];
-    fixtures.push({
-      id: `cup-oitavas-${i / 2 + 1}`,
-      competition: 'cup',
-      cupStage: count <= 4 ? 'Semifinal' : count <= 8 ? 'Quartas' : 'Oitavas',
-      round: 4, // Oitavas acontecem após a rodada 3!
-      dateIso: addDaysIso(seasonStartIso, 18),
-      homeClubId: home.id,
-      awayClubId: away.id,
-      isDerby: home.rivalClubIds?.includes(away.id),
-      played: false,
-      homeGoals: 0,
-      awayGoals: 0,
-      events: [],
-    });
-  }
-  return assignFixtureTimes(fixtures);
-}
-
 function advanceCupBracketIfReady(save: GameSave): void {
+  if(save.cupEntries)return advanceNationalCup(save);
+  // Chaves da versão anterior que já tiveram resultados continuam até a final.
   const stages: Array<{ stage: NonNullable<Fixture['cupStage']>; nextStage?: NonNullable<Fixture['cupStage']>; nextRound: number }> = [
     { stage: 'Oitavas', nextStage: 'Quartas', nextRound: 8 },
     { stage: 'Quartas', nextStage: 'Semifinal', nextRound: 12 },
@@ -325,7 +295,7 @@ export function createNewGameSave(params: {
   const startIso = `${seasonYear}-04-12`;
   const preparationStart = addDaysIso(startIso, -6);
   const fixtures = generateLeagueFixtures(clubs, startIso);
-  const cupFixtures = generateCupRoundOf16(clubs, userClub.id, startIso);
+
   const socialAccounts = createInitialSocialAccounts(clubs);
   const socialPosts = createInitialSocialPosts(userClub, userClub.manager.name, activePackMeta.leagueName);
   const seasonObjective = getDefaultSeasonObjective(userClub);
@@ -388,7 +358,7 @@ export function createNewGameSave(params: {
         category: 'premio',
       },
     ],
-    cupFixtures,
+    cupFixtures: [],
     cupChampionClubId: null,
     activePackMeta,
     clubs,
@@ -407,6 +377,7 @@ export function createNewGameSave(params: {
     isCustomMod: Boolean(params.customPack),
     customPack: params.customPack,
   });
+  startNationalCup(save);
   const cont = generateContinentalSeason(save, startIso);
   save.continentalState = cont?.state;
   save.continentalFixtures = cont?.fixtures ?? [];
@@ -497,9 +468,8 @@ function postMatchAssessment(state: LiveMatchState, club: Club, date: string) {
 }
 
 function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture: Fixture): void {
-  const clubs=save.clubs;
-  const home = clubs.find((c) => c.id === state.homeClubId);
-  const away = clubs.find((c) => c.id === state.awayClubId);
+  const home = resolveContinentalClub(save,state.homeClubId);
+  const away = resolveContinentalClub(save,state.awayClubId);
   if (!home || !away) return;
 
   fixture.ratings={};
@@ -629,25 +599,49 @@ function queueNextPress(save:GameSave){
 
 // Processa a Copa na data real, inclusive quando só restam clubes da IA.
 // Se o técnico disputa a fase, a chave inteira fecha junto com sua partida.
-function playCupWithoutUser(save: GameSave, through: string) {
-  const due = save.cupFixtures.filter(f => !f.played && f.dateIso <= through && f.round <= save.currentRound);
-  if (!due.length || due.some(f => f.homeClubId === save.userClubId || f.awayClubId === save.userClubId)) return;
-  for (const f of due) {
-    const home = save.clubs.find(c => c.id === f.homeClubId);
-    const away = save.clubs.find(c => c.id === f.awayClubId);
-    if (!home || !away) continue;
-    const sim = simulateFullMatchFast(f, home, away, { leagueClubCount: save.clubs.length });
-    Object.assign(f, {
-      played: true, homeGoals: sim.homeGoals, awayGoals: sim.awayGoals,
-      penaltyHome: sim.penaltyHome, penaltyAway: sim.penaltyAway, events: sim.events,
-      homeStats: sim.homeStats, awayStats: sim.awayStats, attendance: sim.attendance,
-      stadiumCapacity: sim.stadiumCapacity, ticketRevenueM: sim.ticketRevenueM,
-    });
-    home.budgetMillions = Number((home.budgetMillions + sim.ticketRevenueM).toFixed(2));
-    applyMatchResultToClubs(sim, save, f);
-    compactCpuFixture(f);
+function simulateCupGame(save:GameSave,f:Fixture){
+  const active=save.clubs.some(c=>c.id===f.homeClubId||c.id===f.awayClubId);
+  if (!active) {
+    // As outras divisões usam os dados resumidos, sem criar 22 jogadores por partida.
+    const home=cupClub(save,f.homeClubId)!,away=cupClub(save,f.awayClubId)!;
+    const rng=createSeededRng(hashSeed(f.id+home.id+away.id));
+    const goals=(mean:number)=>{let n=0;for(let i=0;i<7;i++)if(rng()<mean/7)n++;return n;};
+    const edge=Math.max(-.85,Math.min(.85,(home.reputation-away.reputation)*.042));
+    f.homeGoals=goals(1.45+edge);
+    f.awayGoals=goals(1.12-edge);
+    const [h,a]=aggregate(f);
+    if(f.cupLeg!==1&&h===a){
+      const score=3+Math.floor(rng()*3);
+      const win=rng()<.5+edge*.1;
+      f.penaltyHome=win?score+1:score;
+      f.penaltyAway=win?score:score+1;
+    }
+    f.played=true;
+    return;
   }
+  const home=resolveContinentalClub(save,f.homeClubId)!;
+  const away=resolveContinentalClub(save,f.awayClubId)!;
+  const sim=simulateFullMatchFast(f,home,away,{leagueClubCount:save.clubs.length});
+  Object.assign(f,{played:true,homeGoals:sim.homeGoals,awayGoals:sim.awayGoals,
+    penaltyHome:sim.penaltyHome,penaltyAway:sim.penaltyAway,events:sim.events,
+    homeStats:sim.homeStats,awayStats:sim.awayStats,attendance:sim.attendance,
+    stadiumCapacity:sim.stadiumCapacity,ticketRevenueM:sim.ticketRevenueM});
+  home.budgetMillions=Number((home.budgetMillions+sim.ticketRevenueM).toFixed(2));
+  applyMatchResultToClubs(sim,save,f);
+  compactCpuFixture(f);
+}
+
+function playCupWithoutUser(save: GameSave, through: string) {
+  const due=save.cupFixtures.filter(f=>!f.played&&f.dateIso<=through&&f.round<=save.currentRound);
+  if(!due.length||due.some(f=>f.homeClubId===save.userClubId||f.awayClubId===save.userClubId))return;
+  for(const f of due)simulateCupGame(save,f);
   advanceCupBracketIfReady(save);
+}
+
+export function restoreNationalCup(save:GameSave) {
+  if(save.cupEntries||save.cupFixtures.some(f=>f.played))return;
+  startNationalCup(save);
+  playCupWithoutUser(save,save.currentDateIso);
 }
 
 function advanceClock(save: GameSave, target: string, fixture: Fixture, allowStop: boolean) {
@@ -840,25 +834,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
         f.awayStats = userLiveMatch.awayStats;
         applyMatchResultToClubs(userLiveMatch,nextSave,f);
         userFixtureCompleted = f;
-      } else {
-        const home = nextSave.clubs.find((c) => c.id === f.homeClubId);
-        const away = nextSave.clubs.find((c) => c.id === f.awayClubId);
-        if (home && away) {
-          const sim = simulateFullMatchFast(f, home, away,{leagueClubCount:nextSave.clubs.length});
-          f.played = true;
-          f.homeGoals = sim.homeGoals;
-          f.awayGoals = sim.awayGoals;
-          f.penaltyHome = sim.penaltyHome;
-          f.penaltyAway = sim.penaltyAway;
-          f.events = sim.events;
-          f.homeStats = sim.homeStats;
-          f.awayStats = sim.awayStats;
-          f.attendance=sim.attendance;f.stadiumCapacity=sim.stadiumCapacity;f.ticketRevenueM=sim.ticketRevenueM;
-          home.budgetMillions=Number((home.budgetMillions+sim.ticketRevenueM).toFixed(2));
-          applyMatchResultToClubs(sim,nextSave,f);
-          compactCpuFixture(f);
-        }
-      }
+      } else simulateCupGame(nextSave,f);
     }
     advanceCupBracketIfReady(nextSave);
   } else {
@@ -906,7 +882,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     if(!isUserHome){const host=nextSave.clubs.find(c=>c.id===userFixtureCompleted!.homeClubId);if(host)host.budgetMillions=Number((host.budgetMillions+userLiveMatch.ticketRevenueM).toFixed(2));}
     const myGoals = isUserHome ? userFixtureCompleted.homeGoals : userFixtureCompleted.awayGoals;
     const oppGoals = isUserHome ? userFixtureCompleted.awayGoals : userFixtureCompleted.homeGoals;
-    const isPenDecided = isCupMatch || (isContMatch && Boolean(userFixtureCompleted.continentalStage && userFixtureCompleted.continentalStage !== 'Grupos'));
+    const isPenDecided = (isCupMatch && userFixtureCompleted.penaltyHome!==undefined) || (isContMatch && Boolean(userFixtureCompleted.continentalStage && userFixtureCompleted.continentalStage !== 'Grupos'));
     const won =
       myGoals > oppGoals ||
       (myGoals === oppGoals &&
@@ -916,7 +892,8 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
           : (userFixtureCompleted.penaltyAway ?? 0) > (userFixtureCompleted.penaltyHome ?? 0)));
     const draw = myGoals === oppGoals && !isPenDecided;
     const pointsGained = won ? 3 : draw ? 1 : 0;
-    settleBonus(nextSave,userFixtureCompleted,won);
+    settleBonus(nextSave,userFixtureCompleted,userFixtureCompleted.cupLeg===2?
+      cupWinner(userFixtureCompleted)===userClub.id:won);
 
     // Etapa 4: Grava memória tática observada, relatório pós-jogo e histórico de carreira/rivalidades
     recordPostMatchTacticalMemory(nextSave, userFixtureCompleted, userLiveMatch);
@@ -1229,7 +1206,7 @@ export function startNextSeason(save: GameSave): GameSave {
   const userRank = finalStandings.findIndex(r => r.clubId === nextSave.userClubId) + 1;
   const userPoints = finalStandings[userRank - 1]?.points ?? 0;
   const champClub = nextSave.clubs.find(c => c.id === finalStandings[0]?.clubId);
-  const cupChamp = nextSave.cupChampionClubId ? nextSave.clubs.find(c => c.id === nextSave.cupChampionClubId) : undefined;
+  const cupChamp = nextSave.cupChampionClubId ? cupClub(nextSave,nextSave.cupChampionClubId) : undefined;
   const contLibChampId = nextSave.continentalState?.libertadores.championClubId;
   const contLibChampName = contLibChampId
     ? (nextSave.continentalState?.libertadores.participants.find(p => p.clubId === contLibChampId)?.name ?? undefined)
@@ -1331,11 +1308,10 @@ export function startNextSeason(save: GameSave): GameSave {
 
   nextSave.clubs.forEach(ensureClubShirtNumbers);
   nextSave.fixtures = generateLeagueFixtures(nextSave.clubs, startIso);
-  nextSave.cupFixtures = generateCupRoundOf16(nextSave.clubs, nextSave.userClubId, startIso);
   const nextCont = generateContinentalSeason(nextSave, startIso, prevSerieAStandings);
   nextSave.continentalState = nextCont?.state;
   nextSave.continentalFixtures = nextCont?.fixtures ?? [];
-  nextSave.cupChampionClubId = null;
+  startNationalCup(nextSave);
   reinforceRivals(nextSave);
   runAIFinancialGovernance(nextSave);
   queueNextPress(nextSave);

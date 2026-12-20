@@ -1,3 +1,4 @@
+import {NationalCupView} from './NationalCupView';
 import { MatchAuditHistory } from './MatchAuditView';
 import { BETA_ENGINE_AUDIT_ENABLED } from '../engine/matchAudit';
 import {fixtureKickoff} from '../engine/fixtureTime';
@@ -159,120 +160,7 @@ export const CompetitionsView: React.FC<CompetitionsViewProps> = ({ save, userCl
     );
   }
 
-  // SUB-ABA NOVA: COPA NACIONAL (CHAVEAMENTO MATA-MATA + PÊNALTIS!)
-  if (subTab === 'copa') {
-    const stages: Array<'Oitavas' | 'Quartas' | 'Semifinal' | 'Final'> = [
-      'Oitavas',
-      'Quartas',
-      'Semifinal',
-      'Final',
-    ];
-    const champion = save.cupChampionClubId ? clubMap.get(save.cupChampionClubId) : null;
-
-    return (
-      <div className="h-full bg-[#111929] border border-slate-800 rounded-xl p-3.5 flex flex-col overflow-hidden gap-2.5">
-        <div className="flex items-center justify-between shrink-0">
-          <div className="text-xs font-black uppercase text-amber-400 flex items-center gap-1.5">
-            <Trophy className="w-4 h-4" />
-            Copa Nacional {save.seasonYear} — Mata-Mata em Jogo Único (Empate vai aos Pênaltis!)
-          </div>
-          {champion ? (
-            <span className="px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-400 text-amber-300 text-xs font-black">
-              🏆 CAMPEÃO: {champion.name}
-            </span>
-          ) : (
-            <span className="text-[10px] text-slate-400">
-              Fases disputadas nas Rodadas 4 (Oitavas), 8 (Quartas), 12 (Semi) e 16 (Final)
-            </span>
-          )}
-        </div>
-
-        <div className="flex-1 grid grid-cols-4 gap-2.5 overflow-y-auto pr-1">
-          {stages.map((stage) => {
-            const list = save.cupFixtures.filter((f) => f.cupStage === stage);
-            return (
-              <div
-                key={stage}
-                className="bg-[#0B111E] border border-slate-800 rounded-xl p-2.5 flex flex-col gap-2"
-              >
-                <div className="text-[10px] font-black uppercase tracking-wider text-emerald-400 border-b border-slate-800 pb-1.5 flex items-center justify-between">
-                  <span>{stage}</span>
-                  <span className="text-slate-500">
-                    {stage === 'Oitavas'
-                      ? 'Rod 4'
-                      : stage === 'Quartas'
-                      ? 'Rod 8'
-                      : stage === 'Semifinal'
-                      ? 'Rod 12'
-                      : 'Rod 16'}
-                  </span>
-                </div>
-
-                {list.length === 0 ? (
-                  <div className="flex-1 flex items-center justify-center text-[10px] text-slate-500 text-center py-6">
-                    Aguardando classificados da fase anterior...
-                  </div>
-                ) : (
-                  <div className="space-y-1.5">
-                    {list.map((f) => {
-                      const home = clubMap.get(f.homeClubId);
-                      const away = clubMap.get(f.awayClubId);
-                      if (!home || !away) return null;
-                      const isUser = home.id === userClub.id || away.id === userClub.id;
-                      const homeWon =
-                        f.played &&
-                        (f.homeGoals > f.awayGoals ||
-                          (f.homeGoals === f.awayGoals && (f.penaltyHome ?? 0) > (f.penaltyAway ?? 0)));
-                      const awayWon = f.played && !homeWon;
-
-                      return (
-                        <div
-                          key={f.id}
-                          className={`p-2 rounded-lg border text-[11px] space-y-1 ${
-                            isUser ? 'bg-emerald-500/15 border-emerald-500/60' : 'bg-[#111929] border-slate-800'
-                          }`}
-                        >
-                          <div className="text-[9px] text-slate-400">{formatBrDate(f.dateIso)} · {fixtureKickoff(f)}</div>
-                          <div className="flex items-center justify-between gap-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <ClubBadge club={home} size={16} />
-                              <span className={`truncate ${homeWon ? 'font-black text-emerald-300' : 'text-slate-200'}`}>
-                                {home.shortName}
-                              </span>
-                            </div>
-                            <span className="font-black text-white">
-                              {f.played ? f.homeGoals : '-'}
-                              {f.penaltyHome !== undefined && (
-                                <span className="text-[9px] text-amber-300 ml-0.5">({f.penaltyHome})</span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between gap-1">
-                            <div className="flex items-center gap-1.5 min-w-0">
-                              <ClubBadge club={away} size={16} />
-                              <span className={`truncate ${awayWon ? 'font-black text-emerald-300' : 'text-slate-200'}`}>
-                                {away.shortName}
-                              </span>
-                            </div>
-                            <span className="font-black text-white">
-                              {f.played ? f.awayGoals : '-'}
-                              {f.penaltyAway !== undefined && (
-                                <span className="text-[9px] text-amber-300 ml-0.5">({f.penaltyAway})</span>
-                              )}
-                            </span>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  }
+  if (subTab === 'copa') return <NationalCupView save={save}/>;
 
   if (subTab === 'rodadas') {
     const roundFixtures = save.fixtures.filter((f) => f.round === selectedRound);

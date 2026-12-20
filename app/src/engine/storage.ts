@@ -14,7 +14,7 @@ import {
   normalizeAvatarConfig,
 } from './characterDNA';
 import { createInitialFacilities } from './facilities';
-import { DEFAULT_MANAGER_AVATAR, generateCupRoundOf16 } from './seasonEngine';
+import { DEFAULT_MANAGER_AVATAR, restoreNationalCup } from './seasonEngine';
 import { initCareerMemory } from './careerMemory';
 import { createInitialWorldState } from './worldDivisions';
 import { compactSaveForStorage, compressCareer } from './performance';
@@ -147,7 +147,7 @@ export function migrateSave(raw: GameSave): GameSave {
   if (!Array.isArray(save.financeHistory)) save.financeHistory = [];
   for(const p of save.freeAgents??[])p.attributes={...p.attributes,...extraAttributes(p.attributes)};
   if (!Array.isArray(save.cupFixtures)) {
-    save.cupFixtures = generateCupRoundOf16(save.clubs, save.userClubId, save.currentDateIso);
+    save.cupFixtures = [];
   }
 
   for(const f of [...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])])f.kickoffTime=fixtureKickoff(f);
@@ -167,6 +167,7 @@ export function migrateSave(raw: GameSave): GameSave {
     });
   }
   for (const c of save.clubs) c.division ??= save.world.userDivision;
+  restoreNationalCup(save);
   if (!Array.isArray(save.continentalFixtures)) save.continentalFixtures = [];
   if (!save.careerMemory) initCareerMemory(save);
   // Visitas de versões anteriores devem acompanhar o clube ao trocar de divisão.
