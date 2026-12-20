@@ -1015,13 +1015,14 @@ export function initializeAcademy(club: Club, year: number) {
     keeper.id=club.id+'-keeper-'+year+'-'+i;
     club.players.push(keeper);
   }
+  for(const p of club.players)if(p.isNewgen&&!p.academyClubId){p.academyClubId=club.id;p.academyCohortYear=year;}
   function academy(older:boolean){
     const group=older?'sub20':'sub18';
     const pool=generateSquad(club.id+'-'+group,club.reputation,seed+(older?10:20));
     return [0,1,3,4,7,8,10,12,14,17,18,19].map((index,i)=>{
       const p=pool[index];
       p.age=older?18+i%3:15+i%4;
-      p.isNewgen=true;
+      p.isNewgen=true;p.academyClubId=club.id;p.academyCohortYear=year+(older?-1:0);
       p.overall=clamp(33+club.reputation*.3+club.facilities.youthAcademy.level+(older?5:0)+rand()*7,46,73);
       p.potential=clamp(p.overall+6+rand()*19,p.overall,94);
       p.attributes=generateAttributesForRole(p.naturalRole,p.overall,rand);

@@ -4,6 +4,13 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.24.0',date:'2026-12-20',title:'Da rua à arquibancada',changes:[
+    'A cidade reage à campanha. No reencontro com o antigo dono da camisa, a torcida lembra a despedida e responde ao sucessor.',
+    'Em Mais na partida ao vivo, ajuste o som do estádio. No relatório, toque nas perdas, inversões e finalizações para rever os lances.',
+    'O capitão pode ajudar a resolver disputas. Repórteres retomam declarações públicas e cada diretoria valoriza uma tradição.',
+    'Compras para a próxima janela, teto único de viagem e obras no Diário. Novos critérios para a base, setor popular e finais no Museu.',
+    'Partidas de outros clubes agora consideram impedimentos e a qualidade dos chutes de longe. Defensores têm mais cautela dentro da área.'
+  ]},
   {version:'0.23.0',date:'2026-12-20',title:'A vida do clube',changes:[
     'Em Início, abra Bastidores para combinar minutos, mediar conflitos, receber a torcida, acompanhar gerações e rever o filme da temporada.',
     'O Jornal da Bola cobre disputas, outras divisões, transferências e coletivas. O histórico registra os encontros entre jogadores e técnicos.',

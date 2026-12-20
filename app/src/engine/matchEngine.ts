@@ -125,10 +125,13 @@ export interface LiveMatchState {
   matchPrep?: MatchPreparationContext;
   matchMoments?:import('./careerScenes').CareerScene[];
   sectorReport?: SectorMatchReport;
+  userAcademy?:Record<string,number>; sharedSeconds?:Record<number,number>;
+  marks?:Array<{minute:number;frame:number;side:'home'|'away';kind:'loss'|'shot'|'switch';player:string;path:number[]}>;
   timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
   timedOrderReport?: Partial<Record<'home' | 'away', {
     orderLabel: string;
     minuteWindow: string;
+    baseline?:number; beforeSwitches?:number;
     beforeErrors: number;
     afterErrors: number;
     beforeChances: number;
@@ -661,7 +664,7 @@ export function createLiveMatch(
     leagueClubCount: options?.leagueClubCount ?? 20,
     fanConfidence: homeFan,
   });
-  const matchPrep = buildMatchPrepContext(options?.save, fixture, home, away);
+  const matchPrep = buildMatchPrepContext(options?.save, fixture, home, away,options?.userClubId);
 
   const userClub = options?.userClubId === home.id ? home : options?.userClubId === away.id ? away : undefined;
   const compTitle =
@@ -708,6 +711,8 @@ export function createLiveMatch(
     homeAdvantageBonus: 1 + (sectorReport.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
     homePitchQuality: projectState(home,'pitch').level,
     matchConditions: { wet:wetPitch(fixture), homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
+    userAcademy:options?.userClubId?Object.fromEntries((options.userClubId===home.id?home:away).players
+      .filter(p=>(p.academyClubId??p.promotedAtClub)===options.userClubId&&p.academyCohortYear).map(p=>[p.id,p.academyCohortYear!])):undefined,
     initialHomeIds:homeLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     initialAwayIds:awayLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     homeGymLv: home.facilities?.gym.level ?? 1,
@@ -1268,18 +1273,18 @@ function stepLegacyMinute(
   const isTurnover = prevOwner !== atkClubId;
   state.ballOwnerTeamId = atkClubId;
 
-  const passCount = atkStyle.passesPerMin + Math.floor(rng() * 4);
+  const passCount = Math.max(2,atkStyle.passesPerMin - 2 + Math.floor(rng()*3));
   const passAcc = Math.min(
     0.94,
     Math.max(
-      0.64,
-      0.74 +
+      0.57,
+      0.59 +
         atkStyle.possessionBias * 0.14 +
         (atkStr.buildup / Math.max(1, atkStr.buildup + defStr.pressing)) * 0.22
     )
   );
   atkStats.passesAttempted += passCount;
-  atkStats.passesCompleted += Math.round(passCount * passAcc);
+  atkStats.passesCompleted += Math.floor(passCount * passAcc + rng());
 
   const activeAtk = pickActivePlayers(atkTactic, atkPlayers, atkSentOff);
   const activeDef = pickActivePlayers(defTactic, defPlayers, defSentOff);
@@ -1579,18 +1584,24 @@ function stepLegacyMinute(
 
   // Chance de finalização (exige chegar ao Terço Final/Área — ou chute de longe se "rematar_sempre"!)
   const ratio = (atkStr.attack * atkStr.counterBonus * duelAttackBoost) / Math.max(1, atkStr.attack + defStr.defense);
-  const canShootInStage =
-    nextStage >= 2 ||
-    (nextStage === 1 && atkTactic.inPossession.finalThird === 'rematar_sempre') ||
-    (forcedShotFromDice && nextStage >= 1);
-  const stageShotMult = nextStage === 3 ? 2.15 : nextStage === 2 ? 1.65 : 0.55;
+  // Each macro possession may end with a run behind the defensive line.
+  const line=defTactic.outOfPossession;
+  const offsideRisk=.077+(line.offsideTrap?.029:0)+(line.defensiveLine==='alta'?.018:line.defensiveLine==='baixa'?-.015:0)+(atkStyle.isDirect?.027:0);
+  const offside=nextStage>=1&&!duelKilledPlay&&rng()<offsideRisk;
+  if(offside){
+    atkStats.offsides=(atkStats.offsides??0)+1;
+    state.attackStage=0; state.ballOwnerTeamId=defClubId;
+    state.events.push({minute:state.minute,type:'buildup',teamId:atkClubId,zoneX:state.ballX,zoneY:state.ballY,text:'Impedimento · '+atkShort});
+  }
+  const canShootInStage = !offside && nextStage >= 1;
+  const stageShotMult = nextStage === 3 ? 2.3 : nextStage === 2 ? 1.85 : atkTactic.inPossession.finalThird==='rematar_sempre'?1.3:atkTactic.inPossession.finalThird==='levar_area'?.60:.94;
   const shotProb = !canShootInStage
     ? 0
     : duelKilledPlay
     ? 0.03
     : forcedShotFromDice
     ? 0.9
-    : (0.34 + (ratio - 0.5) * 0.36) * stageShotMult;
+    : (0.43 + (ratio - 0.5) * 0.36) * stageShotMult;
 
   if (shotProb > 0 && rng() < Math.max(0.02, Math.min(0.92, shotProb))) {
     const shooter = weightedPick(activeAtk, (p) => {
@@ -1606,14 +1617,14 @@ function stepLegacyMinute(
         : shooter;
     const defGk = pickActivePlayers(defTactic, defPlayers, defSentOff, 'GOL')[0] ?? activeDef[0];
 
-    const chanceQuality = Math.min(
+    const chanceQuality = .84 * Math.min(
       0.58,
       Math.max(
         0.04,
-        0.11 +
-          (shooter.attributes.finalizacao / 20) * 0.12 +
+        (nextStage===3?.135:nextStage===2?.065:.003) +
+          (shooter.attributes.finalizacao / 20) * 0.078 +
           (ratio - 0.5) * 0.22 +
-          (atkTactic.inPossession.finalThird === 'levar_area' ? 0.04 : -0.02) +
+          (atkTactic.inPossession.finalThird === 'levar_area' ? 0.015 : -0.009) +
           (rng() - 0.45) * 0.14
       )
     );
@@ -1630,7 +1641,7 @@ function stepLegacyMinute(
     state.lastTickHighlight = true;
     minuteMomentum = (homeHasBall ? 1 : -1) * 78;
 
-    const onTargetProb = Math.min(0.76, 0.34 + (shooter.attributes.finalizacao / 20) * 0.32);
+    const onTargetProb = Math.min(0.76, 0.24 + (shooter.attributes.finalizacao / 20) * 0.31);
     const shotRoll = Math.floor(rng() * 100) + 1;
     const onTargetPct = Math.round(onTargetProb * 100);
     const isOnTarget = shotRoll <= onTargetPct;
@@ -1638,7 +1649,7 @@ function stepLegacyMinute(
     if (isOnTarget) {
       atkStats.shotsOnTarget += 1;
       const gkFactor = defStr.goalkeeping / 75;
-      const goalProb = Math.min(0.72, Math.max(0.08, (chanceQuality * 1.45) / Math.max(0.7, gkFactor)));
+      const goalProb = Math.min(0.72, Math.max(0.025, (chanceQuality * 1.86) / Math.max(0.7, gkFactor)));
       const goalPct = Math.round(goalProb * 100);
       const goalRoll = Math.floor(rng() * 100) + 1;
       const isGoal = goalRoll <= goalPct;
@@ -1826,22 +1837,19 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
     const timed = state.timedOrder?.[side];
     if (timed && (state.minute >= timed.expiresMinute || state.minute >= 90)) {
       const st = side === 'home' ? state.homeStats : state.awayStats;
-      const tel = state.spatial?.telemetry[side];
       const stamVals = Object.values(side === 'home' ? state.homeStamina : state.awayStamina);
       const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 70;
-      const exposed = side === 'home' ? state.matchPrep?.homeExposedFlank : state.matchPrep?.awayExposedFlank;
-      const weakNow = exposed === 'right' ? (tel?.left ?? 0) : exposed === 'left' ? (tel?.right ?? 0) : Math.min(tel?.left ?? 0, tel?.right ?? 0);
-      const totalErrorsNow = Math.max(0, st.passesAttempted - st.passesCompleted);
+      const from=timed.startedMinute, duration=state.minute-from;
+      const marks=(state.marks??[]).filter(x=>x.side===side);
+      const count=(type:'loss'|'shot'|'switch',end:number)=>marks.filter(x=>x.kind===type&&x.minute>end-duration&&x.minute<=end).length;
       state.timedOrderReport = {
         ...state.timedOrderReport,
         [side]: {
           orderLabel: timed.label,
-          minuteWindow: `${timed.startedMinute}'–${state.minute}'`,
-          beforeErrors: timed.beforeBuildUpErrors,
-          afterErrors: Math.max(0, totalErrorsNow - timed.beforeBuildUpErrors),
-          beforeChances: timed.beforeChances,
-          afterChances: Math.max(0, st.shots - timed.beforeChances),
-          weakSideReceptionsGain: Math.max(0, Math.round(weakNow - timed.beforeWeakSideReceptions)),
+          minuteWindow: `${from}'–${state.minute}'`,baseline:Math.min(from,duration),
+          beforeErrors: count('loss',from),afterErrors:count('loss',state.minute),
+          beforeChances: count('shot',from),afterChances:count('shot',state.minute),
+          beforeSwitches:count('switch',from),weakSideReceptionsGain:count('switch',state.minute),
           staminaCost: Math.max(0, Math.round(timed.beforeAvgStamina - avgStam)),
         },
       };

@@ -33,6 +33,7 @@ export function CareerWeek({save, club, fixture, advance, update}: {
     const host = trip && (save.clubs.find(c=>c.id===trip.homeClubId) ?? save.world?.foreignClubs.find(c=>c.id===trip.homeClubId));
     if(host && host.city!==club.city) events.unshift('Viagem · '+host.city+(host.country!==club.country?` (${host.country})`:''));
     for(const offer of save.incomingBids??[])if(offer.expires===date)events.unshift('Prazo · '+(club.players.find(p=>p.id===offer.playerId)?.name??'proposta'));
+    for(const sale of save.signedSales??[])if(sale.date===date&&sale.buyerId===club.id)events.unshift('Chegada · '+(save.clubs.find(x=>x.id===sale.sellerId)?.players.find(p=>p.id===sale.playerId)?.name??'reforço'));
     for(const sale of save.signedSales??[])if(sale.date===date&&sale.sellerId===club.id)events.unshift('Saída · '+(club.players.find(p=>p.id===sale.playerId)?.name??'transferência'));
     if(date.endsWith('-01')) events.push('Fechamento da folha');
     if(save.scoutAssignments?.some(j=>j.due===date)) events.push('Relatório de olheiro');
@@ -57,8 +58,8 @@ export function CareerWeek({save, club, fixture, advance, update}: {
       {day.date>today && <button className="bg-emerald-400 text-slate-950 rounded px-2 py-1 font-bold" onClick={()=>advance(day.date)}>{day.date>=fixture.dateIso?'Ir até o jogo':'Avançar até aqui'}</button>}
       <label>Viagem decisiva <select className="bg-slate-800 p-1" value={save.hotelPreference??''} onChange={e=>update({...save,hotelPreference:(e.target.value||undefined) as GameSave['hotelPreference']})}>
         <option value="">Perguntar</option><option value="central">Centro · R$ 30 mil</option><option value="reserved">Reservado · R$ 80 mil</option><option value="partner">CT parceiro · treino curto em 7 dias</option></select></label>
-      {save.hotelPreference&&<label>Teto por viagem <select className="bg-slate-800 p-1" value={save.hotelLimit??80} onChange={e=>update({...save,hotelLimit:+e.target.value})}>
-        {[0,30,60,80].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>}
+      <label>Teto único · voo e hotel <select className="bg-slate-800 p-1" value={save.hotelLimit??club.delegation?.cap??80} onChange={e=>update({...save,hotelLimit:+e.target.value})}>
+        {[0,30,40,60,70,80,90,120,170].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>
       {day.date>today&&!day.game&&<label>Treino neste dia <select className="rounded bg-slate-800 p-1" value={club.delegation?.daily?.[day.date]??''} onChange={e=>{
         const daily=Object.fromEntries(Object.entries(club.delegation?.daily??{}).filter(([date])=>date>today));
         if(e.target.value)daily[day.date]=e.target.value as WeekIntensity;else delete daily[day.date];
@@ -68,7 +69,7 @@ export function CareerWeek({save, club, fixture, advance, update}: {
       <label>Poupar titulares após <select className="bg-slate-800 p-1" value={club.delegation?.rest??0} onChange={e=>edit({delegation:{...club.delegation,rest:+e.target.value}})}>
         <option value={0}>Escalação manual</option>{[60,75,90].map(n=><option key={n} value={n}>{n} min ou mais</option>)}</select></label>
       <label><input type="checkbox" checked={!!club.delegation?.flight} onChange={e=>edit({delegation:{...club.delegation,flight:e.target.checked}})}/> Preferir voo · nacional R$ 40 mil, internacional R$ 90 mil · desgaste 1</label>
-      {club.delegation?.flight&&<label>Teto para voo com diária <select className="bg-slate-800 p-1" value={club.delegation.cap??170} onChange={e=>edit({delegation:{...club.delegation,cap:+e.target.value}})}>{[40,70,90,120,170].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>}
+      <p>O hotel tem prioridade. Se o total ultrapassar o teto, o auxiliar mantém a diária e troca o voo pelo ônibus.</p>
       <p>Sem voo, a delegação usa o ônibus do clube sem gasto extra. A rotação respeita promessas. Revise as trocas antes da partida.</p>
       <label>Carga padrão <select className="bg-slate-800 p-1" value={club.weekIntensity??'equilibrada'} onChange={e=>edit({weekIntensity:e.target.value as WeekIntensity})}>
         {['leve','equilibrada','intensa'].map(v=><option key={v}>{v}</option>)}</select></label>

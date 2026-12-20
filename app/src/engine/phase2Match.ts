@@ -142,8 +142,8 @@ export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedO
     label: def.label,
     startedMinute: s.minute,
     expiresMinute: Math.min(90, s.minute + 10),
-    beforeBuildUpErrors: Math.max(0, st.passesAttempted - st.passesCompleted),
-    beforeChances: st.shots,
+    beforeBuildUpErrors: (s.marks??[]).filter(x=>x.side===side&&x.kind==='loss'&&x.minute>s.minute-10).length,
+    beforeChances: (s.marks??[]).filter(x=>x.side===side&&x.kind==='shot'&&x.minute>s.minute-10).length,
     beforeWeakSideReceptions: weakSide,
     beforeAvgStamina: avgStam,
   };

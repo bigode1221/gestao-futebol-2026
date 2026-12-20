@@ -17,9 +17,12 @@ type Beat='Mercado'|'Liga'|'Internacional'|'Arquibancada'|'Coletiva'|'Memória';
 type Story={title:string;body:string;day:string;beat:Beat;id:string;club:string};
 type Bond={a:string;b:string;value:number;why:string};
 type Rival={name:string;games:number;name2:string;wins:number;losses:number;heat:number;last:string;club:string;type:'Técnicos'|'Atletas';id:string};
-type School={club:string;year:number;minutes:number;goals:number;names:string[];sales:number;titles:number};
+type School={shared?:number;club:string;year:number;minutes:number;goals:number;names:string[];sales:number;titles:number};
 type Issue={club:string;id:string;player:string;due:string;cost:number;label:string};
+import {tradition,recordTradition,resolveTalk} from './tradition';
 export type Life={
+  quotes?:import('./tradition').PublicQuote[];
+  local?:import('./tradition').LocalRecord;talk?:import('./tradition').PromiseTalk;
   paper:Story[];bonds:Record<string,Bond[]>;duels:Rival[];cohorts:School[];issues:Issue[];
   plans:Record<string,{focus:MacroPosition;message:string;year:number;round:number}>;
   press:{club:string;rival:string;title:string;day:string;answered?:boolean}[];
@@ -93,7 +96,7 @@ function crowd(s:GameSave,c:Club,f:Fixture,played:Player[],win:boolean,draw:bool
   const w=life(s),old=w.stands[c.id]??[50,50,50];
   const attendance=c.sectorHistory?.[0];
   const delta=[attendance?.mosaicIncomplete?-5:(attendance?.popularOccupancyPct??0)>85?4:0,
-    played.some(p=>p.age<=22&&(p.isNewgen||p.academyClubId===c.id||p.promotedAtClub===c.id))?4:-1,win?4:draw?0:-4];
+    played.some(p=>p.age<=22&&fromAcademy(c,p))?4:-1,win?4:draw?0:-4];
   const i=['popular','academy','results'].indexOf(c.delegation?.support??'');
   if(i>=0){delta[i]+=delta[i]>0?5:-4;delete c.delegation!.support;}
   const now=w.stands[c.id]=delta.map((n,j)=>clamp(old[j]+n,10,95));
@@ -152,7 +155,7 @@ export function cohort(s:GameSave,club:string,p:Player){
   if(!row.names.includes(p.name))row.names.push(p.name);
   return row;
 }
-export const fromAcademy=(c:Club,p:Player)=>p.academyClubId===c.id||p.promotedAtClub===c.id;
+export const fromAcademy=(c:Club,p:Player)=> (p.academyClubId??p.promotedAtClub)===c.id;
 export function afterClubGame(s:GameSave,before:GameSave,c:Club,opp:Club|undefined,f:Fixture,m:LiveMatchState,eligible:Set<string>){
   const w=life(s),home=c.id===f.homeClubId,sign=home?1:-1;
   const diff=sign*((f.homeGoals-f.awayGoals)||((f.penaltyHome??0)-(f.penaltyAway??0)));
@@ -171,6 +174,8 @@ export function afterClubGame(s:GameSave,before:GameSave,c:Club,opp:Club|undefin
     }
     if(diff<0&&mins&&p.hidden.pressao<8)mood(p,-1);
   }
+  for(const row of w.cohorts)if(row.club===c.id&&m.sharedSeconds?.[row.year])
+    row.shared=(row.shared??0)+Math.round(m.sharedSeconds[row.year]/18);
   const goals=f.events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado');
   for(const e of goals){
     const a=player(e.playerId),b=player(e.assistPlayerId);
@@ -188,6 +193,8 @@ export function afterClubGame(s:GameSave,before:GameSave,c:Club,opp:Club|undefin
     if(together.length>=2&&diff>0)for(const p of together)mood(p,1);
     if(!together.length&&diff<0)for(const p of group)mood(p,-1);
   }
+  resolveTalk(s,c,eligible,played,(home?m.initialHomeIds:m.initialAwayIds)??[]);
+  recordTradition(s,c,f,diff,played);
   crowd(s,c,f,played,diff>0,diff===0);
   if(!opp)return;
   const key=s.seasonYear+'/'+f.id,score=c.shortName+' '+(home?f.homeGoals:f.awayGoals)+' × '+(home?f.awayGoals:f.homeGoals)+' '+opp.shortName;
@@ -226,7 +233,7 @@ export function planStaff(s:GameSave,c:Club,f:Fixture){
   if(other&&travelLoad(c,other)){
     const fee=travelLoad(c,other)>2?90:40;
     const total=fee+(s.trip?.fixtureId===f.id?(s.trip.hotel==='central'?30:s.trip.hotel==='reserved'?80:0):0);
-    if(d.flight&&total<=(d.cap??170)&&availableCash(s,c)>=fee/1000){
+    if(d.flight&&total<=(s.hotelLimit??d.cap??170)&&availableCash(s,c)>=fee/1000){
       recordMoney(s,c,'Voo para '+other.city,-fee/1000,'manutencao','flight-'+s.seasonYear+f.id);
       c.flight=f.id;
       log.push('Voo para '+other.city+' · R$ '+fee+' mil. Desgaste de viagem limitado a 1.');
@@ -336,7 +343,10 @@ export function planRivals(s:GameSave){
     const list=clubs.filter(d=>d!==c&&d.players.filter(p=>p.macroPosition===focus).length>depth[focus])
       .flatMap(d=>d.players.filter(p=>!p.loan&&p.macroPosition===focus&&!starter(d,p)&&p.age<=30&&!p.injuryDays&&p.overall>=threshold&&
         !s.signedSales?.some(q=>q.playerId===p.id)&&!p.formerClubIds?.includes(c.id)&&p.marketValue>0&&p.marketValue<=budget*.45&&canPromiseSale(s,d,p)).map(p=>({p,d})));
-    const best=list.sort((a,b)=>(b.p.overall-.25*b.p.marketValue)-(a.p.overall-.25*a.p.marketValue))[0];
+    const profile=tradition(c);
+    const grade=(p:Player)=>p.overall-.25*p.marketValue+(profile.tag==='Formador de Base'&&p.age<=21?3:0)
+      -(profile.tag==='Reconstrução Financeira'?p.wageWeekly*.06:0);
+    const best=list.sort((a,b)=>grade(b.p)-grade(a.p))[0];
     if(!best)continue;
     const {p,d}=best;
     const fee=round(p.marketValue*1.05);
@@ -392,6 +402,7 @@ export function retirement(s:GameSave,c:Club,retired:Player[]){
 export function closeYear(s:GameSave,c:Club,rank:number,star?:{p:Player;c:Club;n:number}){
   const w=life(s),year=s.seasonYear;
   if(w.albums.some(a=>a.club===c.id&&a.year===year))return;
+  recordTradition(s,c);
   const title=c.shortName+' · '+year+' · '+rank+'º lugar';
   const won=s.careerMemory?.museum.filter(g=>g.clubId===c.id&&g.won&&g.year===year).length??0;
   for(const g of w.cohorts)if(g.club===c.id&&c.players.some(p=>p.academyCohortYear===g.year&&p.stats.jogos&&fromAcademy(c,p)))g.titles+=won;

@@ -664,6 +664,7 @@ export interface PressMatchEffect {
 }
 
 export interface PressConferenceItem {
+  followUp?:string;
   questionId?: string;
   topic?: import('./pressBank').PressTopic;
   outletName?: string;

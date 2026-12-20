@@ -250,6 +250,7 @@ export interface PostMatchTacticalReport {
   timedOrderComparison?: {
     orderLabel: string;
     minuteWindow: string;
+    baseline?:number; beforeSwitches?:number;
     beforeErrors: number;
     afterErrors: number;
     beforeChances: number;
@@ -339,7 +340,8 @@ export function buildMatchPrepContext(
   save: GameSave | undefined,
   fixture: Fixture,
   home: Club,
-  away: Club
+  away: Club,
+  controlledId=save?.userClubId
 ): MatchPreparationContext {
   const isFormerAsst = (mgrClub: Club, targetClub: Club) =>
     knowsScheme(save,mgrClub,targetClub);
@@ -348,12 +350,12 @@ export function buildMatchPrepContext(
   const homeRead = evaluatePatternPredictability(away, home, fixture.dateIso, isFormerAsst(home, away));
 
   const homeDrill: MatchPrepDrill =
-    save && home.id === save.userClubId
+    home.id === controlledId
       ? (home.matchPrepDrill ?? 'nenhum')
       : pickAIMatchPrepDrill(home, away, awayRead.level);
 
   const awayDrill: MatchPrepDrill =
-    save && away.id === save.userClubId
+    away.id === controlledId
       ? (away.matchPrepDrill ?? 'nenhum')
       : pickAIMatchPrepDrill(away, home, homeRead.level);
 
@@ -429,7 +431,7 @@ export function recordPostMatchTacticalMemory(
 
     const avgPassMetres = tel && tel.passCount > 0 ? Number((tel.passMetres / tel.passCount).toFixed(1)) : 18;
     const lineHeightPct = tel && tel.lineSamples > 0 ? Math.round(tel.lineSum / tel.lineSamples) : 38;
-    const buildUpLosses = Math.max(0, st.passesAttempted - st.passesCompleted);
+    const buildUpLosses = state.marks?.filter(m=>m.side===side&&m.kind==='loss').length??0;
     const chancesCreated = st.shots;
 
     const mem: ClubTacticalMemory = club.tacticalMemory ?? { recentPatterns: [], penaltyBook: {} };
@@ -780,7 +782,7 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
     );
   }
   if (buildUpShortPct < 78) {
-    insights.push(`Saída sob pressão: aproveitamento de passes em ${buildUpShortPct}% (${myStats.passesAttempted - myStats.passesCompleted} erros).`);
+    insights.push(`Passes certos no jogo · ${buildUpShortPct}%. Interceptações sofridas na saída · ${match.marks?.filter(x=>x.side===userSide&&x.kind==='loss').length??0}.`);
   } else {
     insights.push(`Circulação sólida (${buildUpShortPct}% de passes certos, média ${avgPassMetres}m).`);
   }
@@ -795,10 +797,10 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
   let timedOrderComparison: PostMatchTacticalReport['timedOrderComparison'];
   const timed = match.timedOrderReport?.[userSide];
   if (timed) {
-    const verdict =
-      timed.afterChances > timed.beforeChances || timed.afterErrors < timed.beforeErrors
-        ? 'O ajuste temporário produziu melhora direta na saída e criação.'
-        : 'O ajuste reduziu desgaste pontual, mas o rival conseguiu recompor.';
+    const [start,end]=timed.minuteWindow.match(/\d+/g)!.map(Number);
+    const verdict = start<end-start?'Sem intervalo anterior completo para comparação.':
+      'Em '+(end-start)+' min, '+(timed.afterErrors===timed.beforeErrors?'o mesmo número de':timed.afterErrors<timed.beforeErrors?'menos':'mais')+
+      ' passes interceptados na saída e '+(timed.afterChances===timed.beforeChances?'o mesmo número de':timed.afterChances>timed.beforeChances?'mais':'menos')+' finalizações.';
     timedOrderComparison = { ...timed, verdict };
     insights.push(`${timed.orderLabel} (${timed.minuteWindow}): ${verdict}`);
   }

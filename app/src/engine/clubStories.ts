@@ -46,7 +46,7 @@ export function observeClubStories(prev:GameSave,next:GameSave){
       (!p.medical||p.medical.plan==='liberado')&&(prior.injuryDays>0||med.plan!=='liberado')){
       emit('clearance',p,undefined,'Ritmo de jogo · '+Math.round(p.matchSharpness??83)+'%',p.id+med.started);
     }
-    if(prior.stats.jogos===0&&p.stats.jogos===1&&p.age<=21&&(p.isNewgen||p.academyClubId===club.id)&&
+    if(prior.stats.jogos===0&&p.stats.jogos===1&&p.age<=21&&((p.academyClubId??p.promotedAtClub)===club.id||(!p.academyClubId&&!p.promotedAtClub&&p.isNewgen&&!p.formerClubIds?.length))&&
       !p.careerHistory?.some(row=>row.jogos>0)){
       const atHome=[...next.fixtures,...next.cupFixtures,...next.continentalFixtures??[]].some(f=>
         f.homeClubId===club.id&&f.played&&f.dateIso===next.currentDateIso&&f.ratings?.[p.id]!=null);

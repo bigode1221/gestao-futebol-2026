@@ -1,3 +1,4 @@
+import {tradition} from './tradition';
 import {resolveOnPitchCaptain} from './mentoring';
 import type {LiveMatchState} from './matchEngine';
 import type { Club, ClubOffer, Fixture, GameSave, Player } from './types';
@@ -163,13 +164,13 @@ export const CAREER_PROJECT_PRESETS: Array<{ kind: CareerProjectKind; title: str
     kind: 'formar_geracao',
     title: 'Formar uma geração',
     description: 'Promover jovens da mesma turma Sub-18/Sub-20, dar minutos juntos no profissional e acompanhar títulos e vendas.',
-    targetNote: 'Meta pessoal: 3+ jovens da base com 450+ min no profissional.',
+    targetNote: 'Meta pessoal: 3 jovens da mesma turma com 450+ min cada no profissional.',
   },
   {
     kind: 'bairro_elite',
     title: 'Levar o bairro à elite',
     description: 'Subir divisões na pirâmide nacional, ampliar arquibancadas com retorno real e manter ingressos acessíveis.',
-    targetNote: 'Meta pessoal: alcançar a Série A preservando setor popular cheio.',
+    targetNote: 'Meta pessoal: permanecer na Série A e ocupar 90% do popular nos últimos 3 jogos em casa.',
   },
   {
     kind: 'renovar_campeao',
@@ -361,7 +362,7 @@ export function recordUserMatchMemory(save: GameSave, fixture: Fixture, userClub
       won,
       opponentName: opponent?.name,
       score: `${fixture.homeGoals}-${fixture.awayGoals}${fixture.penaltyHome !== undefined ? ` (${fixture.penaltyHome}-${fixture.penaltyAway} pên.)` : ''}`,
-      fixture,
+      fixture,kicks:live?.shootoutKicks,
     });
   }
 }
@@ -375,6 +376,7 @@ export function recordTrophyOrFinal(
     opponentName?: string;
     score?: string;
     fixture?: Fixture;
+    kicks?:LiveMatchState['shootoutKicks'];
   }
 ): void {
   const mem = initCareerMemory(save);
@@ -390,7 +392,7 @@ export function recordTrophyOrFinal(
       name: p.name,
       shirtNumber: p.shirtNumber,
       macroPosition: p.macroPosition,
-      wasAcademy: Boolean(p.isNewgen || p.academyClubId === club.id),
+      wasAcademy: Boolean((p.academyClubId??p.promotedAtClub) === club.id),
     }));
 
   const captain = club.players.find(p => p.id === club.tactic.setPieces.captainId) ?? lineup[0];
@@ -398,9 +400,15 @@ export function recordTrophyOrFinal(
 
   let decisiveGoal: string | undefined;
   if (fixture) {
-    const lastGoal = [...fixture.events].reverse().find(e => e.type === 'goal');
-    if (lastGoal) {
-      decisiveGoal = `${lastGoal.minute}' — ${lastGoal.text}`;
+    if(fixture.penaltyHome!=null && fixture.penaltyAway!=null){
+      const kick=params.kicks?.at(-1);
+      const name=save.clubs.flatMap(t=>t.players).find(p=>p.id===kick?.playerId)?.name;
+      decisiveGoal='Pênaltis '+fixture.penaltyHome+' × '+fixture.penaltyAway+(kick?' · '+(name??'Último cobrador')+(kick.scored?' converteu':' não converteu'):'');
+    }else if(fixture.homeGoals!==fixture.awayGoals){
+      const winner=fixture.homeGoals>fixture.awayGoals?fixture.homeClubId:fixture.awayClubId;
+      const goals=fixture.events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado'&&e.teamId===winner);
+      const deciding=goals[Math.min(fixture.homeGoals,fixture.awayGoals)];
+      if(deciding)decisiveGoal=deciding.minute+'′ — '+deciding.text;
     }
   }
 
@@ -416,7 +424,7 @@ export function recordTrophyOrFinal(
     score,
     decisiveGoal,
     captainName: captain?.name,
-    captainWasAcademy: Boolean(captainPlayer?.isNewgen || captainPlayer?.academyClubId === club.id),
+    captainWasAcademy: Boolean((captainPlayer?.academyClubId??captainPlayer?.promotedAtClub) === club.id),
     lineup,
   });
 
@@ -425,7 +433,7 @@ export function recordTrophyOrFinal(
     if (stint) stint.trophies.push(`${competition} ${save.seasonYear}`);
     if (!mem.reputationTags.includes('Vencedor')) mem.reputationTags.push('Vencedor');
 
-    if (mem.project?.kind === 'marco_pessoal' && !mem.project.completed && (captainPlayer?.isNewgen || captainPlayer?.academyClubId === club.id)) {
+    if (mem.project?.kind === 'marco_pessoal' && !mem.project.completed && ((captainPlayer?.academyClubId??captainPlayer?.promotedAtClub) === club.id)) {
       mem.project.completed = true;
       mem.project.completedYear = save.seasonYear;
     }
@@ -505,10 +513,10 @@ export function evaluateSeasonEndCareerMemory(
 
   // Reputation tags earned from actual season data
   const youthMinutes = userClub.players
-    .filter(p => (p.isNewgen || p.academyClubId === userClub.id) && p.age <= 22)
+    .filter(p => (p.academyClubId??p.promotedAtClub) === userClub.id && p.age <= 22)
     .reduce((n, p) => n + (p.stats.minutes ?? 0), 0);
   const youthDebuts = userClub.players.filter(
-    p => (p.isNewgen || p.academyClubId === userClub.id) && p.age <= 21 && p.stats.jogos > 0
+    p => (p.academyClubId??p.promotedAtClub) === userClub.id && p.age <= 21 && p.stats.jogos > 0
   ).length;
 
   if (youthMinutes >= 900 || youthDebuts >= 3) {
@@ -524,10 +532,8 @@ export function evaluateSeasonEndCareerMemory(
   // Evaluate Career Project completion
   if (mem.project && !mem.project.completed) {
     if (mem.project.kind === 'formar_geracao') {
-      const qualYouth = userClub.players.filter(
-        p => (p.isNewgen || p.academyClubId === userClub.id) && (p.stats.minutes ?? 0) >= 450
-      ).length;
-      if (qualYouth >= 3) {
+      const qualified=userClub.players.filter(p=>(p.academyClubId??p.promotedAtClub)===userClub.id&&p.academyCohortYear!=null&&(p.stats.minutes??0)>=450);
+      if (qualified.some(p=>qualified.filter(x=>x.academyCohortYear===p.academyCohortYear).length>=3)) {
         mem.project.completed = true;
         mem.project.completedYear = save.seasonYear;
       }
@@ -538,7 +544,8 @@ export function evaluateSeasonEndCareerMemory(
         mem.project.completedYear = save.seasonYear;
       }
     } else if (mem.project.kind === 'bairro_elite') {
-      if ((userClub.division ?? 'A') === 'A' && userRank <= 16) {
+      const recent=(userClub.sectorHistory??[]).filter(h=>h.dateIso.startsWith(String(save.seasonYear))).slice(0,3);
+      if ((userClub.division ?? 'A') === 'A' && userRank <= 16 && recent.length===3 && recent.every(h=>h.popularOccupancyPct>=90)) {
         mem.project.completed = true;
         mem.project.completedYear = save.seasonYear;
       }
@@ -621,6 +628,9 @@ export function buildReputationClubOffers(save: GameSave, mode: 'rebuild' | 'pro
         reason = 'Clube busca novo comando imediato para retomar estabilidade na liga.';
       }
     }
+    const style=tradition(c);
+    if([...tags].some(tag=>tag===style.tag))score+=14;
+    reason+=' '+style.title+' · '+style.goal;
     return { club: c, score: score + (hashSeed(save.id + c.id + save.currentRound) % 10), reason };
   });
 
@@ -822,8 +832,12 @@ export function evaluatePinnedStoryFacts(save: GameSave, story: PinnedStory): { 
     };
   }
   if (story.kind === 'obra') {
+    const [id,type,key]=story.targetId.split('/');
+    const club=save.clubs.find(c=>c.id===id);
+    const item=type==='project'?club?.campus?.[key as keyof NonNullable<Club['campus']>]:club?.facilities[key as keyof Club['facilities']];
+    const remaining=item&&('remaining' in item?item.remaining:'upgradingRoundsLeft' in item?item.upgradingRoundsLeft:0);
     return {
-      status: 'Acompanhe andamento e retorno financeiro em Infraestrutura & Finanças.',
+      status: !item?'Obra fora da divisão atual.':club!.shortName+' · '+(remaining?remaining+' rodadas para concluir':'Concluída · nível '+item.level),
       actionLabel: 'Ver estrutura',
       navTarget: ['clube', 'estrutura'],
     };

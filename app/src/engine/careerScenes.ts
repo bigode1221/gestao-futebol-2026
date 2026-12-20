@@ -31,7 +31,7 @@ export function planTrip(s:GameSave,f:Fixture) {
   const derby=f.isDerby||club.rivalClubIds.includes(host.id);
   if(!derby && f.competition!=='cup')return;
   s.trip={fixtureId:f.id,hostId:host.id,risk:derby?35:25};
-  if(s.hotelPreference&&hotelCost(s.hotelPreference)<=(s.hotelLimit??80))bookHotel(s,s.hotelPreference);
+  if(s.hotelPreference&&hotelCost(s.hotelPreference)<=(s.hotelLimit??s.clubs.find(c=>c.id===s.userClubId)?.delegation?.cap??80))bookHotel(s,s.hotelPreference);
 }
 
 export const hotelCost=(hotel:NonNullable<Trip['hotel']>)=>hotel==='central'?30:hotel==='reserved'?80:0;

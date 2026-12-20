@@ -42,6 +42,7 @@ function trimMoments(items:Moment[]){
 export function shouldPlay(s:GameSave,e:CareerScene){
   if(requiresChoice(e))return true;
   if(s.cutsceneMode==='desligadas')return false;
+  if(e.kind==='oldShirt'&&e.notes?.[1]&&e.notes[1]!=='visit')return true;
   if(!s.filmOptions?.highlights||['photo','roof','generation','debut','farewell','door','radio','bottle','gala','circle','boots','rematch'].includes(e.kind))return true;
   return !s.moments?.some(m=>m.clubId===s.userClubId&&m.event.kind===e.kind);
 }

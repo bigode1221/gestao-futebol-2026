@@ -8,7 +8,7 @@ export function classifyFinish(p:{penalty:boolean;directFreeKick:boolean;airHeig
 export const REPLAY_FRAME_MS=250; // STEP=.25 s no motor espacial; 40 intervalos = 10 segundos ativos.
 export const REPLAY_MAX_FRAMES=41;
 export interface GoalReplay {
- action?:string;
+ action?:string;indicator?:'loss'|'shot'|'switch';
  id:string;eventIndex:number;minute:number;teamSide:'home'|'away';scorerId?:string;scorerName:string;assisterId?:string;assisterName?:string;finishType?:FinishType;scoreAfter:{home:number;away:number};frames:MatchMicroStep[];
 }
 export const validGoals=(events:readonly MatchEvent[])=>events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado');
@@ -18,6 +18,7 @@ function compact(f:MatchMicroStep):MatchMicroStep{return {referee:f.referee,ball
 export class GoalReplayArchive {
  private ring:MatchMicroStep[]=[];
  private cursor=0;private size=0;private seenEvents=0;
+ readonly tactical:GoalReplay[]=[];
  readonly goals:GoalReplay[]=[];
  readonly analysis:GoalReplay[]=[];
  private push(frame:MatchMicroStep){this.ring[this.cursor]=compact(frame);this.cursor=(this.cursor+1)%REPLAY_MAX_FRAMES;this.size=Math.min(this.size+1,REPLAY_MAX_FRAMES);}
@@ -27,8 +28,14 @@ export class GoalReplayArchive {
   // O primeiro frame do minuto duplica o fim do anterior; conserva apenas no início/intervalo.
   if(match.minute===46){this.ring=[];this.cursor=0;this.size=0;}
   const people=new Map([...match.homePlayers,...match.awayPlayers].map(p=>[p.id,p.name]));
+  const marks=(match.marks??[]).filter(x=>x.minute===match.minute&&x.frame>0);
   for(let i=0;i<frames.length;i++){
    const f=frames[i];if(i!==0||this.size===0)this.push(f);
+   for(const x of marks)if(this.size>=3&&i===Math.min(frames.length-1,x.frame+(x.kind==='shot'?6:3))){
+     this.tactical.push({id:'m'+x.minute+'-'+x.frame,eventIndex:-1,minute:x.minute,teamSide:x.side,
+       indicator:x.kind,scorerName:people.get(x.player)??'',scoreAfter:{home:f.homeGoals??0,away:f.awayGoals??0},
+       frames:this.snapshot(),action:{loss:'Perda na saída',shot:'Finalização',switch:'Inversão livre'}[x.kind]});
+   }
    const until=Math.min(f.eventCount??this.seenEvents,match.events.length);
    for(let j=this.seenEvents;j<until;j++){
     const e=match.events[j];
@@ -57,5 +64,5 @@ export class GoalReplayArchive {
   copy.ingest(match);
   return copy.goals;
  }
- clear(){this.ring=[];this.size=0;this.cursor=0;this.seenEvents=0;this.goals.length=0;this.analysis.length=0;}
+ clear(){this.tactical.length=0;this.ring=[];this.size=0;this.cursor=0;this.seenEvents=0;this.goals.length=0;this.analysis.length=0;}
 }

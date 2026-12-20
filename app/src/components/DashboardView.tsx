@@ -1,3 +1,5 @@
+import {MatchdayStreet} from './MatchdayStreet';
+import {tradition} from '../engine/tradition';
 import {CareerDiary,Desk} from './CareerDiary';
 import {drawFinalPhoto} from '../engine/cutscene/career/legacy';
 import { CareerWeek } from './CareerWeek';
@@ -247,6 +249,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   )}
                 </div>
 
+                <section className="p-3 text-xs bg-emerald-950/60 rounded-lg"><b className="text-emerald-200">{tradition(userClub).title}</b> · {tradition(userClub).goal}
+                  {save.life?.local?.club===userClub.id&&<p className="mt-1">{save.life.local.result}</p>}</section>
                 {/* Projeto de Carreira Pessoal (PDF p.14) */}
                 <div className="bg-[#090D16] border border-sky-500/30 rounded-lg p-3 space-y-2 text-xs">
                   <div className="flex items-center justify-between">
@@ -526,6 +530,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Visão Geral (Dashboard estilo FM26/27 idêntico à referência em paisagem!)
   return (
     <div className="h-full flex flex-col overflow-y-auto">
+    <MatchdayStreet s={save} c={userClub}/>
     <Desk s={save} c={userClub} f={nextFixture} go={onNavigate}/>
     {week}
     <div className="flex-1 min-h-[490px] grid grid-cols-12 grid-rows-12 gap-2.5">

@@ -47,13 +47,25 @@ export function PostMatchSummary({clips,save,onScout,match,home,away,userClubId,
     <div className="rounded bg-slate-900 p-2"><span className="text-slate-400 block text-[10px]">Corredores (E/C/D)</span><b>{report.flankShare.left}% / {report.flankShare.centre}% / {report.flankShare.right}%</b></div>
    </div>
    <ul className="space-y-1 text-slate-200 list-disc pl-4">{report.insights.map((ins,i)=><li key={i}>{ins}</li>)}</ul>
-   {report.timedOrderComparison&&<div className="rounded border border-sky-700/60 bg-sky-950/30 p-2"><b className="text-sky-300">Comparativo · {report.timedOrderComparison.orderLabel} ({report.timedOrderComparison.minuteWindow})</b><p className="text-slate-200 mt-0.5">Erros na saída antes: {report.timedOrderComparison.beforeErrors} · depois: {report.timedOrderComparison.afterErrors} · Finalizações na janela: +{report.timedOrderComparison.afterChances} · Desgaste: -{report.timedOrderComparison.staminaCost}%</p><p className="text-emerald-300">{report.timedOrderComparison.verdict}</p></div>}
+   {report.timedOrderComparison&&(()=>{
+    const t=report.timedOrderComparison,[a,b]=t.minuteWindow.match(/\d+/g)!.map(Number), prior=t.baseline===b-a;
+    const cell=(key:GoalReplay['indicator'],value:number,start:number,end:number)=>{
+      const choices=sample.flatMap((x,i)=>x.indicator===key&&x.minute>start&&x.minute<=end?[i]:[]);
+      const index=choices[(choices.indexOf(watch)+1)%choices.length];
+      return <button disabled={!choices.length} className="text-emerald-200 disabled:text-slate-400 py-1 font-bold" onClick={()=>setWatch(index)}>{value}{choices.length?' ▶':''}</button>
+    };
+    return <div className="rounded bg-sky-950/60 p-2"><b>{t.orderLabel} · toque para rever cada lance</b>
+     <div className="grid grid-cols-[2fr_1fr_1fr] items-center text-center"><span/><b>{prior? (2*a-b)+'–'+a+'′':'Sem base'}</b><b>{a}–{b}′</b>
+     {([['loss','Perdas na saída',t.beforeErrors,t.afterErrors],['shot','Finalizações',t.beforeChances,t.afterChances],['switch','Inversões livres',t.beforeSwitches??0,t.weakSideReceptionsGain]] as const).map(([key,label,x,y])=>
+     <div key={key} className="contents"><span className="text-left">{label}</span>{prior?cell(key,x,2*a-b,a):<span>—</span>}{cell(key,y,a,b)}</div>)}</div>
+     <small>Saída = passes interceptados no terço defensivo. Desgaste médio na ordem · {t.staminaCost} p.p.</small>
+     </div>})()}
    {sample.length>0&&<div className="p-2 bg-slate-950/75 rounded-lg">
     <b className="text-emerald-200">Rever lances da transmissão</b>
-    <div className="flex gap-1 flex-wrap mt-2">{sample.map((clip,i)=>{
+    <div className="flex gap-1 flex-wrap mt-2 max-h-28 overflow-auto">{sample.map((clip,i)=>{
       const [start,end]=report.timedOrderComparison?.minuteWindow.match(/\d+/g)?.map(Number)??[];
       return <button key={clip.id} onClick={()=>setWatch(i)} className="px-2 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-emerald-800">
-        {clip.minute}′ {clip.teamSide==='home'?home.shortName:away.shortName} · {clip.action??'Gol'} {start!=null?(clip.minute<start?'· antes':clip.minute<=end?'· na ordem':'· depois'):''}
+        {clip.minute}′ {clip.teamSide==='home'?home.shortName:away.shortName} · {clip.action??'Gol'} {start!=null?(clip.minute<=start?'· antes':clip.minute<=end?'· na ordem':'· depois'):''}
       </button>})}</div>
     {sample[watch]&&<GoalReplayPlayer key={sample[watch].id} index={watch} goals={sample} initialCamera="2d" match={match} automatic={false} userClubId={userClubId} onSelect={setWatch} onClose={()=>setWatch(-1)}/>}
    </div>}

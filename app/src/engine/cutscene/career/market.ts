@@ -17,8 +17,8 @@ export function marketText(e:CareerScene,second:boolean){
     successor:['“Devagar com a costura. Esse 9 ainda tem muito jogo pela frente.”',
       'A camisa 9 de '+e.missing+' agora é de '+name+'.'],
     oldShirt:['No meio da torcida, uma camisa com o nome de '+name+'.',
-      e.detail==='good'?'A arquibancada canta o nome dele. “Também senti saudade!”':
-      e.detail==='tense'?'Entre vaias e aplausos, ele segue em silêncio.':'Hoje ele defende outras cores. A camisa antiga continua na arquibancada.']
+      e.notes?.[0]??(e.detail==='good'?'A arquibancada canta o nome dele. “Também senti saudade!”':
+      e.detail==='tense'?'Entre vaias e aplausos, ele segue em silêncio.':'Hoje ele defende outras cores. A camisa antiga continua na arquibancada.')]
   };
   const voices={photographer:'Fotógrafo',successor:'Rouparia',oldShirt:second?name:'Arquibancada'};
   return {title,speaker:voices[e.kind as MarketKind],caption:lines[e.kind as MarketKind][Number(second)]};
@@ -138,11 +138,25 @@ export function marketFilm(c:Ctx,e:CareerScene,team:Club,rival:Club,soft=false){
         jersey(c,team,name,e.count,x,y,1.18,.059*Math.sin(u*4));
       }else{
         const warm=e.detail==='good',cold=e.detail==='tense';
+        const goal=e.notes?.[1]==='goal',heir=e.notes?.[1]==='heir';
         const x=175+318*ease(u/1.36);
-        playerCutout(c,rival,p,u,x,196,1.67,warm?'wave':cold?'work':'wait',
-          warm?undefined:{x:x+43,y:342+8*Math.sin(t*3)});
+        const lift=goal?ease((u-.45)/.8):0;
+        playerCutout(c,rival,p,u,x,196-(goal&&!warm?Math.abs(Math.sin(u*7))*23:0),1.67,warm?'wave':cold?'work':'wait',
+          goal?{x:x+88,y:324-lift*145}:warm?undefined:{x:x+43,y:342+8*Math.sin(t*3)},
+          goal?{x:x-84,y:321-lift*144}:undefined);
         terrace(c,team,t,-12,311,415,2,1.28,3,true);
         terrace(c,team,t,685,283,421,2,1.28,6,true);
+        if(heir){
+          const y=512-209*ease((u-.38)/1.05)+9*Math.sin(t*6);
+          for(const a of [153,787]){
+            path(c,'M'+a+' 575 L'+a+' '+y,'#ad684a',51);
+            spot(c,a,y,32,'#e2a379');
+          }
+          rect(c,92,y-32,776,67,team.primaryColor,8);
+          for(const a of [111,138,793,820])rect(c,a,y-32,15,67,cream);
+          rect(c,191,y-22,578,46,ink,8);
+          label(c,team.name.toUpperCase(),480,y+11,30,cream,545);
+        }
       }
     }
     rect(c,0,0,960,540,'rgba(6,10,24,'+(.75*(1-ease(Math.abs(t-3.2)/.17)))+')');

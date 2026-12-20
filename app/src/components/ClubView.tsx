@@ -10,6 +10,7 @@ import {getNextUserFixture} from '../engine/seasonEngine';
 import {campusMatchContext} from '../engine/fixtureTime';
 import { MarketNegotiation } from './MarketNegotiation';
 import { availableCash, contractOf, weeklyPayroll, weeklySponsor, windowOpen, type DealKind } from '../engine/transferMarket';
+import {togglePinnedStory as trackWork} from '../engine/careerMemory';
 import { ClubCampusView } from './ClubCampusView';
 import { clubMaintenance, startCampusProject } from '../engine/clubCampus';
 import React, { useMemo, useState } from 'react';
@@ -529,14 +530,14 @@ export const ClubView: React.FC<ClubViewProps> = ({
                         <div className="flex flex-wrap justify-end gap-1">
                           <button
                             onClick={() => setNegotiation({kind:'buy',clubId:club.id,player})}
-                            disabled={!windowOpen(save)||!!player.loan}
+                            disabled={!!player.loan||save.signedSales?.some(a=>a.playerId===player.id)}
                             className={`px-2 py-1 rounded text-[10px] font-black cursor-pointer whitespace-nowrap ${
                               canAfford
                                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                             }`}
                           >
-                            Negociar R$ {player.marketValue}M
+                            {windowOpen(save)?'Negociar':'Agendar'} R$ {player.marketValue}M
                           </button>
                           <button disabled={!windowOpen(save)||!!player.loan} onClick={()=>setNegotiation({kind:'loan',clubId:club.id,player})} className="px-2 py-1 rounded bg-slate-700 text-[10px] disabled:opacity-40 whitespace-nowrap">Empréstimo</button>
                         </div>
@@ -939,6 +940,6 @@ export const ClubView: React.FC<ClubViewProps> = ({
   return <div className="club-infra-screen">
     {probationFrozen&&<div className="club-inline-feedback" role="status">Obras suspensas pela diretoria · faltam {probationLeft} rodadas de provação.</div>}
     {feedbackBox}
-    <ClubCampusView key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
+    <ClubCampusView pins={save.careerMemory?.pinnedStories.filter(t=>t.kind==='obra').map(t=>t.targetId)} onPin={(targetId,title)=>onUpdateSave(trackWork(save,{targetId,title,kind:'obra'}))} key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
   </div>;
 };

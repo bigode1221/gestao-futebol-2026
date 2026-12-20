@@ -6,6 +6,7 @@ import {stadiumText} from '../engine/cutscene/career/stands';
 import {pitchText} from '../engine/cutscene/career/pitch';
 import {marketText} from '../engine/cutscene/career/market';
 import {clubText} from '../engine/cutscene/career/club';
+import {travelLoad} from '../engine/clubWeek';
 import {resolveContinentalClub} from '../engine/continentalEngine';
 import {travelText} from '../engine/cutscene/career/travel';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -86,9 +87,15 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const btn='rounded-lg border border-slate-500 px-3 py-2 bg-slate-800 hover:bg-slate-700 disabled:opacity-40';
   if(!event&&trip&&!trip.hotel){
     const free=availableCash(save,club);
+    const fare=travelLoad(club,other)>2?90:40;
+    const cap=save.hotelLimit??club.delegation?.cap??80;
+    const cost=(night:number)=>{
+      const fly=club.delegation?.flight&&travelLoad(club,other)>0&&fare+night<=cap&&free>=(fare+night)/1000;
+      return (fly?'voo':'ônibus')+' · R$ '+(free-(night+(fly?fare:0))/1000).toFixed(2).replace('.',',')+' mi livres';
+    };
     const choose=(hotel:'central'|'reserved'|'partner')=>{
       const s=structuredClone(save);
-      if(remember){s.hotelPreference=hotel;s.hotelLimit=hotelCost(hotel);}else if(!s.hotelPreference)delete s.hotelLimit;
+      if(remember){s.hotelPreference=hotel;s.hotelLimit=Math.max(s.hotelLimit??s.clubs.find(c=>c.id===s.userClubId)?.delegation?.cap??0,hotelCost(hotel));}
       bookHotel(s,hotel);
       commit(s);
     };
@@ -96,7 +103,7 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
       <small className="text-emerald-300">DIRETORIA · {other.city.toUpperCase()}</small>
       <h2 className="text-xl font-bold">Onde vamos ficar, professor?</h2>
       <p>A torcida do {other.shortName} está se mobilizando. O hotel do centro economiza R$ 50 mil, mas pode haver barulho de madrugada.</p>
-      <p className="text-emerald-200">Caixa livre após a diária · Centro R$ {(free-.03).toFixed(2)} mi · Reservado R$ {(free-.08).toFixed(2)} mi</p>
+      <p className="text-emerald-200">Teto total R$ {cap} mil · Centro com {cost(30)}<br/>Reservado com {cost(80)} · CT com {cost(0)}</p>
       {save.hotelPreference&&<p className="text-amber-200">A preferência salva passou do limite ou do caixa disponível. A escolha vale só para esta viagem, salvo se marcar a opção abaixo.</p>}
       <div className="flex flex-wrap gap-2"><button className={btn} disabled={free<.03} onClick={()=>choose('central')}>Central · R$ 30 mil · Risco de {trip.risk}%</button>
       <button className={btn} disabled={free<.08} onClick={()=>choose('reserved')}>Reservado · R$ 80 mil · Sem fogos</button></div>

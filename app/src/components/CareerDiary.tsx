@@ -10,8 +10,14 @@ import {evaluatePinnedStoryFacts} from '../engine/careerMemory';
 import {ClubBadge} from './ClubBadge';
 
 type Go=(section:string,tab?:string)=>void;
+function Examples({items}:{items:import('../engine/diary').MatchPage['examples']}){
+ return <div className="flex gap-2 overflow-x-auto">{items?.map(({label,minute,path:[x,y,a,b]},i)=><div key={i} className="min-w-32 grow p-1 text-[10px] text-white">
+ <svg className="w-full h-20" viewBox="0 0 105 68"><rect width="105" height="68" fill="#136453"/><path stroke="#88ad9b" fill="none" d="M52 0V68M0 14H16V54H0M105 14H89V54H105"/><circle cx={52} cy={34} r={9} fill="none" stroke="#88ad9b"/><line x1={x} y1={y} x2={a} y2={b} stroke="#ffdc7d" strokeWidth={1.5} strokeDasharray="3 1"/><circle cx={x} cy={y} r={2} fill="white"/><circle cx={a} cy={b} r={3} fill="#ffbb36"/></svg>
+ {minute}′ {label}</div>)}</div>
+}
 export function Desk({s,c,f,go}:{s:GameSave;c:Club;f:Fixture|null;go:Go}){
   const list=briefing(s,c,f);
+  const prior=f&&s.matchDiary?.find(g=>g.clubId===c.id&&g.opponentId===(f.homeClubId===c.id?f.awayClubId:f.homeClubId)&&g.examples?.length);
   const last=s.matchDiary?.find(g=>g.clubId===c.id);
   const [open,toggle]=useState(false);
   return <section className="shrink-0 mb-2 rounded-xl border border-emerald-500/25 bg-gradient-to-r from-[#123335] to-[#101b2a] text-xs">
@@ -23,6 +29,7 @@ export function Desk({s,c,f,go}:{s:GameSave;c:Club;f:Fixture|null;go:Go}){
         <ChevronDown size={14} className={'shrink-0 '+(open?'rotate-180':'')}/></button>:
         <span className="ml-auto truncate text-slate-300">{s.moments?.[0]?.clubId===c.id?'Última cena · '+catalogue[s.moments[0].event.kind]:'Seu histórico começa aqui'}</span>}
     </div>
+    {prior&&<details className="mx-3 mb-1 text-emerald-200"><summary className="cursor-pointer">Rever jogadas contra {prior.opponent} · {prior.score}</summary><Examples items={prior.examples}/></details>}
     {open&&list.map((item,i)=><button key={i} className="flex text-left items-center justify-between gap-4 w-full px-3 py-2 border-t border-white/10 hover:bg-white/5" onClick={()=>go(...item.to)}>
       {item.text}<b className="text-emerald-200 shrink-0">{item.label} ›</b></button>)}
   </section>;
@@ -91,6 +98,7 @@ export function CareerDiary({s,update,go}:{s:GameSave;update:(s:GameSave)=>void;
           <summary className="cursor-pointer"><b className={'mr-3 '+(g.result==='V'?'text-emerald-300':g.result==='D'?'text-rose-300':'text-amber-300')}>{g.result}</b>
             <b>{g.club} &nbsp;{g.score}&nbsp; {g.opponent}</b><span className="ml-3 text-slate-400">{g.competition} · {g.formation}</span></summary>
           <div className="mt-3 space-y-1.5 text-slate-300">
+            <Examples items={g.examples}/>
             {!!g.scorers.length&&<p>{g.scorers.join(' · ')}</p>}
             {g.crowd!=null&&<p>{g.crowd.toLocaleString('pt-BR')} presentes {g.income!=null?' · R$ '+g.income.toFixed(2).replace('.',',')+' mi de bilheteria':''}</p>}
             {g.promises.map((line,j)=><p key={j} className="text-amber-200">{line}</p>)}

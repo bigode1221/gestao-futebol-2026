@@ -1,5 +1,6 @@
 import { addDays, calendarDays, canBeSelected } from './clubWeek';
 import { suspended } from './phase2Match';
+import {life} from './clubLife';
 import {pressReply} from './pressReplies';
 import { nextPressQuestion } from './pressBank';
 import { buildReputationClubOffers } from './careerMemory';
@@ -362,6 +363,18 @@ export function generatePressConference(
   if(nextFixture?.homeClubId===opp.id&&nextFixture.continentalStage!=='Final'&&stint?.exitReason==='dismissed'&&stint.dismissalGoal){
     selection.question='Na sua saída do '+opp.shortName+', a meta era “'+stint.dismissalGoal+'”. O que muda ao voltar como visitante?';
   }
+  const quotes=save.life?.quotes??[];
+  const earlier=quotes.find(q=>!q.used&&q.club===userClub.id&&(q.year<save.seasonYear||save.currentRound-q.round>=5));
+  const rookie=userClub.players.find(p=>p.stats.jogos===1&&(p.academyClubId??p.promotedAtClub)===userClub.id);
+  const returning=nextOpponent.players.find(p=>p.formerClubIds?.includes(userClub.id));
+  const follow=earlier&&!stint?.dismissalGoal&&(rookie||returning||isDerby||save.currentRound%5===0);
+  if(earlier&&follow){
+    selection.journalistName=earlier.by;selection.portalAccountId=earlier.account;selection.outletName=earlier.outlet;
+    const intro='Em '+earlier.day.split('-').reverse().join('/')+', você disse “'+earlier.quote+'”. ';
+    const angle=earlier.by.length%3;
+    selection.question=intro+(rookie?'Depois da estreia de '+rookie.name+', como dar sequência à base?':returning?'Como o grupo se prepara para reencontrar '+returning.name+'?':
+      angle===0?'Que ajuste de campo traduz essa ideia contra o '+opp.shortName+'?':angle===1?'O que a torcida pode cobrar hoje?':'O que mudou na sua avaliação do elenco?');
+  }
   const labels: Record<PressContextKind, string> = {
     derby: `🔥 Coletiva Pré-Clássico vs ${opp.name}`,
     crise: `🚨 Coletiva em Momento de Crise vs ${opp.name}`,
@@ -373,7 +386,7 @@ export function generatePressConference(
   return {
     id: `press-${save.seasonYear}-${nextFixture?.id??save.currentRound}-${userClub.id}`,
     fixtureId:nextFixture?.id,seasonYear:save.seasonYear,
-    ...selection,
+    ...selection,followUp:follow?earlier?.day:undefined,
     round:save.currentRound,
     contextLabel:labels[ctx],contextKind:ctx,
     answered: false,
@@ -400,6 +413,10 @@ export function resolvePressConferenceAnswer(
 
   press.rude = rude && tone==='provocar';
   const quote = press.quote = pressReply(press,tone,press.rude);
+  const w=life(nextSave);
+  const old=w.quotes?.find(q=>q.day===press.followUp&&q.by===press.journalistName&&q.club===userClub.id);
+  if(old)old.used=true;
+  if(quote)w.quotes=[{by:press.journalistName,account:press.portalAccountId,outlet:press.outletName??'Coletiva',quote,club:userClub.id,day:save.currentDateIso,round:save.currentRound,year:save.seasonYear},...w.quotes??[]].slice(0,15);
   let fan = 0;
   let board = 0;
   let moraleAll = 0;

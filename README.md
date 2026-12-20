@@ -1,8 +1,12 @@
-# Gestão de Futebol 26 · 0.21.0
+# Gestão de Futebol 26 · Web 0.24.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [Baixar APK de teste](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste da versão anterior](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
 
-O código-fonte fica em [app](app). Esta versão inclui a revisão das etapas 4 e 5, com ajustes em treinos, disputas de pênaltis, escalações, estádios e transferências.
+O código-fonte fica em [app](app). Na versão web, a cidade reage à campanha. Em **Início → Bastidores**, o capitão ajuda a mediar disputas. A tradição do clube aparece em **Perfil & Diretoria**. Nas partidas, **Mais → Torcida** ajusta o volume. O relatório tático permite rever lances de uma ordem temporária.
+
+A janela fechada permite negociar uma compra nacional à vista. O contrato reserva dinheiro e vaga até a apresentação. O jogador permanece no clube de origem durante a espera.
+
+[Ver a galeria](https://bigode1221.github.io/gestao-futebol-2026/index.html?cenas=viagem) · [A camisa antiga](https://bigode1221.github.io/gestao-futebol-2026/index.html?cenas=viagem#15)
 
 ## Continuar o desenvolvimento
 
@@ -35,4 +39,4 @@ O APK fica em `app/android/app/build/outputs/apk/debug/app-debug.apk`. A assinat
 
 ## Publicar
 
-A raiz contém a versão compilada do GitHub Pages. Depois de validar as alterações, atualize index.html e assets com o conteúdo de app/dist e substitua GestaoDeFutebol-latest.apk pela compilação correspondente.
+A raiz contém a versão compilada do GitHub Pages. Depois de validar as alterações, atualize index.html e assets com o conteúdo de app/dist. Atualize o APK apenas em entregas para Android.

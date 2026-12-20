@@ -4,6 +4,7 @@ import {canBeSelected} from './clubWeek';
 import {suspended} from './phase2Match';
 
 export type MatchPage={
+  examples?:{path:number[];minute:number;label:string}[];
   id:string;date:string;club:string;clubId:string;opponent:string;opponentId:string;
   home:boolean;competition:string;score:string;result:'V'|'E'|'D';formation:string;
   scorers:string[];crowd?:number;income?:number;promises:string[];notes:string[];
@@ -27,6 +28,9 @@ export function recordMatchPage(s:GameSave,f:Fixture,m:LiveMatchState,c:Club,opp
     return [msg.playerName+' · '+what+' · '+(msg.outcome==='kept'?'cumprida':msg.outcome==='broken'?'descumprida':msg.outcome?'encerrada':'adiada por indisponibilidade')];
   });
   const page:MatchPage={id,date:f.dateIso,club:c.shortName,clubId:c.id,opponent:opp?.shortName??(home?m.awayShort:m.homeShort),
+    examples:['loss','switch','shot'].flatMap(kind=>(m.marks??[]).filter(x=>x.side===(home?'home':'away')&&x.kind===kind).slice(-1).map(x=>({
+      path:x.path,minute:x.minute,label:(kind==='loss'?'Saída interceptada':kind==='switch'?'Inversão livre':'Finalização')+' · '+(people.get(x.player)??'')
+    }))),
     opponentId:home?f.awayClubId:f.homeClubId,home,competition,score:us+' × '+them+(ours!=null?' ('+ours+' × '+theirs+' pên.)':''),
     result:diff>0?'V':diff<0?'D':'E',formation:(home?m.homeTactic:m.awayTactic).formation,
     scorers:f.events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado').map(e=>e.minute+'′ '+(people.get(e.playerId??'')??'Gol')+(e.teamId===c.id?'':' (rival)')),
@@ -43,6 +47,15 @@ export function promiseStatus(c:Club,f:Fixture,id:string,starting:boolean){
 export function briefing(s:GameSave,c:Club,f:Fixture|null){
   const list:{text:string;to:[string,string];label:string}[]=[];
   const add=(text:string,label:string,a:string,b:string)=>list.push({text,label,to:[a,b]});
+  const visitor=f?.homeClubId===c.id&&f.continentalStage!=='Final'?s.clubs.find(t=>t.id===f.awayClubId):undefined;
+  const ex=visitor?.players.find(p=>p.formerClubIds?.includes(c.id)&&canBeSelected(p)&&f&&!suspended(p,f.competition));
+  if(ex){
+    const shirt=s.shirtArchive?.find(r=>r.id===ex.id&&r.clubId===c.id);
+    const heir=shirt&&c.players.find(p=>p.shirtNumber===shirt.number);
+    add('Possível retorno de '+ex.name+(shirt?.goals!=null?' · '+shirt.goals+' gols no ano da saída':'')+(heir?' · '+heir.name+' tem '+heir.stats.gols+' com a '+shirt?.number:''),'Coletiva','social','coletivas');
+  }
+  const talk=s.life?.talk;
+  if(talk?.club===c.id&&!talk.result)add('Acordo com '+talk.leader+' · '+[talk.a,talk.b].map(id=>c.players.find(p=>p.id===id)?.name).join(' e ')+(talk.plan==='shared'?' precisam jogar':' · só um titular'),'Escalar','taticas','campinho');
   const race=s.life?.race;
   if(race&&s.scoutAssignments?.some(x=>x.playerId===race.player))add('Um rival fez oferta por um dos alvos do olheiro.','Disputar','clube','mercado');
   for(const bid of s.incomingBids??[]){

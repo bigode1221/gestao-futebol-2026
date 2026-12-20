@@ -85,7 +85,7 @@ export default function TravelPreview(){
       kind==='rain'?{level:2}:kind==='mosaic'?{occupancy:37,price:95,income:.89,section:'Geral'}:undefined,
     coach:save.managerAvatar,roster:kind==='photo'?club.players.slice(0,11):undefined,
     keeper:kind==='routine'?rival.players.find(p=>p.macroPosition==='GOL'):undefined,
-    notes:kind==='benches'?['4-4-2','4-3-3']:kind==='generation'?['2020','2026']:kind==='photo'?['1-2']:kind==='bottle'?['Silva|3/4','Pinto|','Cruz|2/2','Dantas|1/3','Costa|']:kind==='radio'?['UNI 2 × 1 ATL','caiu']:undefined,
+    notes:kind==='oldShirt'?['O novo camisa 9 decide. A arquibancada ergue o cachecol!','heir']:kind==='benches'?['4-4-2','4-3-3']:kind==='generation'?['2020','2026']:kind==='photo'?['1-2']:kind==='bottle'?['Silva|3/4','Pinto|','Cruz|2/2','Dantas|1/3','Costa|']:kind==='radio'?['UNI 2 × 1 ATL','caiu']:undefined,
     detail:kind==='gala'?club.players[7].name+' · média 8,14':kind==='boots'?club.players[7].name:kind==='circle'?'Conversa com o técnico':kind==='rematch'?club.shortName+' 2 × 1 '+rival.shortName:kind==='door'?'Levar o clube à Libertadores':kind==='benches'?rival.manager.name:kind==='photo'?'Copa Nacional':kind==='generation'?club.players[0].name:kind==='roof'?save.leagueName:kind==='radio'?'4º → 5º':kind==='routine'?'primeira trave':kind==='note'?'Volante marcador':kind==='oldShirt'?'good':kind==='lunch'?'Meia armador':kind==='clearance'?'Ritmo de jogo · 67%':kind==='debut'?'24 min em campo':'Carga atual · 54/100',
     disturbedId:club.players[7].id,season:{jogos:72,gols:13,assistencias:19},
     returnDate:'2026-08-16',count:kind==='gala'?2026:kind==='circle'?0:kind==='rematch'?3:kind==='benches'?0:kind==='opening'?8500:kind==='oldShirt'?9:kind==='bus'?328:20450,total:kind==='opening'?10000:40900

@@ -102,6 +102,9 @@ export function migrateSave(raw: GameSave): GameSave {
       club.activeTacticIndex = 0;
     }
     for (const p of club.players) {
+      // Only recover origins explicitly encoded in the initial roster or a promotion.
+      if(!p.academyClubId&&p.promotedAtClub)p.academyClubId=p.promotedAtClub;
+      if(!p.academyClubId&&p.isNewgen&&p.id.startsWith(club.id+'-p-')&&!p.formerClubIds?.length)p.academyClubId=club.id;
       p.attributes={...p.attributes,...extraAttributes(p.attributes)};
       if (!p.contract) p.contract=contractOf(p,save.seasonYear);
       if (typeof p.intimacy !== 'number') p.intimacy = 72;

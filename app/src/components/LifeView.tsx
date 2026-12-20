@@ -1,3 +1,4 @@
+import {bookTalk,captain} from '../engine/tradition';
 import {useState} from 'react';
 import {Handshake,Users,Newspaper,Trophy,Flag,History,Play,Check} from 'lucide-react';
 import type {Club,GameSave,Player} from '../engine/types';
@@ -26,6 +27,7 @@ export default function LifeView({save:s,update,openPaper}:Props){
   const [page,tab]=useState(openPaper?0:1);
   const [query,search]=useState(''),[filter,select]=useState('Tudo');
   const [notice,tell]=useState(''),[selected,pick]=useState('');
+  const talk=w?.talk?.club===c.id?w.talk:undefined;
   const [host,choose]=useState(c.delegation?.partner??'');
   const [send,direction]=useState(true);
   const [deal,review]=useState('');
@@ -89,10 +91,14 @@ export default function LifeView({save:s,update,openPaper}:Props){
           {!p.careerHistory?.length&&<p>Primeira temporada registrada.</p>}
         </article></div>
         <article><small>Dentro do vestiário</small><h3>Grupos e disputas</h3>
+        {talk&&<p className="life-amber">{talk.result??talk.leader+' vai cobrar o combinado no próximo jogo com os dois disponíveis. '+(talk.plan==='shared'?'Ambos precisam jogar.':'Apenas um começa como titular.')}</p>}
         {circles(c,bonds).map(group=><p key={group[0].id}>Grupo · {group.map(x=>x.name).join(', ')}</p>)}
         {!bonds.length&&<p>Mentorias e assistências aproximam os atletas. Perder a vaga pode gerar tensão.</p>}
         {bonds.map(x=><div className="life-row" key={x.a+x.b}><b>{member(c,x.a)?.name} e {member(c,x.b)?.name}</b><span className={x.value<0?'life-amber':''}>{x.value>=3?'Amigos':x.value<=-3?'Conflito':x.value<0?'Tensão':x.value?'Afinidade':'Trégua'} · {x.why}</span>
-        {x.value<0&&<button disabled={c.delegation?.lastTalk===s.currentDateIso} onClick={()=>act((n,t)=>mediate(n,t,x.a,x.b),'Conversa concluída. Uma mediação por dia.')}>Mediar conflito</button>}</div>)}</article>
+        {x.value<0&&c.delegation?.lastTalk!==s.currentDateIso&&(!talk||talk.result)&&captain(c,x.a,x.b)&&<div><p>{captain(c,x.a,x.b)?.name} oferece ajuda. Se cumprir, cada um ganha 2 de moral. Se quebrar, perde 2.</p>
+          <button onClick={()=>act((n,t)=>bookTalk(n,t,x.a,x.b,'shared'),'Conversa em grupo marcada.')}>Juntos · dar minutos aos dois</button>{' '}
+          <button onClick={()=>act((n,t)=>bookTalk(n,t,x.a,x.b,'private'),'A liderança vai falar com cada um.')}>Em particular · um titular</button></div>}
+        {x.value<0&&(!talk||talk.result)&&<button disabled={c.delegation?.lastTalk===s.currentDateIso} onClick={()=>act((n,t)=>mediate(n,t,x.a,x.b),'Conversa concluída. Uma mediação por dia.')}>Mediar conflito</button>}</div>)}</article>
       </>}
       {page===2&&<>
         <article className="life-lead"><small>{c.stadium} · Confiança {s.fanConfidence}%</small><h2>A voz da arquibancada</h2><p>Receba um grupo a cada 28 dias. A próxima partida em casa aumenta o peso da reivindicação escolhida.</p></article>
@@ -136,7 +142,7 @@ export default function LifeView({save:s,update,openPaper}:Props){
           {w?.albums.map((a,i)=><div key={a.title} className="life-row"><button disabled={!a.clips.length} onClick={()=>watch({album:i,index:0})}><Play size={13}/>{a.title}</button><span>{a.clips.length} {a.clips.length===1?'cena':'cenas'}</span></div>)}
         </article>
         <div className="life-grid"><article><h3>Premiações e despedidas</h3>{w?.honors.map((x,i)=><p key={i}>{x.year} · {x.award} · <b>{x.person}</b> · {x.club}</p>)}{!w?.honors.length&&<p>Os prêmios são apurados no encerramento do ano.</p>}</article>
-        <article><h3>Gerações do clube</h3>{w?.cohorts.filter(x=>x.club===c.id).map(x=><p key={x.year}><b>Turma de {x.year}</b> · {x.names.join(', ')}<br/>{x.minutes} min · {x.goals} gols · {x.titles} títulos · R$ {br(x.sales)} mi em vendas</p>)}
+        <article><h3>Gerações do clube</h3>{w?.cohorts.filter(x=>x.club===c.id).map(x=><p key={x.year}><b>Turma de {x.year}</b> · {x.names.join(', ')}<br/>{x.minutes} min · {x.shared??0} min juntos (2 ou mais em campo) · {x.goals} gols · {x.titles} títulos · R$ {br(x.sales)} mi em vendas</p>)}
         {!w?.cohorts.some(x=>x.club===c.id)&&<p>Acompanhe a produção da base quando os jovens jogarem pelo profissional.</p>}</article></div>
       </>}
     </div>
