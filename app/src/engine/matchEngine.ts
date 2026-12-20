@@ -68,6 +68,7 @@ export interface MatchMicroStep {
   phaseLabel: string;
   dots: PitchDotState[];
   isHighlight?: boolean;
+  ballAction?: {kind:'hold'|'throw'|'header'|'volley'|'cross';playerId:string};
   ballHeight?: number; ballFlight?: boolean; ballRestart?: boolean;
   homeGoals?: number; awayGoals?: number;
   banner?: LiveActionBanner | null;

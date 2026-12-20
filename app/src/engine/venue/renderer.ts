@@ -12,7 +12,13 @@ uniform float uTime, uCheer;
 void main() {
   vec3 pos=aPosition;
   vColor=aColor;
-  if(aColor.r<0. && aColor.r>-5.){
+  if(aColor.r>2.) {
+    float visitor=step(4.5,aColor.r);
+    vColor.r-=3.+2.*visitor;
+    float wave=sin(uTime*6.6+pos.x*.5+pos.z*.25);
+    float goal=max(0.,mix(uCheer,-uCheer,visitor));
+    pos.y+=(.026+goal*.18)*(1.+wave);
+  }else if(aColor.r<0. && aColor.r>-5.){
     float seed=fract(-aColor.r);
     float visitor=step(3.,-aColor.r);
     float goal=max(0.,mix(uCheer,-uCheer,visitor));
@@ -20,10 +26,11 @@ void main() {
     float beat=sin(uTime*6.8+seed*1.4+aPosition.x*.12);
     float activeFan=step(.73,fract(seed*17.));
     float pose=floor(1.+sin(t)*.92+activeFan*1.5);
+    if(activeFan>.5 && sin(t*.65+pos.x*.23)>.45)pose=4.+step(.0,beat);
     if(goal>.06)pose=3.+floor((beat+1.)*1.49);
     vec3 right=normalize(vec3(uCamera[0].x,0.,uCamera[2].x));
     float h=1.99+fract(seed*37.)*.31;
-    pos+=right*((aColor.g-.5)*1.1+sin(t)*.07);
+    pos+=right*((aColor.g-.5)*(1.02+fract(seed*23.)*.15)+sin(t)*.09*(1.-aColor.b));
     pos.y+=(1.-aColor.b)*(h+.055*sin(t*2.))-.10+goal*(.28+.29*beat);
     vColor=vec3(-1.,(visitor*8.+floor(seed*8.)+aColor.g)/16.,(pose+aColor.b)/8.);
   }
@@ -55,6 +62,10 @@ void main() {
     vec4 fan=texture2D(uFans,vColor.gb);
     if(fan.a<.32)discard;
     rgb=fan.rgb;
+    if(vColor.r> -2.) {
+      float shade=.8+.17*fract(vColor.g*16.)+.11*sin(vWorld.x*.48+vWorld.z*.25);
+      rgb*=shade*(1.-.14*night);
+    }
   }else if(vWorld.y<.19){
     vec2 q=vWorld.xz;
     if(abs(q.x)<52.6 && abs(q.y)<34.1){
@@ -231,7 +242,8 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
     dispose(){
       try{
         gl.deleteTexture(grass);gl.deleteTexture(fans);gl.deleteTexture(shadows);gl.deleteBuffer(world);gl.deleteBuffer(actors);gl.deleteProgram(program);
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        // Em uma remontagem de efeitos o React pode reutilizar o mesmo canvas.
+        if(!canvas.isConnected)gl.getExtension('WEBGL_lose_context')?.loseContext();
       }catch{ /* ignore */ }
     },
   };

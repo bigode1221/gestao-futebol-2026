@@ -30,6 +30,7 @@ type Agent = V & {
 };
 type Restart = 'kickoff' | 'throw' | 'corner' | 'goal_kick' | 'free_kick' | 'penalty' | 'indirect' | 'drop_ball';
 type Flight = {
+    thrown?: boolean;
     routine?: string;
     kind: 'pass' | 'cross' | 'shot' | 'loose';
     side: Side;
@@ -52,6 +53,7 @@ type Flight = {
     landedAt?: number;
 };
 type Ball = V & {
+    inHands?: boolean;
     carrier: string | null;
     flight: Flight | null;
     restart: Restart | null;
@@ -75,6 +77,7 @@ export interface SpatialState {
     } | null;
     seq: number;
     visualAt?: V;
+    visualHeight?: number;
     bannerAt?: number;
     duelAt?: number;
     possessionSeconds: {
@@ -256,7 +259,7 @@ function gain(s: LiveMatchState, z: SpatialState, q: Context) { z.looseOffside =
     z.lastChange = z.time;
     z.telemetry[q.a.side].recoveries++;
     z.lastPass = null;
-} z.lastSide = q.a.side; b.carrier = q.p.id; b.flight = null; b.restart = null; b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85); b.y = q.a.y; z.hold = 0; s.phaseLabel = `${short(q.p)} controla a bola`; }
+} z.lastSide = q.a.side; b.inHands = false; b.carrier = q.p.id; b.flight = null; b.restart = null; b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85); b.y = q.a.y; z.hold = 0; s.phaseLabel = `${short(q.p)} controla a bola`; }
 function restart(s: LiveMatchState, z: SpatialState, kind: Restart, side: Side, p: V) { z.looseOffside = undefined; z.ball = { ...p, carrier: null, flight: null, restart: kind, restartSide: side, wait: kind === 'kickoff' ? 1.5 : kind === 'penalty' ? 2 : 1 }; z.lastPass = null; z.hold = 0; s.phaseLabel = ({ kickoff: 'Saída de bola', throw: 'Lateral', corner: 'Escanteio', goal_kick: 'Tiro de meta', free_kick: 'Falta', penalty: 'Pênalti', indirect:'Tiro livre indireto', drop_ball:'Bola ao chão' })[kind]; recordAudit(s,z,side,'restart',s.phaseLabel,p,{outcome:s.phaseLabel,rule:'Reinício determinado pela regra de jogo.'}); if (kind !== 'kickoff')
     event(s, 'buildup', side, undefined, `${s.phaseLabel} para ${side === 'home' ? s.homeShort : s.awayShort}`, p); }
 function nearest(list: Context[], p: V) { let best: Context | undefined, dd = Infinity; for (const q of list) {
@@ -425,6 +428,8 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 const gx = side === 'home' ? 1.5 : 103.5, travel = Math.max(0, (gx - b.x) / (b.flight.vx || .001));
                 target = { x: gx, y: c(b.y + b.flight.vy * travel, 29.7, 38.3) };
             }
+            if (b.inHands && b.carrier === q.p.id)
+                target = { x: side === 'home' ? 7 : 98, y: c(a.y, 24, 44) };
             targets.set(q.p.id, { x: c(target.x, .5, 104.5), y: c(target.y, .5, 67.5) });
         }
     }
@@ -470,15 +475,29 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
     }
 }
 function onside(q: Context, from: V, all: Context[]) { const side = q.a.side, px = local(q.a, side).x; const defenders = all.filter(o => o.a.side !== side).map(o => local(o.a, side).x).sort((a, b) => b - a); return px <= 50 || px <= Math.max(local(from, side).x, defenders[1] ?? defenders[0] ?? 100) + .15; }
+function handDistribution(b:Ball, q:Context, length:number) {
+    return !!b.inHands && length <= 32 && (q.t.inTransition.gkDistribution !== 'longo' || length <= 23);
+}
 function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind: Flight['kind'], receiver: Context | undefined, height: number, all: Context[], exempt = false) {
     const b = z.ball, from = { x: b.x, y: b.y }, length = Math.max(.2, d(from, target)), dx = (target.x - b.x) / length, dy = (target.y - b.y) / length;
+    const thrown = kind === 'pass' && handDistribution(b,q,length);
+    const highCross = kind === 'cross' && height > 0;
+    const duration = height === 2 ? 2.02 : height === 3 ? 1.25 : highCross ? 1.64 : 1.4;
     const speed = kind === 'shot' ? 25 + q.p.attributes.finalizacao * .3
-        : height > 0 ? c(length / (height === 2 ? 1.95 : height === 3 ? 1.05 : 1.4), 7, 29)
+        : thrown ? c(11 + length * .32, 12, 21)
+        : height > 0 ? c(length / duration, 7, 29)
         : c(Math.sqrt(2 * 4.8 * length + (length <= 18 ? 12 ** 2 : 9 ** 2)), 10, 27);
-    const flightTime = length / speed;
-    const vz = height > 0 ? Math.max(1.9, 4.9 * flightTime - .12 / flightTime) : 0;
+    // No cruzamento, a bola chega ao alvo ainda no ar. O arrasto é aplicado a cada STEP.
+    const initial = thrown ? 1.68 : height > 0 ? .12 : 0;
+    const arrival = highCross ? (height === 3 ? 1.46 : 1.72) : 0;
+    const travel = length / speed;
+    const flightTime = travel + .175 * travel * Math.max(0, travel - STEP) / speed;
+    const vz = thrown || highCross
+        ? Math.max(-3.8, 4.9 * flightTime + (arrival - initial) / flightTime)
+        : height > 0 ? Math.max(1.9, 4.9 * travel - .12 / travel) : 0;
+    b.inHands = false;
     b.carrier = null;
-    b.flight = { kind, side: q.a.side, from: q.p.id, target: receiver?.p.id ?? null, destination: { ...target }, origin: from, vx: dx * speed, vy: dy * speed, vz, z: height > 0 ? .12 : 0, age: 0, offside: !exempt && !!receiver && !onside(receiver, from, all) };
+    b.flight = { kind, side: q.a.side, from: q.p.id, target: receiver?.p.id ?? null, destination: { ...target }, origin: from, vx: dx * speed, vy: dy * speed, vz, z: initial, thrown, age: 0, offside: !exempt && !!receiver && !onside(receiver, from, all) };
     b.restart = null;
     z.hold = 0;
     s.ballFromX = norm(from).x;
@@ -541,7 +560,7 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
         const l = local(point, q.a.side), length = d(b, point), progress = l.x - localB.x;
         const wide = localB.y < 26 || localB.y > 74;
         const cross = restartKind === 'corner' ? t.setPieces.cornerRoutine !== 'curto' || length > 19 : (wide && localB.x > (ip.crossType === 'antecipados' ? 52 : 64) && l.x > 74 && l.y > 24 && l.y < 76 && length > 10);
-        let air = restartKind === 'throw' ? true : cross ? (ip.crossType === 'variados' ? r.slot.roleId === 'st_target' || r.p.attributes.impulsao > 14 : ip.crossType !== 'rasteiros') : length > 30 && direct >= 3;
+        let air = restartKind === 'throw' || (restartKind === 'corner' && cross) ? true : cross ? (ip.crossType === 'variados' ? length >= 18 || r.slot.roleId === 'st_target' || r.p.attributes.impulsao > 14 : ip.crossType !== 'rasteiros') : length > 30 && direct >= 3;
         const nearestOpp = nearest(opponents, point);
         const space = nearestOpp ? d(nearestOpp.a, point) : 12;
         let laneRisk = 0, laneDistance = Infinity, lane: Context | undefined;
@@ -686,11 +705,14 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
     const airHeight=z.lastPass?.to===q.p.id&&z.time-z.lastPass.time<=STEP?z.lastPass.aerialHeight:undefined;
     const keeper=all.find(o=>o.a.side!==side&&o.slot.macroHint==='GOL');
     f.finishType=classifyFinish({penalty,directFreeKick,airHeight,distance:d(at,{x:goalX,y:34}),crossingY,keeperAdvanced:!!keeper&&Math.abs(keeper.a.x-goalX)>4});
-    if((airHeight??0)>=.4){f.z=Math.min(2.1,airHeight!);f.vz=-.5;} // contato aéreo real na recepção do cruzamento
+    if (lastCross) {
+        f.z = Math.min(2.1,airHeight!);
+        f.vz = f.finishType === 'cabeça' ? -.7 : 1.35;
+    }
     f.goalRoll = rollD100(rng);
-    s.phaseLabel = `${short(q.p)} finaliza!`;
+    s.phaseLabel = f.finishType === 'cabeça' ? `${short(q.p)} cabeceia!` : `${short(q.p)} finaliza!`;
     s.lastTickHighlight = true;
-    log(s, z, side, 'shot', `${short(q.p)}: chute ${on ? 'no alvo' : 'fora'} (${Math.round(onPct)}% no alvo)`, onPct, roll, q.p.id, [], at, target, {}, {trace:shotTrace,outcome:on?'no alvo':'fora'});
+    log(s, z, side, 'shot', `${short(q.p)}: ${f.finishType==='cabeça'?'cabeçada':'chute'} ${on ? 'no alvo' : 'fora'} (${Math.round(onPct)}% no alvo)`, onPct, roll, q.p.id, [], at, target, {}, {trace:shotTrace,outcome:on?'no alvo':'fora'});
 }
 export function shortPassTrace(skill: number, decisions: number, energy: number) {
     return probabilityTrace(93, [
@@ -721,7 +743,7 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     if (q.slot.roleId.startsWith('st_'))
         shotWeight *= 1.25;
     let passWeight = best ? Math.max(.2, best.score) * .95 : 0;
-    let carryWeight = restartKind ? 0 : (ip.dribbling === 'menos' ? .30 : ip.dribbling === 'enfrentar' ? 1.65 : .85) * (pressure < 3 ? .65 : 1.25) * (attr(q,'drible') / 12);
+    let carryWeight = restartKind || b.inHands ? 0 : (ip.dribbling === 'menos' ? .30 : ip.dribbling === 'enfrentar' ? 1.65 : .85) * (pressure < 3 ? .65 : 1.25) * (attr(q,'drible') / 12);
     if (ip.creativeFreedom === 'expressivo')
         carryWeight *= 1.25;
     if (ip.creativeFreedom === 'disciplinado')
@@ -805,7 +827,7 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
         y: opt.point.y + dx * lateral + (accurate ? 0 : dy * scatterRoll * 1.8),
     };
     const point = { x: c(aim.x, .3, 104.7), y: c(aim.y, .3, 67.7) };
-    const label = opt.cross ? 'cruzamento' : opt.length > 27 ? 'lançamento' : opt.length < 13 ? 'passe curto' : 'passe';
+    const label = handDistribution(b,q,d(b,point)) ? 'reposição com a mão' : opt.cross ? 'cruzamento' : opt.length > 27 ? 'lançamento' : opt.length < 13 ? 'passe curto' : 'passe';
     log(s, z, q.a.side, 'action', `${short(q.p)} → ${short(opt.receiver.p)}: ${label} | execução ${accurate ? 'precisa' : toMarker ? 'na linha do marcador' : 'imprecisa'}`, accuracy, exec, q.p.id, [], b, point, { action: 'Passe', actionTable: table, actionRoll: roll }, {kind:opt.cross?'cross':'pass',targetId:opt.receiver.p.id,trace:passTrace,outcome:accurate?'execução precisa':toMarker?'erro na direção do marcador':'desvio técnico perto do alvo',rule:'Precisão do passe; conclusão depende da recepção/interceptação.'});
     launch(s, z, q, point, opt.cross ? 'cross' : 'pass', opt.receiver, opt.air ? (opt.cross && ip.crossType === 'flutuados' ? 2 : opt.cross && ip.crossType === 'antecipados' ? 3 : 1) : 0, all, restartKind === 'throw' || restartKind === 'corner' || restartKind === 'goal_kick');
     if (b.flight) {
@@ -888,6 +910,7 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
     if (inside)
         log(s, z, side, goal ? 'shot' : 'save', goal ? 'Gol confirmado' : 'Defesa do goleiro', goalPct, roll, goal ? f.from : keeper?.p.id ?? '', [], f.origin, at, {}, {kind:goal?'goal':'save',actorId:f.from,targetId:keeper?.p.id,trace:goalTrace,outcome:goal?'gol':'defesa',rule:'Dado ≤ chance de gol após reação do goleiro.'});
     else recordAudit(s,z,side,'shot','Finalização para fora',at,{actorId:f.from,outcome:'fora',rule:'Fora da baliza; sem teste de defesa.'});
+    z.visualHeight = f.z;
     z.visualAt = inside && !goal && keeper ? { x: keeper.a.x, y: keeper.a.y } : { ...at };
     if (inside)
         z.bannerAt = z.time;
@@ -911,6 +934,7 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
         }
         else {
             gain(s, z, keeper);
+            z.ball.inHands = true;
             s.phaseLabel = 'Goleiro segura a bola';
         }
         }
@@ -967,7 +991,20 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
     }
     const limited = { x: prev.x + (end.x - prev.x) * boundaryT, y: prev.y + (end.y - prev.y) * boundaryT };
     if(z.referee&&f.kind!=='loose'&&f.z<.8&&segmentDistance(z.referee,prev,limited).dist<.8&&z.time-(z.lastRefContact??-100)>4){z.lastRefContact=z.time;const refRoll=rng()*100;recordAudit(s,z,f.side,'restart','Bola perto do árbitro',prev,{actorId:f.from,trace:probabilityTrace(1,[]),outcome:refRoll<1?'bola ao chão':'segue o jogo',rule:'Árbitro no corredor da bola.'},refRoll);if(refRoll<1){event(s,'buildup',f.side,undefined,'A bola tocou no árbitro — bola ao chão!',prev);restart(s,z,'drop_ball',f.side,prev);return;}}
-    const contacts = all.filter(q => !(q.p.id === f.from && f.age < .75)).map(q => ({ q, ...segmentDistance(q.a, prev, limited) })).filter(v => v.dist < (v.q.p.id === f.target ? (f.simple && f.precise ? 2.75 : f.precise ? 1.95 : 1.48) : v.q.slot.macroHint === 'GOL' ? 1.55 : 1.22) && oldZ + (f.z - oldZ) * v.t < (v.q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(v.q,'impulsao') * .035)).sort((a, b) => a.t - b.t || a.dist - b.dist);
+    const contacts = all.filter(q => !(q.p.id === f.from && f.age < .75)).map(q => {
+        let {dist,t} = segmentDistance(q.a, prev, limited);
+        const reach = q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(q,'impulsao') * .035;
+        // Na descida a bola pode entrar no alcance ainda dentro deste mesmo passo.
+        const endZ = oldZ + (f.z - oldZ) * boundaryT;
+        if (f.kind === 'cross' && oldZ > reach && endZ < reach) {
+            t = Math.max(t, (oldZ - reach) / (oldZ - endZ));
+            dist = Math.hypot(q.a.x-prev.x-(limited.x-prev.x)*t, q.a.y-prev.y-(limited.y-prev.y)*t);
+        }
+        const height = oldZ + (endZ-oldZ)*t;
+        const radius = q.p.id === f.target ? (f.simple && f.precise ? 2.75 : f.precise ? 1.95 : 1.48)
+            : q.slot.macroHint === 'GOL' ? 1.55 : 1.22;
+        return {q,t,dist,height,reachable:dist < radius && height <= reach + 1e-6};
+    }).filter(v=>v.reachable).sort((a,b)=>a.t-b.t || a.dist-b.dist);
     for (const contact of contacts) {
         const q = contact.q;
         if (f.kind === 'shot') {
@@ -1039,7 +1076,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             if (passer) rate(s, passer, f.kind === 'cross' ? 'cross' : local(b, f.side).x - local(f.origin, f.side).x > 12 ? 'progressivePass' : 'pass');
             const key = `${f.from}|${q.p.id}`;
             z.telemetry.passes[key] = (z.telemetry.passes[key] ?? 0) + 1;
-            z.lastPass = { routine:f.target===q.p.id?f.routine:undefined, from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?Math.max(0,oldZ+(f.z-oldZ)*contact.t):undefined };
+            z.lastPass = { routine:f.target===q.p.id?f.routine:undefined, from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?contact.height:undefined };
         }
         else {
             if (!own) {
@@ -1055,6 +1092,10 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             z.lastPass = null;
         }
         gain(s, z, q);
+        if (!own && q.slot.macroHint === 'GOL' && local(q.a,q.a.side).x <= 15.71 && Math.abs(q.a.y - 34) <= 20.16) {
+            b.inHands = true;
+            s.phaseLabel = 'Goleiro segura a bola';
+        }
         // Uma recepção aérea de cruzamento na área pode virar conclusão de primeira.
         // Decide usa a mesma tabela auditada de ações e o mesmo RNG do restante da partida.
         const loc=local(q.a,q.a.side);
@@ -1065,6 +1106,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         b.x = limited.x;
         b.y = limited.y;
         if (boundary === 'goal' && f.kind === 'shot') {
+            f.z = oldZ + (f.z - oldZ) * boundaryT;
             shotEnd(s, z, f, all, rng, limited, Math.abs(limited.y - 34) <= 3.66 && f.z < 2.44);
             return;
         }
@@ -1202,7 +1244,17 @@ function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rn
     return false;
 }
 function publish(s: LiveMatchState, z: SpatialState, all: Context[]) { const b = z.ball, owner = teamOwner(z, all), p = all.find(q => q.p.id === b.carrier); const at = norm(b); s.ballX = c(at.x, 0, 100); s.ballY = c(at.y, 0, 100); s.ballOwnerTeamId = sideId(s, owner); s.ballCarrierId = b.carrier; s.ballCarrierName = p ? short(p.p) : ''; const prog = local(b, owner).x; s.attackStage = prog < 35 ? 0 : prog < 62 ? 1 : prog < 80 ? 2 : 3; s.dots = all.map(q => ({ yellow: z.yellow[q.p.id]??0, playerId: q.p.id, slotIndex: q.slot.slotIndex, shirtNumber: q.p.shirtNumber ?? 0, shortName: short(q.p), roleShort: ROLES[q.slot.roleId].shortName, team: q.a.side, ...norm(q.a), hasBall: q.p.id === b.carrier, stamina: Math.round(q.stam) })); }
-export function spatialFrame(s: LiveMatchState, z: SpatialState): MatchMicroStep { return { individualMetrics: Object.fromEntries(Object.entries(z.telemetry.players).map(([id, actions]) => [id, {...actions}])), tacticalMetrics: { home: { ...z.telemetry.home }, away: { ...z.telemetry.away } }, homeTactic: s.homeTactic, awayTactic: s.awayTactic, liveDisplayedRatings: s.liveDisplayedRatings, referee:z.referee?norm(z.referee):undefined, ballFromX: s.ballFromX, ballFromY: s.ballFromY, ballX: z.visualAt ? c(norm(z.visualAt).x, 0, 100) : s.ballX, ballY: z.visualAt ? c(norm(z.visualAt).y, 0, 100) : s.ballY, ballCarrierId: z.visualAt ? null : s.ballCarrierId, ballCarrierName: s.ballCarrierName, passTrailKind: s.passTrailKind, phaseLabel: s.phaseLabel, dots: s.dots, ballHeight: z.ball.flight?.z ?? 0, ballFlight: !!z.ball.flight, ballRestart: !!z.ball.restart, homeGoals: s.homeGoals, awayGoals: s.awayGoals, banner: s.activeBanner, activeDuel: s.activeDuel, duelSummary: { ...s.duelSummary }, homeStats: { ...s.homeStats }, awayStats: { ...s.awayStats }, eventCount: s.events.length, logSeq: z.seq, ownerTeamId: s.ballOwnerTeamId, attackStage: s.attackStage, isHighlight: z.ball.flight?.kind === 'shot' || !!z.visualAt }; }
+function ballAction(b: Ball): MatchMicroStep['ballAction'] {
+    if (b.inHands && b.carrier) return { kind: 'hold', playerId: b.carrier };
+    const f = b.flight;
+    if (!f) return;
+    if (f.kind === 'cross' && f.z > 0) return { kind:'cross', playerId:f.from };
+    if (f.age !== 0) return;
+    if (f.thrown) return { kind:'throw', playerId:f.from };
+    if (f.finishType === 'cabeça') return { kind:'header', playerId:f.from };
+    if (f.finishType === 'voleio') return { kind:'volley', playerId:f.from };
+}
+export function spatialFrame(s: LiveMatchState, z: SpatialState): MatchMicroStep { return { individualMetrics: Object.fromEntries(Object.entries(z.telemetry.players).map(([id, actions]) => [id, {...actions}])), tacticalMetrics: { home: { ...z.telemetry.home }, away: { ...z.telemetry.away } }, homeTactic: s.homeTactic, awayTactic: s.awayTactic, liveDisplayedRatings: s.liveDisplayedRatings, referee:z.referee?norm(z.referee):undefined, ballFromX: s.ballFromX, ballFromY: s.ballFromY, ballX: z.visualAt ? c(norm(z.visualAt).x, 0, 100) : s.ballX, ballY: z.visualAt ? c(norm(z.visualAt).y, 0, 100) : s.ballY, ballCarrierId: z.visualAt ? null : s.ballCarrierId, ballCarrierName: s.ballCarrierName, passTrailKind: s.passTrailKind, phaseLabel: s.phaseLabel, dots: s.dots, ballAction: ballAction(z.ball), ballHeight: z.ball.inHands ? 1.08 : z.visualAt ? z.visualHeight ?? 0 : z.ball.flight?.z ?? 0, ballFlight: !!z.ball.flight, ballRestart: !!z.ball.restart, homeGoals: s.homeGoals, awayGoals: s.awayGoals, banner: s.activeBanner, activeDuel: s.activeDuel, duelSummary: { ...s.duelSummary }, homeStats: { ...s.homeStats }, awayStats: { ...s.awayStats }, eventCount: s.events.length, logSeq: z.seq, ownerTeamId: s.ballOwnerTeamId, attackStage: s.attackStage, isHighlight: z.ball.flight?.kind === 'shot' || (z.ball.flight?.kind === 'cross' && z.ball.flight.z > 0) || !!z.visualAt }; }
 export type LiveEdit = { frame: number; apply: (state: LiveMatchState) => LiveMatchState };
 
 export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: readonly LiveEdit[] = []) {
@@ -1230,6 +1282,7 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
         all = sync(s, z);
         if (z.ball.carrier && !all.some(q => q.p.id === z.ball.carrier)) {
             z.ball.carrier = null;
+            z.ball.inHands = false;
             z.ball.flight = null;
         }
     };
@@ -1240,6 +1293,7 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
     s.activeBanner = null;
     if (z.ball.carrier && !all.some(q => q.p.id === z.ball.carrier)) {
         z.ball.carrier = null;
+        z.ball.inHands = false;
         z.ball.flight = { kind: 'loose', side: z.lastSide, from: '', target: null, origin: { x: z.ball.x, y: z.ball.y }, vx: 0, vy: 0, vz: 0, z: 0, age: 1, offside: false };
     }
     applyEdits(0);
@@ -1300,7 +1354,7 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                 b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85);
                 b.y = q.a.y;
                 const before = z.ball.carrier;
-                if (!duel(s, z, q, all, rng) && z.ball.carrier === before) {
+                if ((b.inHands || !duel(s, z, q, all, rng)) && z.ball.carrier === before) {
                     const tempo = ['lento', 'normal', 'elevado', 'altissimo'].indexOf(q.t.inPossession.tempo);
                     let delay = [2.1, 1.55, 1.08, .78][Math.max(0, tempo)];
                     if (q.slot.macroHint === 'GOL')

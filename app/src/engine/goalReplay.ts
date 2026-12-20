@@ -13,7 +13,7 @@ export interface GoalReplay {
 }
 export const validGoals=(events:readonly MatchEvent[])=>events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado');
 // Apenas propriedades usadas pelo renderizador de campo. Nunca guarda o LiveMatchState.
-function compact(f:MatchMicroStep):MatchMicroStep{return {referee:f.referee,ballFromX:f.ballFromX,ballFromY:f.ballFromY,ballX:f.ballX,ballY:f.ballY,ballCarrierId:f.ballCarrierId,ballCarrierName:f.ballCarrierName,passTrailKind:f.passTrailKind,phaseLabel:f.phaseLabel,dots:f.dots,ballHeight:f.ballHeight,ballFlight:f.ballFlight,ballRestart:f.ballRestart,homeGoals:f.homeGoals,awayGoals:f.awayGoals,eventCount:f.eventCount};}
+function compact(f:MatchMicroStep):MatchMicroStep{return {referee:f.referee,ballFromX:f.ballFromX,ballFromY:f.ballFromY,ballX:f.ballX,ballY:f.ballY,ballCarrierId:f.ballCarrierId,ballCarrierName:f.ballCarrierName,passTrailKind:f.passTrailKind,phaseLabel:f.phaseLabel,dots:f.dots,ballAction:f.ballAction,ballHeight:f.ballHeight,ballFlight:f.ballFlight,ballRestart:f.ballRestart,homeGoals:f.homeGoals,awayGoals:f.awayGoals,eventCount:f.eventCount};}
 /** Arquivo transitório de uma partida do usuário. Frames são snapshots imutáveis já produzidos pelo motor. */
 export class GoalReplayArchive {
  private ring:MatchMicroStep[]=[];

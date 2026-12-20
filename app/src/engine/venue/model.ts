@@ -1,3 +1,4 @@
+import { pressCrew } from './touchline';
 import { banners, fans } from './supporters';
 import { cityScenery, tree, ovalPlot } from './city';
 import type { Club, FacilityKey } from '../types';
@@ -182,7 +183,7 @@ function landscaping(mesh:Mesh,plan:VenuePlan,light:CampusLight){
 type Section = typeof sectors[number];
 type BowlPoint = {x:number;z:number;nx:number;nz:number;rows:number;cover:number};
 
-function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean) {
+function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean,visitor:string) {
   const p=palette(light),tier=plan.facilities.stadium.level;
   const primary=color(plan.primary),accent=color(plan.secondary);
   const steel=color('#344653'),trim=light==='day'?p.rail:color('#fff1bc');
@@ -244,7 +245,9 @@ function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,liv
       };
       if(stair)mesh.quad(seat(a,0,.025),inside(0,.025),inside(1,.025),seat(a,1,.025),p.concrete,true);
       if(crowd>0){
-        fans(mesh,inside(.49,.02),seat(b,.49,.02),crowd,live&&a.nx>.99,(i*53+row+1)*7919);
+        const away=live&&a.nx>.99;
+        fans(mesh,inside(.49,.02),seat(b,.49,.02),crowd,away,(i*53+row+1)*7919,
+          live && row===i%2 ? (away?visitor:plan.primary) : undefined);
       }
     }
     // Galeria contínua, faixa envidraçada e pilares externos.
@@ -404,7 +407,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
   }
 }
 
-export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false) {
+export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, visitor='#2863ab') {
   const mesh=new Mesh(), p=palette(light), c=color(plan.primary);
   cityScenery(mesh,plan.id,light);
   mesh.flat(-84,-67,168,134,-.035,p.pavement);
@@ -413,9 +416,10 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
   mesh.flat(76,-62,97,5,.01,p.pavement);
   mesh.flat(77,11,97,5,.011,p.pavement);
   field(mesh,plan,light);
-  grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
+  grandstands(mesh,plan,light,clamp(occupancy,0,100),live,visitor);
   if(live&&occupancy>0)banners(mesh);
   officials(mesh,light);
+  if(live)pressCrew(mesh);
   for(const [sx,sz] of corners){
     const radius=(14+(5+plan.facilities.stadium.level*2+3)*.91)*Math.SQRT1_2;
     const x=sx*(48+radius),z=sz*(29+radius);

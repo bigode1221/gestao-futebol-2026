@@ -4,7 +4,7 @@ import {CareerScenes} from './CareerScenes';
 import {pitchDirector,cornerStory} from '../engine/pitchStories';
 import type {CareerScene} from '../engine/careerScenes';
 import type {GameSave} from '../engine/types';
-import type { MatchView } from '../engine/venue/broadcast';
+import { cameraModes, type MatchView } from '../engine/venue/broadcast';
 import { MatchVenue3D } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import { LiveTacticsHud } from './LiveTacticsHud';
@@ -706,10 +706,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               <button onClick={()=>{setFullPitch(v=>!v);setDrawer(null)}} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">{fullPitch?'Dividir tela':'Campo inteiro'}</button>
               {camera==='3d'&&<select className="venue3d-camera" aria-label="Câmera do Ao Vivo 3D" value={venueView}
                 onChange={e=>setVenueView(e.target.value as MatchView)}>
-                <option value="tv">TV automática</option>
-                <option value="arena">Vista geral</option>
-                <option value="follow">Seguir bola</option>
-                <option value="close">Vista próxima</option>
+                {Object.entries(cameraModes).map(([id,label])=><option key={id} value={id}>{label}</option>)}
               </select>}
               <button onClick={()=>setAnalysis(v=>!v)} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">Análise</button>
               <button onClick={openReplay} disabled={!lastReplay.current.length||match.needsPenalties} className="px-2 py-0.5 rounded bg-slate-800 text-[9px] disabled:opacity-40">Replay</button>

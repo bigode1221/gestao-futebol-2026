@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.25.0',date:'2026-12-20',title:'Bola no alto',changes:[
+    'A bola mantém o tamanho de forma contínua na transmissão 3D. A sombra e o rastro ajudam a acompanhar cruzamentos e escanteios.',
+    'Os atletas saltam para cabecear e os goleiros podem repor com a mão após segurar a bola. Os replays preservam os movimentos.',
+    'Novos detalhes nos uniformes, luvas e arquibancadas. Técnicos, repórteres e fotógrafos acompanham o jogo de perto.'
+  ]},
   {version:'0.24.0',date:'2026-12-20',title:'Da rua à arquibancada',changes:[
     'A cidade reage à campanha. No reencontro com o antigo dono da camisa, a torcida lembra a despedida e responde ao sucessor.',
     'Em Mais na partida ao vivo, ajuste o som do estádio. No relatório, toque nas perdas, inversões e finalizações para rever os lances.',
