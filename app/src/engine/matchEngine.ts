@@ -1177,7 +1177,7 @@ function stepLegacyMinute(
     for (const s of tactic.slots) {
       if (!s.playerId || sentOff.includes(s.playerId)) continue;
       const p=players.find(p=>p.id===s.playerId);
-      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
+      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - .76 * intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
     }
   };
   drainTeam(state.homeTactic, state.homeStamina, state.homeSentOff, state.homeGymLv,state.homePlayers);

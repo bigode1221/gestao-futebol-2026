@@ -13,7 +13,8 @@ import { rememberPressQuestion } from './pressBank';
 import { suspended, finalRating, settleDiscipline, playedIds, extraAttributes } from './phase2Match';
 import { advanceFinanceCalendar, settleBonus, ticketEconomics, gameType, recordMoney, trimLedger } from './phase2Finance';
 import { advanceScouts, contractMonths, renewBatch } from './phase2Market';
-import { muscleInjuryChance } from './fitness';
+import { collectMail } from './mail';
+import { absenceRisk } from './fitness';
 import {assignFixtureTimes, fixtureKickoff} from './fixtureTime';
 import {matchConfidence,recordConfidence,updatePlayerConfidence,checkCrisis} from './confidence';
 import { settleSales, updateBids, advanceClubEconomy, rolloverContracts, contractOf, reinforceRivals } from './transferMarket';
@@ -88,6 +89,7 @@ import type {
   GameSave,
   ManagerExperienceLevel,
   MentoringGroup,
+  Player,
   PlayerAttributes,
   StandingRow,
 } from './types';
@@ -412,6 +414,7 @@ export function createNewGameSave(params: {
 
   queueNextPress(save);
 
+  collectMail(save,getNextUserFixture(save));
   save.schemaVersion=11;
   for(const c of save.clubs){c.preparationThrough = preparationStart;c.division = startDiv;for(const p of c.players)if(!p.contract)p.contract=contractOf(p,save.seasonYear);}
   return save;
@@ -480,6 +483,19 @@ export function calculateStandings(clubs: Club[], fixtures: Fixture[]): Standing
     });
 }
 
+function postMatchAssessment(state: LiveMatchState, club: Club, date: string) {
+  const rng = createSeededRng(state.rngSeed + (club.id === state.homeClubId ? 441 : 831));
+  const hospital = club.facilities.hospital.level;
+  const days = club.lastMatchIso ? calendarDays(club.lastMatchIso, date) : null;
+  return (p: Player, minutes: number) => {
+    if (p.injuryDays) return;
+    const contact = state.events.some(e => e.type === 'injury' && e.playerId === p.id);
+    // Um choque pede avaliação. Nem toda pancada afasta o jogador.
+    const risk = contact ? .38 : absenceRisk(p, minutes, hospital, days);
+    if (rng() < risk) diagnose(p, date, hospital, contact, rng());
+  };
+}
+
 function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture: Fixture): void {
   const clubs=save.clubs;
   const home = clubs.find((c) => c.id === state.homeClubId);
@@ -501,10 +517,9 @@ function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture:
     const starterIds=new Set([...initialIds,...tactic.slots.flatMap(s=>s.playerId?[s.playerId]:[]),...state.events.filter(e=>e.teamId===club.id&&e.type==='sub').flatMap(e=>e.playerId?[e.playerId]:[])]);
     const actualSeconds=state.spatial?.playerSeconds;
     advancePreparation(club, fixture.dateIso);
-    const hospLv = club.facilities.hospital.level;
+    const assess = postMatchAssessment(state, club, fixture.dateIso);
     const psychLv = club.facilities.psychology.level;
     const baseMoraleDelta = goalsFor > goalsAgainst ? 5 : goalsFor < goalsAgainst ? -(5 - Math.min(3, psychLv - 1)) : 1;
-    const rng = createSeededRng(state.rngSeed + (club.id === home.id ? 441 : 831));
     for (const p of club.players) {
       const minutes = actualSeconds ? Math.round((actualSeconds[p.id] ?? 0) / 18)
         : initialIds.has(p.id) ? 90 : starterIds.has(p.id) ? Math.max(0, 90 - (state.events.find(e => e.type === 'sub' && e.playerId === p.id)?.minute ?? 75)) : 0;
@@ -524,9 +539,7 @@ function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture:
         const energy = staminaAfter[p.id] ?? p.stamina;
         playedMinutes(p, minutes, energy);
         trainRole(p, tactic, minutes);
-        const contact = state.events.some(e => e.type === 'injury' && e.playerId === p.id);
-        const risk = muscleInjuryChance(energy, hospLv) * (1 + Math.max(0, (p.trainingLoad ?? 28) - 38) * .027) * Math.max(.15, minutes / 90);
-        if (!p.injuryDays && (contact || rng() < risk)) diagnose(p, fixture.dateIso, hospLv, contact, rng());
+        assess(p, minutes);
       }
       const disappointed=p.contract?.status==='titular'&&!p.mentorRole&&!played&&p.injuryDays===0;
       updatePlayerConfidence(p,rating,played,goalsFor>goalsAgainst,goalsFor<goalsAgainst,disappointed);
@@ -650,6 +663,7 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
     const request = deliverPlayerRequest(save, fixture);
     clearIssue(save);
     updateBids(save);
+    if(request||save.incomingBids?.length)collectMail(save,fixture);
     const bidDeadline = save.incomingBids?.some(b => b.expires === day);
     const club = save.clubs.find(c => c.id === save.userClubId);
     if (club?.autoRenew) {
@@ -669,6 +683,7 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
       if (bidDeadline || save.needsEmergencyMeeting || (request && save.pauseForRequests !== false)) break;
     }
   }
+  collectMail(save,fixture);
   return save;
 }
 
@@ -686,6 +701,7 @@ export function advanceBreak(save:GameSave){
     updateBids(s);
     if(s.incomingBids?.length&&!pending)break;
   }
+  collectMail(s,null);
   return s;
 }
 export function advanceCareerToDate(save: GameSave, dateIso: string): GameSave {
@@ -749,6 +765,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
           const myTactic = isH ? userLiveMatch.homeTactic : userLiveMatch.awayTactic;
           const initIds = new Set((isH ? userLiveMatch.initialHomeIds : userLiveMatch.initialAwayIds) ?? myTactic.slots.flatMap(s => s.playerId ? [s.playerId] : []));
           const actualSec = userLiveMatch.spatial?.playerSeconds;
+          const assess = postMatchAssessment(userLiveMatch, userClub, f.dateIso);
           f.ratings = {};
           for (const p of userClub.players) {
             const yellow = userLiveMatch.events.filter(e => e.playerId === p.id && e.type === 'yellow').length;
@@ -764,6 +781,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
               p.stats.notaAcumulada = Number((p.stats.notaAcumulada + r).toFixed(2));
               playedMinutes(p, mins, myStam[p.id] ?? p.stamina);
               trainRole(p, myTactic, mins);
+              assess(p, mins);
             }
             const goalsScored = userLiveMatch.events.filter(e => e.type === 'goal' && e.playerId === p.id).length;
             const assists = userLiveMatch.events.filter(e => e.type === 'goal' && e.assistPlayerId === p.id).length;
@@ -1190,6 +1208,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
   let result=nextSave;
   if(managerClub?.autoRenew){const ids=managerClub.players.filter(p=>!p.loan&&contractMonths(p,result)===0).map(p=>p.id);if(ids.length)result=renewBatch(result,ids,12).save;}
   result.financeHistory = trimLedger(result);
+  collectMail(result,upcoming);
   compactSaveForStorage(result);
   result.updatedAt = new Date().toISOString();
   return result;
@@ -1320,6 +1339,7 @@ export function startNextSeason(save: GameSave): GameSave {
   reinforceRivals(nextSave);
   runAIFinancialGovernance(nextSave);
   queueNextPress(nextSave);
+  collectMail(nextSave,getNextUserFixture(nextSave));
   compactSaveForStorage(nextSave);
   nextSave.updatedAt = new Date().toISOString();
   return nextSave;

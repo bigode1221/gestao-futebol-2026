@@ -793,6 +793,7 @@ export interface GameSave {
   showEngineAuditLog?: boolean; // ausente em saves antigos = beta ativo
   firedFromClubName: string | null;
   pendingClubOffers: ClubOffer[];
+  mailbox?: import('./mail').Letter[];
   playerMessages: PlayerInboxMessage[];
   pendingPlayerRequest?: PlayerInboxMessage;
   pauseForRequests?: boolean;

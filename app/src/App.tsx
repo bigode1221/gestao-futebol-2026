@@ -1,3 +1,4 @@
+import {collectMail,mailPending} from './engine/mail';
 import {promiseStatus} from './engine/diary';
 import {wetPitch} from './engine/stadiumStories';
 import {beforeLegacyGame} from './engine/legacyStories';
@@ -129,7 +130,7 @@ const NAV_ITEMS: Array<{
     icon: MessageSquare,
     subTabs: [
       { id: 'feed', label: 'Twitter da Bola' },
-      { id: 'mensagens', label: 'Vestiário & Pedidos' },
+      { id: 'mensagens', label: 'Caixa de entrada' },
       { id: 'coletivas', label: 'Coletivas' },
       { id: 'jornal', label: 'Jornal' },
       { id: 'noticias', label: 'Manchetes' },
@@ -263,6 +264,7 @@ export default function App() {
     next={...next,schemaVersion:11,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
     if(activeSave){observeClubStories(activeSave,next);observeMarketStories(activeSave,next);next=observeAction(activeSave,next);}
     checkCrisis(next);
+    collectMail(next,getNextUserFixture(next));
     setActiveSave(next);
     setSavedOnDisk(next);
     saveGameAsync(next);
@@ -355,9 +357,7 @@ export default function App() {
 
   const unreadSocialCount = useMemo(() => {
     if (!activeSave) return 0;
-    const msgs = activeSave.playerMessages.filter((m) => !m.resolved).length;
-    const press = activeSave.pressConferences.filter((p) => !p.answered && !p.expired && p.round === activeSave.currentRound && p.seasonYear === activeSave.seasonYear).length;
-    return msgs + press;
+    return activeSave.mailbox?.filter(m=>!m.read||mailPending(activeSave,m)).length??0;
   }, [activeSave]);
 
   const searchResults = useMemo(() => {
@@ -1171,7 +1171,7 @@ export default function App() {
             const active = tab.id === subTab;
             const badge =
               tab.id === 'mercado' ? activeSave.incomingBids?.length ?? 0 : section === 'social' && tab.id === 'mensagens'
-                ? activeSave.playerMessages.filter((m) => !m.resolved).length
+                ? activeSave.mailbox?.filter(m=>!m.read).length ?? 0
                 : section === 'social' && tab.id === 'coletivas'
                 ? activeSave.pressConferences.filter((p) => !p.answered && !p.expired && p.round === activeSave.currentRound && p.seasonYear === activeSave.seasonYear).length
                 : 0;
@@ -1221,6 +1221,7 @@ export default function App() {
               subTab={subTab}
               onToggleFollow={handleToggleFollow}
               onCreatePost={handleCreatePost}
+              onNavigate={handleNavigate}
               onRespondPlayerMessage={handleRespondPlayerMessage}
               onAnswerPress={handleAnswerPress}
               onUpdateSave={commitSave}

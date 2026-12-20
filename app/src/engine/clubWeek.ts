@@ -36,7 +36,8 @@ export function medicalRisk(player: Player): Player['injuryRisk'] {
 }
 
 export function diagnose(player: Player, date: string, hospital: number, contact: boolean, roll: number) {
-  const days = Math.max(3, Math.round((contact ? 4 + roll * 10 : 9 + roll * 12) * (1 - hospital * .055)));
+  const length=contact?2+roll**2*11:roll<.4?2+roll*10:6+(roll-.4)**2*54;
+  const days=Math.max(2,Math.round(length*(1-hospital*.035)));
   player.medical = { type: contact ? 'contato' : 'muscular', started: date.slice(0, 10), expected: addDays(date, days), limitedUntil: addDays(date, days + 5) };
   player.injuryDays = days;
   player.injuryName = contact ? 'Contusão' : 'Estiramento muscular';
@@ -119,8 +120,8 @@ function prepareInterval(club: Club, date: string) {
     if (!p.injuryDays) delete p.injuryName;
     // Arredondar a recuperação acumulada, não cada dia isolado.
     const elapsed = days === 1 && club.lastMatchIso ? calendarDays(club.lastMatchIso, previous) % 14 : 0;
-    const recovered = days ? recoveryFor(club, elapsed + days, !!p.recentMinutes)
-      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes) : 0) - days * workload * .72 : 0;
+    const recovered = days ? recoveryFor(club, elapsed + days, !!p.recentMinutes,p)
+      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes,p) : 0) - days * workload * .72 : 0;
     p.stamina = clamp(p.stamina + recovered, 0, 100);
     p.trainingLoad = clamp((p.trainingLoad ?? 28) * Math.pow(.83, days) + workload * 19 * (1 - Math.pow(.83, days)), 0, 100);
     p.matchSharpness = clamp((p.matchSharpness ?? 83) + days * (p.injuryDays ? -1.05 : .57 * workload - .93), 18, 100);
@@ -150,7 +151,7 @@ export function playedMinutes(player: Player, minutes: number, remainingEnergy: 
   player.stamina = clamp(remainingEnergy, 0, 100);
   player.recentMinutes = (player.recentMinutes ?? 0) + minutes;
   player.matchSharpness = clamp((player.matchSharpness ?? 83) + minutes / 18, 18, 100);
-  player.trainingLoad = clamp((player.trainingLoad ?? 28) + minutes * .22 + Math.max(0, 75 - remainingEnergy) * .38, 0, 100);
+  player.trainingLoad = clamp((player.trainingLoad ?? 28) + minutes * .18 + Math.max(0, 70 - remainingEnergy) * .21, 0, 100);
   player.injuryRisk = medicalRisk(player);
 }
 

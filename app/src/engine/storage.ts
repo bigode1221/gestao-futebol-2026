@@ -1,5 +1,6 @@
 import { initializeAcademy } from './database';
-import { expireOldPress } from './seasonEngine';
+import { collectMail } from './mail';
+import { expireOldPress, getNextUserFixture } from './seasonEngine';
 import { ensureClubShirtNumbers } from './shirtNumbers';
 import { mergePressAccounts } from './pressBank';
 import { extraAttributes } from './phase2Match';
@@ -175,6 +176,8 @@ export function migrateSave(raw: GameSave): GameSave {
       (club.trainingGuests??=[]).push({date:visit.date,guest:visit.guest});
   }
   delete save.ctVisits;
+  if(!Array.isArray(save.mailbox))save.mailbox=[];
+  collectMail(save,getNextUserFixture(save));
   save.schemaVersion = 11;
   return save;
 }

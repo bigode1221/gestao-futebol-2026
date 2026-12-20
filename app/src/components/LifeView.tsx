@@ -1,3 +1,4 @@
+import {Newspaper as SportsPaper} from './Newspaper';
 import {bookTalk,captain} from '../engine/tradition';
 import {useState} from 'react';
 import {Handshake,Users,Newspaper,Trophy,Flag,History,Play,Check} from 'lucide-react';
@@ -18,14 +19,12 @@ const sections=['Jornal','Elenco','Torcida','Parcerias','Duelos','Temporadas'];
 const icons=[Newspaper,Users,Flag,Handshake,History,Trophy];
 const descriptions=['Ingressos acessíveis e setor popular cheio','Atletas da base em campo','Vitória no próximo jogo em casa'];
 const br=(n:number)=>n.toLocaleString('pt-BR',{maximumFractionDigits:2});
-const key=(s:string)=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 const member=(c:Club,id:string)=>c.players.find(p=>p.id===id);
 const current=(s:GameSave)=>s.clubs.find(c=>c.id===s.userClubId)!;
 
 export default function LifeView({save:s,update,openPaper}:Props){
   const c=current(s),w=s.life;
   const [page,tab]=useState(openPaper?0:1);
-  const [query,search]=useState(''),[filter,select]=useState('Tudo');
   const [notice,tell]=useState(''),[selected,pick]=useState('');
   const talk=w?.talk?.club===c.id?w.talk:undefined;
   const [host,choose]=useState(c.delegation?.partner??'');
@@ -50,23 +49,13 @@ export default function LifeView({save:s,update,openPaper}:Props){
   const source=send?c:partner,dest=send?partner:c;
   const loanList=(source?.players??[]).filter(p=>p.age<=23&&!p.loan&&!(p.marketRule?.club===source?.id&&p.marketRule?.locked)&&s.life?.race?.player!==p.id&&!source!.tactic.slots.some(t=>t.playerId===p.id)&&
     canPromiseSale(s,source!,p)&&!s.incomingBids?.some(b=>b.playerId===p.id)&&!(p.minutesDeal?.club===source!.id&&!p.minutesDeal.outcome));
-  const paper=(w?.paper??[]).filter(x=>(filter==='Tudo'||x.beat===filter)&&key(x.title+' '+x.body).includes(key(query)));
-  const header=paper[0];
   const lists=(w?.duels??[]).slice().sort((a,b)=>b.heat-a.heat);
   const pickPlayer=(id:string)=>{pick(id);tell('');minPrice('');};
+  if(openPaper)return <SportsPaper save={s}/>;
   return <section className="life" aria-label="Bastidores">
     <nav>{sections.map((name,i)=>{const Icon=icons[i];return <button key={name} aria-pressed={page===i} onClick={()=>{tab(i);tell('')}}><Icon size={14}/>{name}</button>})}</nav>
-    <div key={page} className="life-scroll">
+    {page===0?<SportsPaper save={s}/>:<div key={page} className="life-scroll">
       {notice&&<button role="status" className="life-notice" onClick={()=>tell('')}><Check size={14}/>{notice} ×</button>}
-      {page===0&&<>
-        <div className="paper-title"><div><small>EDIÇÃO DE {formatBrDate(s.currentDateIso)}</small><h2>Jornal da Bola</h2></div>
-          <input aria-label="Pesquisar no jornal" placeholder="Clube ou assunto" value={query} onChange={e=>search(e.target.value)}/></div>
-        <div className="life-row">{['Tudo','Liga','Mercado','Internacional','Arquibancada','Coletiva','Memória'].map(t=><button key={t} aria-pressed={t===filter} onClick={()=>select(t)}>{t}</button>)}</div>
-        {header?<article className="life-lead"><small>{header.beat} · {formatBrDate(header.day)}</small><h2>{header.title}</h2><p>{header.body}</p></article>:
-          <article className="life-lead"><h2>{query||filter!=='Tudo'?'Nenhuma matéria encontrada':c.name+' abre a temporada'}</h2><p>{query||filter!=='Tudo'?'Busque outro nome ou escolha outra editoria.':s.managerName+' comanda '+c.players.length+' jogadores. O jornal acompanha transferências, resultados e entrevistas.'}</p></article>}
-        <div className="life-grid">{paper.slice(1).map(x=><article key={x.id}><small>{x.beat} · {formatBrDate(x.day)}</small><h3>{x.title}</h3><p>{x.body}</p></article>)}</div>
-        <details><summary>Planejamento dos rivais</summary>{s.clubs.filter(x=>x!==c).map(x=><p key={x.id}><b>{x.shortName}</b> · {x.manager.name} · {x.tactic.formation} · {x.tactic.mentality.replaceAll('_',' ')} · {w?.plans[x.id]?.message??'Em avaliação'}</p>)}</details>
-      </>}
       {page===1&&<>
         <div className="life-row"><label>Atleta <select value={p.id} onChange={e=>pickPlayer(e.target.value)}>{c.players.map(q=><option key={q.id} value={q.id}>{q.name} · {q.macroPosition}</option>)}</select></label>
         {[...new Set([...alerts.map(x=>x.player),...clauses.map(x=>x.id)])].map(id=><button onClick={()=>pickPlayer(id)} key={id}>{member(c,id)?.name} ›</button>)}</div>
@@ -145,7 +134,7 @@ export default function LifeView({save:s,update,openPaper}:Props){
         <article><h3>Gerações do clube</h3>{w?.cohorts.filter(x=>x.club===c.id).map(x=><p key={x.year}><b>Turma de {x.year}</b> · {x.names.join(', ')}<br/>{x.minutes} min · {x.shared??0} min juntos (2 ou mais em campo) · {x.goals} gols · {x.titles} títulos · R$ {br(x.sales)} mi em vendas</p>)}
         {!w?.cohorts.some(x=>x.club===c.id)&&<p>Acompanhe a produção da base quando os jovens jogarem pelo profissional.</p>}</article></div>
       </>}
-    </div>
+    </div>}
     {film&&team&&album&&play&&<>
       <CareerScenes key={film.id} preview club={team} save={{...s,stories:[film],trip:undefined,soundEnabled:play.sound??s.soundEnabled,cutsceneMode:'completas'}} commit={v=>watch(play.index+1<album.clips.length?{...play,index:play.index+1,sound:v.soundEnabled}:undefined)}/>
       <button className="life-stop" onClick={()=>watch(undefined)}>{play.index+1}/{album.clips.length} · {catalogue[film.kind]} · Encerrar</button>

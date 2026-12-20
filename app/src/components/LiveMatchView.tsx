@@ -5,6 +5,7 @@ import {pitchDirector,cornerStory} from '../engine/pitchStories';
 import type {CareerScene} from '../engine/careerScenes';
 import type {GameSave} from '../engine/types';
 import { cameraModes, type MatchView } from '../engine/venue/broadcast';
+import { LiveLineup } from './LiveLineup';
 import { MatchVenue3D } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import { LiveTacticsHud } from './LiveTacticsHud';
@@ -1184,7 +1185,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       {ratingsOpen&&<MatchRatingsView match={match} onClose={()=>setRatingsOpen(false)}/>}
       {goalOverlay}
       {!match.needsPenalties && <LiveTacticsHud match={match} frame={frame} side={userSide} onOpen={() => {setPaused(true);setDrawer(null);setTacticOpen(true);}}/>}
-      <footer className="live-controlbar">
+      <footer className={camera==='2d'&&!match.needsPenalties?'live-controlbar has-lineup':'live-controlbar'}>
         <div className="live-command-group live-primary-commands">
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setPaused(true);setDrawer(null);setTacticOpen(true)}}><Compass size={13} aria-hidden="true"/>Tática</button>
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setFullPitch(true);setShowSubs(true);setDrawer('subs');setPaused(true)}}><ArrowLeftRight size={12} aria-hidden="true"/>Trocas {userSubsUsed}/5</button>
@@ -1193,6 +1194,8 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setPaused(true);setOrientOpen(true);}}><Users size={12} aria-hidden="true"/>Orientar</button>
           <button aria-pressed={drawer==='events'} onClick={()=>{setFullPitch(true);setShowSubs(false);setDrawer(d=>d==='events'?null:'events')}}>Narração{match.isHalftime&&match.assistantTip&&!match.assistantTip.applied?' •':''}</button>
         </div>
+        {camera==='2d'&&!match.needsPenalties&&<LiveLineup match={match} tactic={userTactic} players={playerMap} stamina={liveStaminaMap}
+          sent={userSentOff} selected={selectedId} pick={setSelectedId} color={isUserHome?match.homeColor:match.awayColor}/>}
         <div className="live-command-group">
           {!match.finished?<>
             <button className="live-play" disabled={match.needsPenalties||replayOpen} onClick={()=>setPaused(p=>!p)}>{paused?(match.isHalftime?'2º tempo':'Retomar'):'Pausar'}</button>

@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.26.0',date:'2026-12-20',title:'Da redação ao gramado',changes:[
+    'O Jornal da Bola ganhou uma capa com escudos, placares, calendário, mercado e as tabelas das divisões.',
+    'Em Social, a Caixa de entrada guarda pedidos, respostas, relatórios, propostas e coletivas por data. Busque por assunto ou remetente.',
+    'No campo 2D, toque nas camisas da sua equipe para acompanhar notas, fôlego, cartões e desempenho dos atletas.',
+    'Os jogadores recuperam mais energia entre jogos. Minutos, descanso, idade e resistência agora pesam na recuperação e no risco de lesão.'
+  ]},
   {version:'0.25.0',date:'2026-12-20',title:'Bola no alto',changes:[
     'A bola mantém o tamanho de forma contínua na transmissão 3D. A sombra e o rastro ajudam a acompanhar cruzamentos e escanteios.',
     'Os atletas saltam para cabecear e os goleiros podem repor com a mão após segurar a bola. Os replays preservam os movimentos.',

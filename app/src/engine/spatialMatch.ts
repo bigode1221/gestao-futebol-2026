@@ -470,7 +470,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
         if (sprinting && !a.sprinting) info.sprints++;
         a.sprinting = sprinting;
         const drain = (.00165 * distance + .008 * STEP + (chasers.has(a.id) ? .023 * STEP : 0) + (max>0&&Math.hypot(vx,vy)>max*.84?.009*STEP:0)) * (1.4 - q.p.attributes.resistencia / 35) * workloadFactor(q.t,q.slot.roleId,q.p.macroPosition)*(s.bench?.[q.a.side]?.shout==='Pilhar o time'&&s.minute <= s.bench[q.a.side]!.until && s.bench[q.a.side]!.delta > 0 ? 1.15 : 1) * (s.minute > 75 ? 1 - (a.side === 'home' ? s.homeGymLv : s.awayGymLv) * .035 : 1);
-        stamina(s, a.side)[a.id] = Math.max(0, q.stam - drain);
+        stamina(s, a.side)[a.id] = Math.max(0, q.stam - .84 * drain);
         q.stam = stamina(s, a.side)[a.id];
     }
 }
