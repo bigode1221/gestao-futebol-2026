@@ -363,3 +363,20 @@ html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .venue3d-camera[aria-pressed=true]{background:#22645a;border-color:#589a86;}
 .venue3d-fallback{position:absolute;inset:auto 8px 8px;z-index:6;padding:5px 8px;border-radius:6px;background:#12232feb;color:#f5e3bc;font-size:10px;pointer-events:none;}
 .live-venue-chip{position:absolute;left:8px;top:8px;pointer-events:none;background:#0c202be8;border:1px solid #4f7276;border-radius:5px;padding:4px 7px;max-width:min(44%,280px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;font-weight:700;color:#d7e7e9;}
+
+@media (max-width: 760px) {
+  .career-top { padding-inline: 7px; gap: 5px; }
+  .career-top > div:first-child { display:none; }
+  .career-top > div:nth-child(2) { flex:1; min-width:68px; max-width:178px; }
+  .career-top > div:last-child { gap: 5px; }
+  .career-top > div:last-child > div { max-width:108px; }
+  .career-top > div:last-child > div > div { white-space:nowrap; text-overflow:ellipsis; overflow:hidden; }
+  .career-top > div:last-child > button { padding-inline:7px; }
+  .career-top [aria-live="polite"] { display:none; }
+  .career-safe-shell > aside { width:110px; }
+}
+@media (max-width: 588px) {
+  .career-top > div:last-child > button { font-size:10px; padding-inline:4px; gap:2px; }
+  .career-top > div:last-child > div { max-width:78px; }
+  .career-top > div:last-child > div > div { font-size:10px; }
+}

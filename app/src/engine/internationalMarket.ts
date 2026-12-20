@@ -1,3 +1,4 @@
+import {publish} from './clubLife';
 import { settlePayroll } from './payroll';
 import type { Club, CommunityPackData, FaceRegion, FormationId, GameSave, MacroPosition, ManagerProfile, Player, RoleId } from './types';
 import { buildClubFromSeed, getPackForeignClubs, type SeedClubConfig } from './database';
@@ -452,7 +453,7 @@ export function tryGenerateForeignIncomingBid(save: GameSave, userClub: Club): I
   const buyers = [...foreigns].sort((a, b) => hashSeed(key + a.id) - hashSeed(key + b.id));
   for (const buyer of buyers) {
     const candidates = userClub.players
-      .filter(p => !p.loan && p.overall >= 72 && !save.signedSales?.some(s => s.playerId === p.id) &&
+      .filter(p => !(p.marketRule?.club===userClub.id&&p.marketRule.locked) && !p.loan && p.overall >= 72 && !save.signedSales?.some(s => s.playerId === p.id) &&
         !save.bidHistory?.some(h => h.playerId === p.id && calendarDays(h.date, today) < 75))
       .sort((a, b) => (b.overall + (b.age <= 23 ? 5 : 0)) - (a.overall + (a.age <= 23 ? 5 : 0)));
 
@@ -568,6 +569,7 @@ export function signForeignPlayer(
     replies: 120,
   });
 
+  publish(next,'new'+player.id+next.seasonYear,'Internacional',nextUser.id,player.name+' reforça o '+nextUser.shortName,'O atleta deixa o '+nextFc.name+' por R$ '+offerM.toFixed(2).replace('.',',')+' mi.');
   return { save: next, ok: true, message: `${player.name} contratado do ${nextFc.name} por R$ ${offerM}M!` };
 }
 
@@ -592,6 +594,7 @@ export function rolloverForeignClubs(save: GameSave): void {
       fc.budgetMillions = money(fc.budgetMillions + resaleFee);
       richer.budgetMillions = money(richer.budgetMillions - resaleFee);
       richer.players.push({ ...fp, marketValue: resaleFee });
+      publish(save,'resale'+fp.id+save.seasonYear,'Internacional',richer.id,richer.shortName+' acerta com '+fp.name,fc.name+' recebeu R$ '+resaleFee.toFixed(2).replace('.',',')+' mi. O destino do jogador é '+richer.country+'.');
       break;
     }
   }
@@ -673,6 +676,7 @@ export function rolloverForeignClubs(save: GameSave): void {
     });
     registerSellOnClause(save, { player: star, originalSellerId: club.id, buyerId: buyer.id, originalFeeM: fee, pct: 15 });
     repairTactics(club);
+    publish(save,'export'+star.id+save.seasonYear,'Internacional',club.id,star.name+' troca '+club.shortName+' por '+buyer.shortName,buyer.name+' ('+buyer.country+') pagou R$ '+fee.toFixed(2).replace('.',',')+' mi.');
     exportsDone++;
   }
 }

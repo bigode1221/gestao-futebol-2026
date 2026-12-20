@@ -16,7 +16,7 @@ export type CareerScene = {
   stand?:import('./stadiumStories').StadiumData;
   coach?:import('./types').AvatarConfig;
   roster?:NonNullable<CareerScene['player']>[];
-  kind:import('./legacyStories').LegacyKind|import('./stadiumStories').StadiumKind|import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
+  kind:'gala'|'boots'|'circle'|'rematch'|import('./legacyStories').LegacyKind|import('./stadiumStories').StadiumKind|import('./pitchStories').PitchKind|'signed'|'farewell'|'fireworks'|TravelKind|import('./clubStories').ClubKind|import('./marketStories').MarketKind; id:string; otherId:string;
   player?:Pick<Player,'name'|'region'|'faceSeed'|'isNewgen'|'shirtNumber'>;
   season?:Pick<Player['stats'],'jogos'|'gols'|'assistencias'>;
   date:string;

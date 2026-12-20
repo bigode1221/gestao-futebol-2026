@@ -43,10 +43,19 @@ export function promiseStatus(c:Club,f:Fixture,id:string,starting:boolean){
 export function briefing(s:GameSave,c:Club,f:Fixture|null){
   const list:{text:string;to:[string,string];label:string}[]=[];
   const add=(text:string,label:string,a:string,b:string)=>list.push({text,label,to:[a,b]});
+  const race=s.life?.race;
+  if(race&&s.scoutAssignments?.some(x=>x.playerId===race.player))add('Um rival fez oferta por um dos alvos do olheiro.','Disputar','clube','mercado');
   for(const bid of s.incomingBids??[]){
     const p=c.players.find(p=>p.id===bid.playerId);
+    if(c.delegation?.quietOffers&&!bid.urgent&&bid.expires>s.currentDateIso)continue;
     if(p)add('Proposta por '+p.name+' · '+(bid.expires===s.currentDateIso?'vence hoje':'até '+bid.expires.slice(5).split('-').reverse().join('/')),'Avaliar','clube','mercado');
   }
+  for(const i of s.life?.issues??[]){
+    const p=c.players.find(x=>x.id===i.player);
+    if(i.club===c.id&&p)add(p.name+' quer conversar sobre a proposta recusada','Conversar','inicio','bastidores');
+  }
+  for(const p of c.players)if(p.minutesDeal?.club===c.id&&!p.minutesDeal.outcome)
+    add(p.name+' · '+p.minutesDeal.earned+'/'+p.minutesDeal.target+' min · '+p.minutesDeal.remaining+' jogos restantes','Acompanhar','inicio','bastidores');
   for(const m of s.playerMessages){
     if(!m.resolved)add(m.playerName+' aguarda sua resposta','Conversar','social','mensagens');
     if(f&&(!m.fixtureId||m.fixtureId===f.id)&&(m.chosenPromise==='play_next'||m.chosenPromise==='rest_next')){

@@ -99,6 +99,7 @@ const ClubView=lazyWithRetry(()=>import('./components/ClubView').then(m=>({defau
 const CompetitionsView=lazyWithRetry(()=>import('./components/CompetitionsView').then(m=>({default:m.CompetitionsView})));
 const LiveMatchView=lazyWithRetry(()=>import('./components/LiveMatchView').then(m=>({default:m.LiveMatchView})));
 const ModsAndAboutView=lazyWithRetry(()=>import('./components/ModsAndAboutView').then(m=>({default:m.ModsAndAboutView})));
+const LifeView=lazyWithRetry(()=>import('./components/LifeView'));
 const SocialInboxView=lazyWithRetry(()=>import('./components/SocialInboxView').then(m=>({default:m.SocialInboxView})));
 const SquadView=lazyWithRetry(()=>import('./components/SquadView').then(m=>({default:m.SquadView})));
 const TacticsView=lazyWithRetry(()=>import('./components/TacticsView').then(m=>({default:m.TacticsView})));
@@ -117,6 +118,7 @@ const NAV_ITEMS: Array<{
     subTabs: [
       { id: 'visao', label: 'Visão Geral' },
       { id: 'diario', label: 'Diário' },
+      { id: 'bastidores', label: 'Bastidores' },
       { id: 'perfil', label: 'Perfil & Diretoria' },
       { id: 'agenda', label: 'Agenda' },
     ],
@@ -129,6 +131,7 @@ const NAV_ITEMS: Array<{
       { id: 'feed', label: 'Twitter da Bola' },
       { id: 'mensagens', label: 'Vestiário & Pedidos' },
       { id: 'coletivas', label: 'Coletivas' },
+      { id: 'jornal', label: 'Jornal' },
       { id: 'noticias', label: 'Manchetes' },
       { id: 'contas', label: 'Portais & Seguir' },
     ],
@@ -511,7 +514,7 @@ export default function App() {
     return <>
       <ErrorBoundary label="a partida ao vivo" onReset={() => setLiveMatch(null)}>
         <React.Suspense fallback={sectionFallback}>
-          <LiveMatchView save={activeSave} initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onSaveVariation={(st,applyNow)=>{const res=saveTacticalVariationFromMatch(activeSave,st,applyNow);commitSave(res.save);}} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
+          <LiveMatchView onScout={commitSave} save={activeSave} initialState={liveMatch} homeClub={homeClub} awayClub={awayClub} userClubId={userClub.id} seasonYear={activeSave.seasonYear} autoGoalReplay={activeSave.autoGoalReplay??true} onAutoGoalReplayChange={enabled=>commitSave({...activeSave,autoGoalReplay:enabled})} onSaveVariation={(st,applyNow)=>{const res=saveTacticalVariationFromMatch(activeSave,st,applyNow);commitSave(res.save);}} onFinishMatch={finalState=>{void processRound({save:activeSave,match:{...finalState,microSteps:[]}});}}/>
         </React.Suspense>
       </ErrorBoundary>
       {processingOverlay}
@@ -906,6 +909,7 @@ export default function App() {
   };
 
   const handleStartNextSeason = async () => {
+    if(activeSave.incomingBids?.length&&!window.confirm('Ao virar a temporada, as propostas sem resposta expiram. Continuar?'))return;
     if(busy.current)return;busy.current=true;try{await checkpoint(activeSave,'Antes da nova temporada');}finally{busy.current=false;}
     const next = startNextSeason(activeSave);
     commitSave(next);
@@ -925,7 +929,7 @@ export default function App() {
         const rival=activeSave.clubs.find(c=>c.id===rivalId) ?? resolveContinentalClub(activeSave, rivalId) ?? undefined;
         const dossier = rival ? buildOpponentDossier(activeSave, userClub, rival, nextFixture) : null;
         const prepared = preparedClub(userClub, nextFixture.dateIso);
-        const travel = rival && nextFixture.awayClubId === userClub.id ? travelLoad(userClub, rival) : 0;
+        const travel = rival && nextFixture.awayClubId === userClub.id ? (userClub.flight===nextFixture.id?1:travelLoad(userClub,rival)) : 0;
         const starters=prepared.tactic.slots.map(slot=>({slot,player:prepared.players.find(p=>p.id===slot.playerId)}));
         const unavailable=starters.filter(({player})=>!player||!canBeSelected(player)||suspended(player,nextFixture.competition));
         const tired=starters.filter(({player})=>player&&player.stamina-travel<65).length;
@@ -948,6 +952,12 @@ export default function App() {
             <span>Estilo <b>{rival.manager.style}</b></span>
             <span>Desfalques previstos <b>{preparedClub(rival,nextFixture.dateIso).players.filter(p=>!canBeSelected(p)||suspended(p,nextFixture.competition)).length}</b></span>
           </div>}
+          {userClub.delegation?.rotation===nextFixture.id&&userClub.delegation.report?.map((line,i)=><p key={i} className="prematch-warning">Auxiliar · {line}</p>)}
+          {userClub.delegation?.rotation===nextFixture.id&&userClub.delegation.report?.some(line=>line.includes('sem substituto'))&&<div className="flex gap-2 flex-wrap text-xs">
+            <button className="rounded bg-slate-700 px-2 py-2" onClick={()=>{setPreMatch(null);handleNavigate('taticas','campinho')}}>Improvisar na prancheta</button>
+            {(['youthSub20','youthSub18'] as const).map(k=><button key={k} className="rounded bg-slate-700 px-2 py-2" onClick={()=>{setPreMatch(null);handleNavigate('plantel',k)}}>Consultar {k==='youthSub20'?'Sub-20':'Sub-18'}</button>)}
+          </div>}
+          {userClub.players.filter(p=>p.minutesDeal?.club===userClub.id&&!p.minutesDeal.outcome).map(p=><p className="prematch-warning" key={p.id}>{p.name} · faltam {p.minutesDeal!.target-p.minutesDeal!.earned} min em {p.minutesDeal!.remaining} jogos elegíveis</p>)}
           {wetPitch(nextFixture)&&<p className="prematch-warning">Choveu no estádio. Drenagem {(nextFixture.homeClubId===userClub.id?userClub:rival)?.campus?.pitch?.level??0}/3 · o gramado afeta os dois times.</p>}
           {userClub.sleepLoss?.date===nextFixture.dateIso&&<p className="prematch-warning">Madrugada no hotel · −3 de energia já considerados para {prepared.players.filter(p=>userClub.sleepLoss?.ids.includes(p.id)).map(p=>p.name).join(', ')}.</p>}
           <ClubPreparation club={userClub} fixture={nextFixture} opponent={rival} compact/>
@@ -1086,10 +1096,10 @@ export default function App() {
       {processingOverlay}
       {/* ÁREA PRINCIPAL */}
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <header className="h-11 px-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
+        <header className="career-top h-11 px-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 flex-1 min-w-0">
             <div className="min-w-0">
-              <div className="text-xs font-black uppercase tracking-wide text-white leading-none">
+              <div className="text-xs font-black uppercase tracking-wide text-white leading-none truncate">
                 {currentNav.label}
               </div>
               <div className="text-[10px] text-slate-400 truncate mt-0.5">
@@ -1189,7 +1199,8 @@ export default function App() {
         <main className="flex-1 min-h-0 min-w-0 p-2.5 overflow-hidden">
           <ErrorBoundary key={`${section}:${subTab}`} label={`a aba ${NAV_ITEMS.find(n => n.id === section)?.label ?? section}`} onReset={() => { setSection('inicio'); setSubTab('painel'); }}>
           <React.Suspense fallback={sectionFallback}>
-          {section === 'inicio' && (
+          {((section==='inicio'&&subTab==='bastidores')||(section==='social'&&subTab==='jornal'))&&<LifeView key={subTab} save={activeSave} update={commitSave} openPaper={subTab==='jornal'}/>}
+          {section === 'inicio' && subTab!=='bastidores' && (
             <DashboardView
               save={activeSave}
               userClub={userClub}
@@ -1203,7 +1214,7 @@ export default function App() {
               onOpenClubOffers={() => setShowOffersModal(true)}
             />
           )}
-          {section === 'social' && (
+          {section === 'social' && subTab!=='jornal' && (
             <SocialInboxView
               save={activeSave}
               userClub={userClub}

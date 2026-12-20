@@ -1,7 +1,8 @@
-import {calendarDays} from '../engine/clubWeek';
+import {frustration} from '../engine/clubLife';
+import {addDays,calendarDays} from '../engine/clubWeek';
 import {availableCash} from '../engine/transferMarket';
 import {useState} from 'react';
-import {ambitious, releaseOptions, respondBid, type BidAction} from '../engine/transferMarket';
+import {ambitious, customBid,deferBid,releaseOptions, respondBid, type BidAction} from '../engine/transferMarket';
 import {formatBrDate} from '../engine/seasonEngine';
 import type {Club, GameSave} from '../engine/types';
 
@@ -10,6 +11,7 @@ const price=(value:number)=>'R$ '+value.toLocaleString('pt-BR',{minimumFractionD
 
 export function IncomingOffers({save,club,update}:{save:GameSave;club:Club;update:(s:GameSave)=>void}) {
   const [review,setReview]=useState('');
+  const [ask,request]=useState('');
   const [useSellOn,setUseSellOn]=useState(false);
   const [notice,setNotice]=useState('');
   const name=(id:string, fallback?:string)=>fallback ?? save.clubs.find(c=>c.id===id)?.name ?? save.world?.foreignClubs.find(c=>c.id===id)?.name ?? 'Clube interessado';
@@ -20,6 +22,8 @@ export function IncomingOffers({save,club,update}:{save:GameSave;club:Club;updat
     {save.incomingBids?.map(b=>{
       const player=club.players.find(p=>p.id===b.playerId);
       if(!player)return null;
+      const cost=frustration(save,player,b.interested);
+      const hold=[...save.fixtures,...save.cupFixtures,...save.continentalFixtures??[]].filter(f=>!f.played&&[f.homeClubId,f.awayClubId].includes(club.id)&&f.dateIso>=b.expires&&f.dateIso<=addDays(b.expires,b.urgent?1:6)).sort((a,b)=>a.dateIso.localeCompare(b.dateIso))[0];
       const options=releaseOptions(save,b);
       const choice=options.find(o=>b.id+o.kind===review);
       const replacements=club.players.filter(p=>p.id!==player.id&&p.macroPosition===player.macroPosition&&!p.injuryDays&&!save.signedSales?.some(a=>a.playerId===p.id))
@@ -38,15 +42,20 @@ export function IncomingOffers({save,club,update}:{save:GameSave;club:Club;updat
         <div className="flex justify-between gap-2"><b className="text-emerald-300">{b.isForeign?'🌎 ':''}Proposta de {name(b.buyerId, b.buyerName)} por {player.name}</b>
           <strong className="text-amber-300">Até {formatBrDate(b.expires)}</strong></div>
         <p>{player.macroPosition} · Mercado {price(b.value)} · {ambitious(player)?'Super Ambicioso':player.personality} · {b.urgent?'Carência no setor':'Reforço para o elenco'}</p>
-        <p>{b.interested?'Quer negociar.':'Aceita permanecer.'} {b.reason} Recusar não reduz a moral.</p>
+        <p>{b.interested?'Quer negociar.':'Aceita permanecer.'} {b.reason} {cost?'Recusa · −'+cost+' de moral por até 14 dias. Você pode conversar em Bastidores.':'Recusar não reduz a moral.'}</p>
+        {b.requested&&<p className="text-amber-200">{b.requested.accepted?'Aceita · '+labels[b.requested.kind]+' por '+price(b.requested.fee)+'. Confirme abaixo.':'O comprador rejeitou o pedido e manteve a oferta original.'}</p>}
+        {hold&&!b.deferred&&<button className="underline" onClick={()=>update(deferBid(save,b.id,addDays(hold.dateIso,1)))}>Pedir prazo até depois do jogo de {formatBrDate(hold.dateIso)}</button>}
         {b.counter!==undefined&&<p>{b.counter?'Contraproposta aceita. Valores atualizados.':'O comprador manteve a oferta original.'}</p>}
         <div className="flex flex-wrap gap-2">
-          {options.map(o=><button key={o.kind} onClick={()=>{setReview(b.id+o.kind);setUseSellOn(false);}} className="bg-slate-800 border border-slate-500 rounded px-3 py-2 text-left">
+          {options.map(o=><button key={o.kind} onClick={()=>{setReview(b.id+o.kind);setUseSellOn(false);request(String(o.fee));}} className="bg-slate-800 border border-slate-500 rounded px-3 py-2 text-left">
             {labels[o.kind]} · <b>{price(o.fee)}</b> (+{Math.round((o.fee/b.value-1)*100)}%)</button>)}
-          {b.counter===undefined&&<button className="underline p-1" onClick={()=>respond('counter')}>Pedir +{b.interested||b.urgent?10:5}%</button>}
+          {!b.requested&&b.counter===undefined&&<button className="underline p-1" onClick={()=>respond('counter')}>Pedir +{b.interested||b.urgent?10:5}%</button>}
           <button className="text-rose-200 p-1" onClick={()=>respond('refuse')}>Recusar</button>
         </div>
         {choice&&<div className="border-t border-slate-600 pt-2 space-y-2">
+          {b.counter===undefined&&!b.requested&&<div className="flex items-center flex-wrap gap-2">
+            <label>Contraproposta · R$ <input className="w-24 bg-slate-800 p-2 rounded" aria-label="Valor em milhões" type="number" min={choice.fee} step=".01" value={ask} onChange={e=>request(e.target.value)}/> mi</label>
+            <button className="underline disabled:opacity-40" disabled={Number(ask)<=choice.fee} onClick={()=>{update(customBid(save,b.id,choice.kind,Number(ask)));setUseSellOn(false)}}>Pedir valor para essa data</button></div>}
           {choice.sellOnPct && choice.sellOnFee && (
             <label className="flex items-center gap-2 rounded bg-slate-900/80 border border-sky-700/60 p-2 cursor-pointer">
               <input type="checkbox" checked={useSellOn} onChange={e=>setUseSellOn(e.target.checked)}/>

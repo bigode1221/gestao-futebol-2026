@@ -190,6 +190,8 @@ export function settleSellOnClauseOnResale(
     const cohort = save.academyCohorts.find(
       c => c.clubId === clause.originalSellerId && c.cohortYear === clause.cohortYear
     );
+    const row=save.life?.cohorts.find(g=>g.club===clause.originalSellerId&&g.year===cohort?.cohortYear);
+    if(row)row.sales=money(row.sales+payoutM);
     if (cohort) cohort.sellOnRevenueM = money(cohort.sellOnRevenueM + payoutM);
   }
 

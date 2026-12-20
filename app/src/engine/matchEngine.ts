@@ -639,7 +639,7 @@ export function createLiveMatch(
   options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave; cpuOnly?: boolean }
 ): LiveMatchState {
   const neutral=fixture.continentalStage==='Final';
-  const awayTravel = neutral?2:travelLoad(away, home);
+  const awayTravel = neutral?2:away.flight===fixture.id?Math.min(1,travelLoad(away,home)):travelLoad(away,home);
   const homeRest = restDays(home, fixture.dateIso), awayRest = restDays(away, fixture.dateIso);
   if (!options?.cpuOnly || home.preparationThrough !== fixture.dateIso || home.sleepLoss?.date === fixture.dateIso) {
     home = preparedClub(home, fixture.dateIso);

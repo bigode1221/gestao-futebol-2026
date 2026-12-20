@@ -23,7 +23,7 @@ import {
 } from 'lucide-react';
 import { getBargainingPower } from '../engine/careerEvents';
 import { getRivalScoutReport } from '../engine/facilities';
-import { calculateStandings, formatBrDate } from '../engine/seasonEngine';
+import { advanceBreak,calculateStandings, formatBrDate } from '../engine/seasonEngine';
 import { resolveContinentalClub } from '../engine/continentalEngine';
 import { buildOpponentDossier } from '../engine/tacticalIntel';
 import {
@@ -453,7 +453,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     );
   }
 
-  const bid = save.incomingBids?.[0];
+  const bid = save.incomingBids?.find(b=>!userClub.delegation?.quietOffers||b.urgent||b.expires<=save.currentDateIso);
   const week = nextFixture && <>
     {bid && <button className="mb-2 rounded-lg px-3 py-2 text-xs text-amber-200 bg-amber-950/50 border border-amber-700 text-left font-bold" onClick={()=>onNavigate('clube','mercado')}>
       {bid.buyerName ?? clubMap.get(bid.buyerId)?.name} quer {userClub.players.find(p=>p.id===bid.playerId)?.name} · Até {formatBrDate(bid.expires)} · Ver proposta →
@@ -740,6 +740,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Trophy className="w-4 h-4 text-amber-400" />
               Temporada {save.seasonYear} concluída! ({userRank}º lugar)
             </div>
+            {save.currentDateIso<save.seasonYear+'-12-31'&&<button className="block mx-auto text-xs text-emerald-200 border border-emerald-600 rounded p-2" onClick={()=>{const n=advanceBreak(save);onUpdate(n);if(n.incomingBids?.length)onNavigate('clube','mercado')}}>Mercado nas férias · avançar até 7 dias</button>}
+            {save.incomingBids?.length?<button className="text-amber-200 text-xs block" onClick={()=>onNavigate('clube','mercado')}>Ver propostas antes da virada do ano</button>:null}
             {onStartNextSeason && (
               <button
                 onClick={onStartNextSeason}

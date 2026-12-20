@@ -1,3 +1,4 @@
+import {retirement} from './clubLife';
 import type { Club, GameSave, MacroPosition, Player, PlayerAttributes, RoleId } from './types';
 import { hashSeed } from './cutscene/scenes';
 import { resolvePersonality } from './personalities';
@@ -345,6 +346,7 @@ export function runSeasonYouthAndRetirementCycle(save: GameSave, userClub: Club 
       club.players = remaining;
       repairTactics(club);
       if (club.id === userClub?.id) {
+        retirement(save,club,retiredHere);
         save.socialPosts.unshift({
           id: `retire-${save.seasonYear}-${club.id}`,
           accountId: 'acc-globobola',

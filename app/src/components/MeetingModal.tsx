@@ -1,3 +1,5 @@
+import {availableCash} from '../engine/transferMarket';
+import {getDefaultSeasonObjective} from '../engine/careerEvents';
 import {crisisSource} from '../engine/confidence';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Briefcase, CheckCircle2, Handshake, ShieldAlert, Star } from 'lucide-react';
@@ -633,6 +635,9 @@ export const ClubOffersModal: React.FC<ClubOffersModalProps> = ({
                   </div>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-snug">{offer.reason}</p>
+                <div className="text-[10px] text-sky-100 space-y-1"><p>Saldo livre · R$ {availableCash(save,club).toFixed(2).replace('.',',')} mi</p>
+                <p>Meta · {getDefaultSeasonObjective(club).label}</p><p>Auxiliar · {club.assistant.name} ({club.assistant.stars}★)</p>
+                <p>{club.players.filter(p=>p.contract?.until===save.seasonYear).length} contratos no último ano · {save.signedSales?.filter(a=>a.sellerId===club.id||a.buyerId===club.id).length??0} acordos pendentes</p></div>
                 <button
                   onClick={() => onAcceptOffer(club.id)}
                   className="w-full py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-black cursor-pointer"

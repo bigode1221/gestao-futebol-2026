@@ -1,3 +1,4 @@
+import {afterClubGame,clearIssue,planStaff,planRivals,worldEdition,closeYear} from './clubLife';
 import {recordMatchPage} from './diary';
 import {rememberMoment} from './moments';
 import {afterLegacyGame,generationStory,leagueSecured} from './legacyStories';
@@ -608,6 +609,8 @@ function queueNextPress(save:GameSave){
   const oppId = fixture.homeClubId===club.id?fixture.awayClubId:fixture.homeClubId;
   const opponent=save.clubs.find(c=>c.id===oppId) ?? resolveContinentalClub(save, oppId) ?? null;
   const pc=generatePressConference(save,club,opponent,Boolean(fixture.isDerby));
+  const prior=save.life?.press.find(x=>x.club===club.id&&x.rival===oppId&&!x.answered);
+  if(prior&&pc)pc.question='Na última vez contra '+opponent?.shortName+', a manchete foi “'+prior.title+'”. '+pc.question;
   if(pc){save.pressConferences=[pc,...save.pressConferences].slice(0,10);rememberPressQuestion(save,pc.questionId);}
 }
 
@@ -645,6 +648,7 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
     playContinentalWithoutUser(save, day);
     advanceScouts(save);
     const request = deliverPlayerRequest(save, fixture);
+    clearIssue(save);
     updateBids(save);
     const bidDeadline = save.incomingBids?.some(b => b.expires === day);
     const club = save.clubs.find(c => c.id === save.userClubId);
@@ -655,6 +659,7 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
     if (allowStop) {
       planTrip(save,fixture);
       hotelNight(save,fixture);
+      if(club)planStaff(save,club,fixture);
       if(day===fixture.dateIso && club && (fixture.awayClubId===club.id||fixture.continentalStage==='Final')){
         const rival=resolveContinentalClub(save,fixture.homeClubId===club.id?fixture.awayClubId:fixture.homeClubId);
         if(rival)departureScenes(save,fixture,club,rival,availableLineup(club,fixture.competition));
@@ -667,6 +672,22 @@ function advanceClock(save: GameSave, target: string, fixture: Fixture, allowSto
   return save;
 }
 
+export function advanceBreak(save:GameSave){
+  if(getNextUserFixture(save)||save.needsBoardMeeting||save.needsEmergencyMeeting||save.firedFromClubName||save.currentDateIso>=save.seasonYear+'-12-31')return save;
+  const s=structuredClone(save);
+  for(let i=0;i<7&&s.currentDateIso<s.seasonYear+'-12-31';i++){
+    if(s.incomingBids?.some(b=>b.expires===s.currentDateIso)&&i)break;
+    const day=addDaysIso(s.currentDateIso,1);
+    advanceFinanceCalendar(s,day);
+    for(const c of s.clubs)advancePreparation(c,day);
+    playCupWithoutUser(s,day);playContinentalWithoutUser(s,day);
+    advanceScouts(s);clearIssue(s);
+    const pending=s.incomingBids?.length;
+    updateBids(s);
+    if(s.incomingBids?.length&&!pending)break;
+  }
+  return s;
+}
 export function advanceCareerToDate(save: GameSave, dateIso: string): GameSave {
   const fixture = getNextUserFixture(save);
   if ((save.trip && !save.trip.hotel) || !fixture || save.needsBoardMeeting || save.needsEmergencyMeeting || save.firedFromClubName) return save;
@@ -1132,6 +1153,10 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     if(original.awayClubId===save.userClubId && secured(nextSave)&&!secured(save))
       travelScene(nextSave,'airport',original.id,original.homeClubId,{returnDate:addDaysIso(original.dateIso,1)});
   }
+  if(userClub&&userFixtureCompleted){
+    const other=userFixtureCompleted.homeClubId===userClub.id?userFixtureCompleted.awayClubId:userFixtureCompleted.homeClubId;
+    afterClubGame(nextSave,save,userClub,resolveContinentalClub(nextSave,other)??undefined,userFixtureCompleted,userLiveMatch,eligible);
+  }
   farewell(nextSave,original);
   delete nextSave.trip;
   if(userClub)delete userClub.sleepLoss;
@@ -1156,6 +1181,8 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     schedulePlayerRequest(nextSave, userClub, userFixtureCompleted, upcoming);
   }
 
+  if(original.competition==='league')planRivals(nextSave);
+  worldEdition(nextSave,original);
   queueNextPress(nextSave);
   advanceScouts(nextSave);
   if (save.currentRound !== nextSave.currentRound) reinforceRivals(nextSave);
@@ -1216,11 +1243,13 @@ export function startNextSeason(save: GameSave): GameSave {
 
   const ranked=nextSave.clubs.flatMap(c=>c.players.filter(p=>p.stats.jogos>=5).map(p=>({p,c,n:p.stats.notaAcumulada/p.stats.jogos}))).sort((a,b)=>b.n-a.n);
   if(ranked[0])nextSave.socialPosts.unshift({id:`award-${save.seasonYear}`,accountId:'acc-globobola',dateLabel:String(save.seasonYear),headline:`Craque da temporada: ${ranked[0].p.name}`,body:`Nota média ${ranked[0].n.toFixed(1)} · ${ranked[0].c.name}`,hashtags:[],likes:0,reposts:0,replies:0});
+  if(prevUserClub)closeYear(nextSave,prevUserClub,userRank,ranked[0]);
   nextSave.seasonYear += 1;
   const startIso = `${nextSave.seasonYear}-04-12`;
   const preparationStart = addDaysIso(startIso, -6);
   delete nextSave.pendingPlayerRequest;
   advanceFinanceCalendar(nextSave, `${nextSave.seasonYear}-01-01`);
+  clearIssue(nextSave);
   nextSave.currentRound = 1;
   delete nextSave.incomingBids;
   settleSales(nextSave);
@@ -1230,6 +1259,8 @@ export function startNextSeason(save: GameSave): GameSave {
   advanceScouts(nextSave);
 
   for (const club of nextSave.clubs) {
+    delete club.flight;
+    if(club.delegation){delete club.delegation.rotation;delete club.delegation.report;}
     for (const p of club.players) {
       p.seasonGrowth=0;
       p.age += 1;
@@ -1237,6 +1268,7 @@ export function startNextSeason(save: GameSave): GameSave {
       p.attributes={...p.attributes,...extraAttributes(p.attributes)};
       p.marketValue=Math.max(.1,Math.round(p.marketValue*(p.age>32?.85:p.age<24?1.06:1)*10)/10);
       p.stamina = Math.max(p.stamina, p.injuryDays ? 67 : 95);
+      delete p.lastMinutes;
       p.stats = { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 };
       delete p.discipline;
     }

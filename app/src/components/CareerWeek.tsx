@@ -59,6 +59,17 @@ export function CareerWeek({save, club, fixture, advance, update}: {
         <option value="">Perguntar</option><option value="central">Centro · R$ 30 mil</option><option value="reserved">Reservado · R$ 80 mil</option><option value="partner">CT parceiro · treino curto em 7 dias</option></select></label>
       {save.hotelPreference&&<label>Teto por viagem <select className="bg-slate-800 p-1" value={save.hotelLimit??80} onChange={e=>update({...save,hotelLimit:+e.target.value})}>
         {[0,30,60,80].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>}
+      {day.date>today&&!day.game&&<label>Treino neste dia <select className="rounded bg-slate-800 p-1" value={club.delegation?.daily?.[day.date]??''} onChange={e=>{
+        const daily=Object.fromEntries(Object.entries(club.delegation?.daily??{}).filter(([date])=>date>today));
+        if(e.target.value)daily[day.date]=e.target.value as WeekIntensity;else delete daily[day.date];
+        edit({delegation:{...club.delegation,daily}});
+      }}><option value="">Padrão</option><option value="leve">Leve</option><option value="equilibrada">Equilibrada</option><option value="intensa">Intensa</option></select> · carga efetiva {plannedIntensity(club,day.date)}</label>}
+      <label><input type="checkbox" checked={!!club.delegation?.quietOffers} onChange={e=>edit({delegation:{...club.delegation,quietOffers:e.target.checked}})}/> Ocultar avisos de ofertas comuns até o prazo</label>
+      <label>Poupar titulares após <select className="bg-slate-800 p-1" value={club.delegation?.rest??0} onChange={e=>edit({delegation:{...club.delegation,rest:+e.target.value}})}>
+        <option value={0}>Escalação manual</option>{[60,75,90].map(n=><option key={n} value={n}>{n} min ou mais</option>)}</select></label>
+      <label><input type="checkbox" checked={!!club.delegation?.flight} onChange={e=>edit({delegation:{...club.delegation,flight:e.target.checked}})}/> Preferir voo · nacional R$ 40 mil, internacional R$ 90 mil · desgaste 1</label>
+      {club.delegation?.flight&&<label>Teto para voo com diária <select className="bg-slate-800 p-1" value={club.delegation.cap??170} onChange={e=>edit({delegation:{...club.delegation,cap:+e.target.value}})}>{[40,70,90,120,170].map(v=><option key={v} value={v}>R$ {v} mil</option>)}</select></label>}
+      <p>Sem voo, a delegação usa o ônibus do clube sem gasto extra. A rotação respeita promessas. Revise as trocas antes da partida.</p>
       <label>Carga padrão <select className="bg-slate-800 p-1" value={club.weekIntensity??'equilibrada'} onChange={e=>edit({weekIntensity:e.target.value as WeekIntensity})}>
         {['leve','equilibrada','intensa'].map(v=><option key={v}>{v}</option>)}</select></label>
       <label><input type="checkbox" checked={!!club.easeShortWeeks} onChange={e=>edit({easeShortWeeks:e.target.checked})}/> Carga leve entre jogos com até 4 dias de intervalo</label>

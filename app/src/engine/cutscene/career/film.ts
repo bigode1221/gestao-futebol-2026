@@ -1,3 +1,4 @@
+import {lifeFilm,lifeText} from './life';
 import {legacyFilm} from './legacy';
 import {legacyTitles} from '../../legacyStories';
 import {standFilm} from './stands';
@@ -23,9 +24,13 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
   const travel=!fire&&!signed&&event.kind!=='farewell';
   const people=event.kind in clubTitles;
   const market=event.kind in marketTitles;
-  const paint=event.kind in legacyTitles?legacyFilm(c,event,club,other,soft):event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other,soft):people?clubFilm(c,event,club,soft):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId,soft,event.player,event.partner):!player?()=>{}:
+  const special=lifeText(event,false);
+  const paint=special?lifeFilm(c,event,club,other,soft):event.kind in legacyTitles?legacyFilm(c,event,club,other,soft):event.kind in stadiumTitles?standFilm(c,event,club):event.kind in pitchTitles?pitchFilm(c,event,club):market?marketFilm(c,event,club,other,soft):people?clubFilm(c,event,club,soft):travel?travelFilm(c,event,club,other):fire?hotel(c,other,club,event.disturbedId,soft,event.player,event.partner):!player?()=>{}:
     signed?signing(c,club,other,player,date):farewell(c,club,player);
-  const cues:[number,CutsceneSoundKind][]=travel?
+  const cues:[number,CutsceneSoundKind][]=special?
+    event.kind==='gala'?[[.2,'murmur'],[1.2,'cloth'],[3.2,'cheer'],[4.8,'impact']]:
+    event.kind==='boots'?[[.3,'cloth'],[1.89,'footstep'],[3.25,'cheer']]:
+    [[0,'footstep'],[.98,'cloth'],[3.25,'murmur'],[4.74,'handshake']]:travel?
     event.kind==='door'?[[.3,'footstep'],[.76,'footstep'],[1.59,'door'],[3.65,'footstep'],[4.28,'footstep'],[5.3,'door']]:
     event.kind==='benches'?[[0,'murmur'],[.9,'handshake'],[1.49,'cloth'],[3.3,'cheer'],[4.19,'cloth']]:
     event.kind==='photo'?[[.45,'murmur'],[1.32,'footstep'],[2.22,'footstep'],[3.31,'cloth'],[5.11,'flash']]:

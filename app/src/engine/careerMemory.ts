@@ -469,6 +469,8 @@ export function snapshotPlayerSeasonHistories(save: GameSave): void {
           gols: p.stats.gols,
           assistencias: p.stats.assistencias,
           avgRating: Number((p.stats.notaAcumulada / p.stats.jogos).toFixed(2)),
+          ...(club.id===save.userClubId?{shirtNumber:p.shirtNumber,partners:(save.life?.bonds[club.id]??[])
+            .filter(x=>x.value>=3&&(x.a===p.id||x.b===p.id)).flatMap(x=>club.players.find(q=>q.id===(x.a===p.id?x.b:x.a))?.name??[]).slice(0,3)}:{}),
           managerName: club.manager.name,
         },
       ].slice(-keep);

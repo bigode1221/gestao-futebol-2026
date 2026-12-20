@@ -1,3 +1,6 @@
+import {GoalReplayPlayer} from './GoalReplayPlayer';
+import {assignScout} from '../engine/phase2Market';
+import type {GameSave} from '../engine/types';
 import { useState } from 'react';
 import type { Club, MatchEvent } from '../engine/types';
 import type { LiveMatchState } from '../engine/matchEngine';
@@ -11,7 +14,9 @@ import { MatchRatingsView } from './MatchRatingsView';
 import { MatchAuditView } from './MatchAuditView';
 const currency=(value:number)=>value.toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:0});
 const eventIcon=(e:MatchEvent)=>e.type==='yellow'?'🟨':e.type==='red'?'🟥':e.type==='injury'?'🚑':e.varOutcome||/\bVAR\b/i.test(e.text)?'📺':'•';
-export function PostMatchSummary({match,home,away,userClubId,seasonYear,goals,onReplay,onFinish,onSaveVariation}:{match:LiveMatchState;home:Club;away:Club;userClubId:string;seasonYear:number;goals:readonly GoalReplay[];onReplay:(index:number)=>void;onFinish:()=>void;onSaveVariation?:(applyNow:boolean)=>void}){
+export function PostMatchSummary({clips,save,onScout,match,home,away,userClubId,seasonYear,goals,onReplay,onFinish,onSaveVariation}:{clips?:GoalReplay[];save?:GameSave;onScout?:(s:GameSave)=>void;match:LiveMatchState;home:Club;away:Club;userClubId:string;seasonYear:number;goals:readonly GoalReplay[];onReplay:(index:number)=>void;onFinish:()=>void;onSaveVariation?:(applyNow:boolean)=>void}){
+ const [watch,setWatch]=useState(-1),[scout,setScout]=useState('');
+ const sample=[...clips??[],...goals].sort((a,b)=>a.minute-b.minute);
  const [tab,setTab]=useState<'summary'|'tactical'|'ratings'|'audit'>('summary');const [varSaved,setVarSaved]=useState(false);const isHome=match.homeClubId===userClubId;
  const scoreDiff=match.penaltyHome!==undefined&&match.penaltyAway!==undefined?match.penaltyHome-match.penaltyAway:match.homeGoals-match.awayGoals;
  const userDiff=scoreDiff*(isHome?1:-1);const status=userDiff>0?'VITÓRIA':userDiff<0?'DERROTA':'EMPATE';
@@ -43,8 +48,22 @@ export function PostMatchSummary({match,home,away,userClubId,seasonYear,goals,on
    </div>
    <ul className="space-y-1 text-slate-200 list-disc pl-4">{report.insights.map((ins,i)=><li key={i}>{ins}</li>)}</ul>
    {report.timedOrderComparison&&<div className="rounded border border-sky-700/60 bg-sky-950/30 p-2"><b className="text-sky-300">Comparativo · {report.timedOrderComparison.orderLabel} ({report.timedOrderComparison.minuteWindow})</b><p className="text-slate-200 mt-0.5">Erros na saída antes: {report.timedOrderComparison.beforeErrors} · depois: {report.timedOrderComparison.afterErrors} · Finalizações na janela: +{report.timedOrderComparison.afterChances} · Desgaste: -{report.timedOrderComparison.staminaCost}%</p><p className="text-emerald-300">{report.timedOrderComparison.verdict}</p></div>}
+   {sample.length>0&&<div className="p-2 bg-slate-950/75 rounded-lg">
+    <b className="text-emerald-200">Rever lances da transmissão</b>
+    <div className="flex gap-1 flex-wrap mt-2">{sample.map((clip,i)=>{
+      const [start,end]=report.timedOrderComparison?.minuteWindow.match(/\d+/g)?.map(Number)??[];
+      return <button key={clip.id} onClick={()=>setWatch(i)} className="px-2 py-1.5 rounded-md text-xs bg-slate-800 hover:bg-emerald-800">
+        {clip.minute}′ {clip.teamSide==='home'?home.shortName:away.shortName} · {clip.action??'Gol'} {start!=null?(clip.minute<start?'· antes':clip.minute<=end?'· na ordem':'· depois'):''}
+      </button>})}</div>
+    {sample[watch]&&<GoalReplayPlayer key={sample[watch].id} index={watch} goals={sample} initialCamera="2d" match={match} automatic={false} userClubId={userClubId} onSelect={setWatch} onClose={()=>setWatch(-1)}/>}
+   </div>}
    {report.canSaveVariation&&onSaveVariation&&<div className="flex flex-wrap items-center gap-2">{varSaved?<span className="text-emerald-300 font-bold">✓ Variação salva no caderno tático (Clube → Treinos)!</span>:<><button type="button" className="rounded bg-emerald-600 text-slate-950 font-black px-2.5 py-1" onClick={()=>{onSaveVariation(false);setVarSaved(true);}}>Salvar variação no caderno</button><button type="button" className="rounded bg-sky-600 text-slate-950 font-black px-2.5 py-1" onClick={()=>{onSaveVariation(true);setVarSaved(true);}}>Salvar e aplicar na tática base</button></>}</div>}
-   {report.suggestedMarketRole&&<div className="rounded border border-amber-700/50 bg-amber-950/20 p-2 text-amber-200"><b>Sugestão de scout:</b> {report.suggestedMarketRole.label} — {report.suggestedMarketRole.reason}</div>}
+   {report.suggestedMarketRole&&<div className="rounded border border-amber-700/50 bg-amber-950/20 p-2 text-amber-200"><b>Sugestão de scout:</b> {report.suggestedMarketRole.label} — {report.suggestedMarketRole.reason}
+   {save&&onScout&&<details className="mt-2"><summary className="cursor-pointer">Buscar por função e enviar olheiro</summary>
+    {save.clubs.filter(c=>c.id!==userClubId).flatMap(c=>c.players.filter(p=>p.macroPosition===report.suggestedMarketRole!.macro&&!p.loan&&!p.injuryDays).map(p=>({p,c,fit:p.macroPosition==='MEI'?p.attributes.passe+p.attributes.visao:p.attributes.finalizacao+p.attributes.posicionamento}))).sort((a,b)=>b.fit-a.fit||a.p.marketValue-b.p.marketValue).slice(0,4).map(({p,c})=>
+      <button className="block py-2 text-left underline text-sky-200" key={p.id} onClick={()=>{const res=assignScout(save,c.id,p.id,'simple');onScout(res.save);setScout(res.message)}}>{p.name} · {c.shortName} · R$ {p.marketValue} mi</button>)}
+    <p role="status">{scout}</p></details>}
+   </div>}
   </section>
   {match.sectorReport&&<section className="phase3-post-card space-y-1.5">
    <h3>OCUPAÇÃO POR SETOR · {home.stadium}</h3>

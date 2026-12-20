@@ -389,6 +389,11 @@ export const ClubView: React.FC<ClubViewProps> = ({
         {negotiation&&<MarketNegotiation key={negotiation.kind+negotiation.player.id} save={save} {...negotiation} onClose={()=>setNegotiation(null)} onCommit={(next,msg)=>{onUpdateSave(next);setFeedback(msg);setNegotiation(null);}}/>}
         {marketMode==='buy'&&<div className="flex justify-between items-center text-[11px] shrink-0"><button disabled={page===0} onClick={()=>setMarketPage(Math.max(0,page-1))} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Anterior</button><span>{marketPlayers.length} atletas · página {page+1}/{Math.max(1,Math.ceil(marketPlayers.length/30))}</span><button disabled={(page+1)*30>=marketPlayers.length} onClick={()=>setMarketPage(page+1)} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Próxima</button></div>}
         <div className="market-results">
+          {save.life?.race&&(()=>{const race=save.life.race,owner=save.clubs.find(c=>c.id===race.owner),p=owner?.players.find(x=>x.id===race.player);
+            if(!owner||!p||p.loan||[race.owner,race.buyer].includes(userClub.id))return null;
+            return <div className="border border-amber-400/30 bg-amber-950/20 p-2 rounded mb-2 text-xs"><b className="text-amber-200">Disputa por {p.name} · {p.macroPosition}</b>
+              <p>O {save.clubs.find(c=>c.id===race.buyer)?.name} ofereceu R$ {race.fee} mi ao {owner.name}. Decisão no fim da rodada {race.deadline-1}.</p>
+              <button className="text-emerald-200 underline py-1" onClick={()=>setNegotiation({kind:'buy',clubId:owner.id,player:p})}>Abrir negociação</button></div>})()}
           <IncomingOffers save={save} club={userClub} update={onUpdateSave}/>
           {(save.sellOnClauses??[]).filter(cl=>cl.originalSellerId===userClub.id).length>0&&(
             <div className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-950/25 p-2 text-[11px] space-y-1">

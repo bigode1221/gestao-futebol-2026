@@ -1,5 +1,6 @@
 import {completeScene,trainingGain} from '../engine/moments';
 import {availableCash} from '../engine/transferMarket';
+import {lifeText} from '../engine/cutscene/career/life';
 import {legacyText} from '../engine/cutscene/career/legacy';
 import {stadiumText} from '../engine/cutscene/career/stands';
 import {pitchText} from '../engine/cutscene/career/pitch';
@@ -108,7 +109,7 @@ export function CareerScenes({save,club,commit,preview=false}:{preview?:boolean;
   const affected=club.players.filter(p=>trip?.disturbed?.includes(p.id));
   const {jogos,gols,assistencias}=event.season??{};
   const stats=[jogos===1?'1 jogo':jogos+' jogos',gols===1?'1 gol':gols+' gols',assistencias===1?'1 assistência':assistencias+' assistências'].join('  ·  ');
-  const people=legacyText(event,shot===1)??stadiumText(event,shot===1)??pitchText(event,shot===1)??marketText(event,shot===1)??clubText(event,shot===1);
+  const people=lifeText(event,shot===1)??legacyText(event,shot===1)??stadiumText(event,shot===1)??pitchText(event,shot===1)??marketText(event,shot===1)??clubText(event,shot===1);
   const travel=travelText(event,club,other,shot===1);
   const location=people?people.title:travel?travel.title:fire?other.city+'  /  Hotel central':signed?(shot?'Vestiário':'Departamento de futebol'):club.stadium;
   const speaker=people?people.speaker:travel?(airport?club.city:event.kind==='plaza'?'Final continental':other.city):fire?['Dia de jogo','03h17  /  Em frente ao hotel',event.player?.name??affected[0]?.name??'Elenco'][shot]:

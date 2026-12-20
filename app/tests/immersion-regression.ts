@@ -15,7 +15,7 @@ const away=s.clubs.find(c=>c.id===f.awayClubId)!;
 const [club,rival]=home.id===s.userClubId?[home,away]:[away,home];
 const p=club.players.find(p=>club.tactic.slots.some(slot=>slot.playerId===p.id))!;
 const event={kind:'fireworks' as const,id:'noite',player:p,otherId:rival.id,date:f.dateIso};
-assert.equal(order.length,31);
+assert.equal(order.length,35);
 assert.equal(order[10],'signed');
 assert.equal(order[29],'roof');
 s.cutsceneMode='desligadas';

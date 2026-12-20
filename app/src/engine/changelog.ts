@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.23.0',date:'2026-12-20',title:'A vida do clube',changes:[
+    'Em Início, abra Bastidores para combinar minutos, mediar conflitos, receber a torcida, acompanhar gerações e rever o filme da temporada.',
+    'O Jornal da Bola cobre disputas, outras divisões, transferências e coletivas. O histórico registra os encontros entre jogadores e técnicos.',
+    'Propostas com valor por data, preço mínimo, proteção de atletas e parceria entre clubes para empréstimos. O auxiliar pode cuidar do rodízio e das viagens.',
+    'O relatório ao vivo permite rever lances táticos e acionar o olheiro. Quatro cenas novas mostram a premiação, a aposentadoria, o vestiário e os reencontros.'
+  ]},
   {version:'0.22.0',date:'2026-12-19',title:'Diário da carreira e bastidores do clube',changes:[
     'O Diário reúne partidas, promessas e cenas por clube e data. Marque favoritas e reveja escolhas sem repetir seus efeitos.',
     'A página inicial aponta propostas, riscos e pendências do elenco. A agenda mostra saídas e visitas ao CT, e a preparação relembra promessas antes de escalar.',

@@ -83,6 +83,7 @@ function progressPlayer(p:Player,club:Club,days:number,workload:number,academy=f
 export function plannedIntensity(club: Club, date: string): WeekIntensity {
   if (shortTraining(club,date)) return 'leve';
   if (club.easeShortWeeks && club.recoveryUntil && date <= club.recoveryUntil) return 'leve';
+  if(club.delegation?.daily?.[date])return club.delegation.daily[date];
   return club.weekIntensity ?? 'equilibrada';
 }
 

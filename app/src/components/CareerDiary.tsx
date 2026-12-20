@@ -65,7 +65,7 @@ export function CareerDiary({s,update,go}:{s:GameSave;update:(s:GameSave)=>void;
       <div className="flex flex-wrap gap-2 items-center">
         <select aria-label="Filtrar diário" className="bg-slate-800 p-2 rounded" value={filter} onChange={e=>setFilter(e.target.value)}>
           <option value="tudo">Toda a carreira</option><option value="jogos">Partidas</option><option value="cenas">Cenas</option><option value="favoritas">Favoritas</option>
-          {groups.slice(0,7).map((g,i)=><option key={g} value={i}>{g}</option>)}
+          {groups.map((g,i)=>i!==7&&<option key={g} value={i}>{g}</option>)}
         </select>
         <input className="bg-slate-800 rounded flex-1 p-2 min-w-32" type="search" aria-label="Pesquisar no diário" placeholder="Buscar atleta, clube, cena ou ano" value={query} onChange={e=>setQuery(e.target.value)}/>
         <button onClick={()=>go('mods','facepack')} className="text-slate-300 p-2">Ajustar cenas</button>

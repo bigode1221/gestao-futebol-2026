@@ -59,6 +59,7 @@ interface LiveMatchViewProps {
   seasonYear: number;
   autoGoalReplay: boolean;
   onAutoGoalReplayChange: (enabled:boolean)=>void;
+  onScout?:(s:GameSave)=>void;
   onSaveVariation?: (finalState: LiveMatchState, applyNow: boolean) => void;
 }
 
@@ -72,7 +73,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   homeClub,
   awayClub,
   userClubId,
-  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,onSaveVariation,
+  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,onSaveVariation,onScout,
 }) => {
   const [initialCopy]=useState(()=>structuredClone(initialState));
   const matchRef = useRef<LiveMatchState>(initialCopy);
@@ -566,7 +567,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const skipLabel = match.minute < 45 ? "Pular p/ 45'" : match.minute < 75 ? "Pular p/ 75'" : "Pular p/ 90'";
 
   const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
-  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[],matchMoments:shownMoments.current})}/>{goalOverlay}</div>;}
+  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary clips={goalArchive.analysis} save={save} onScout={onScout} match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[],matchMoments:shownMoments.current})}/>{goalOverlay}</div>;}
   return (
     <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 flex flex-col overflow-hidden relative">
       {scene&&<CareerScenes key={scene.id} preview club={userClubRef} save={{...save,soundEnabled:filmSound,stories:[scene]}} commit={finishFilm}/>}

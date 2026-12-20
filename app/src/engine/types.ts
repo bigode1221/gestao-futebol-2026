@@ -210,6 +210,9 @@ export interface PlayerSeasonStats {
 }
 
 export interface Player {
+  marketRule?:{club:string;locked?:boolean;floor?:number};
+  minutesDeal?:import('./clubLife').MinuteDeal;
+  lastMinutes?:number;
   id: string;
   shirtNumber?: number;
   matchSharpness?: number;
@@ -267,6 +270,8 @@ export interface Player {
     gols: number;
     assistencias: number;
     avgRating: number;
+    shirtNumber?:number;
+    partners?:string[];
     managerName?: string;
   }>;
   stats: PlayerSeasonStats;
@@ -403,6 +408,8 @@ export interface AssistantCoach {
 export type LineupPreset = 'titular' | 'misto' | 'reserva';
 
 export interface Club {
+  delegation?:import('./clubLife').Delegation;
+  flight?:string;
   id: string;
   name: string;
   shortName: string;
@@ -750,6 +757,7 @@ export interface CommunityPackData {
 }
 
 export interface GameSave {
+  life?:import('./clubLife').Life;
   schemaVersion?: number;
   id: string;
   createdAt: string;

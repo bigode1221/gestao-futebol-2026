@@ -9,11 +9,11 @@ export const catalogue={
   note:'A folha dobrada',bottle:'O goleiro estudou',routine:'A jogada ensaiada',band:'A braçadeira',radio:'O rádio no banco',
   opening:'O tapume caiu',gates:'Treino de portões abertos',banner:'A faixa costurada',rain:'Depois da chuva',mosaic:'O mosaico incompleto',
   door:'A outra porta',benches:'Dois bancos',photo:'A foto que faltava',generation:'Troca de geração',roof:'O teto da cidade',
-  fireworks:'A madrugada dos fogos'
+  fireworks:'A madrugada dos fogos',gala:'Noite de gala',boots:'As últimas chuteiras',circle:'Entre quatro paredes',rematch:'Outra vez, nós dois'
 } satisfies Record<CareerScene['kind'],string>;
-export const groups=['Fora de casa','Gente do clube','Mercado e despedidas','Dentro das quatro linhas','O estádio conta a história','O que fica na carreira','A madrugada dos fogos','Vida de técnico'];
+export const groups=['Fora de casa','Gente do clube','Mercado e despedidas','Dentro das quatro linhas','O estádio conta a história','O que fica na carreira','A madrugada dos fogos','Vida de técnico','Laços e conquistas'];
 export const order=Object.keys(catalogue) as CareerScene['kind'][];
-export const groupOf=(kind:CareerScene['kind'])=>Math.floor(order.indexOf(kind)/5);
+export const groupOf=(kind:CareerScene['kind'])=>order.indexOf(kind)>30?8:Math.floor(order.indexOf(kind)/5);
 export type Moment={key:string;clubId:string;clubName:string;day:string;event:CareerScene;result?:string;starred?:boolean};
 export type FilmOptions={captions?:boolean;volume?:number;softLight?:boolean;highlights?:boolean};
 export const requiresChoice=(e:CareerScene)=>e.kind==='airport'||e.kind==='fireworks';
@@ -42,7 +42,7 @@ function trimMoments(items:Moment[]){
 export function shouldPlay(s:GameSave,e:CareerScene){
   if(requiresChoice(e))return true;
   if(s.cutsceneMode==='desligadas')return false;
-  if(!s.filmOptions?.highlights||['photo','roof','generation','debut','farewell','door','radio','bottle'].includes(e.kind))return true;
+  if(!s.filmOptions?.highlights||['photo','roof','generation','debut','farewell','door','radio','bottle','gala','circle','boots','rematch'].includes(e.kind))return true;
   return !s.moments?.some(m=>m.clubId===s.userClubId&&m.event.kind===e.kind);
 }
 export function queueMoment(s:GameSave,e:CareerScene){
