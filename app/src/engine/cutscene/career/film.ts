@@ -5,6 +5,7 @@ import {standFilm} from './stands';
 import {stadiumTitles} from '../../stadiumStories';
 import {pitchFilm} from './pitch';
 import {pitchTitles} from '../../pitchStories';
+import {CROWD_AUDIO_ENABLED} from '../../matchAudio';
 import {marketFilm} from './market';
 import {marketTitles} from '../../marketStories';
 import {clubFilm} from './club';
@@ -63,7 +64,8 @@ export function careerFilm(c:Ctx,event:CareerScene,club:Club,other:Club,date:str
     [[0,'footstep'],[.55,'footstep'],[1.05,'footstep'],[1.7,'cheer'],[3.9,'cheer'],[5.8,'murmur']];
   const duration=travel?6.6:fire?7.8:signed?8:7;
   return {
-    duration,cues,
+    duration,cues:!CROWD_AUDIO_ENABLED && event.kind in pitchTitles
+      ? cues.filter(([,kind])=>kind!=='cheer'&&kind!=='murmur') : cues,
     draw(t:number){
       c.save();c.scale(c.canvas.width/960,c.canvas.height/540);
       c.save();paint(t);c.restore();

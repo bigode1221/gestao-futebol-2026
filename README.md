@@ -1,12 +1,14 @@
-# Gestão de Futebol 26 · Web e Android 0.31.0
+# Gestão de Futebol 26 · Web e Android 0.32.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.31.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.32.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.32.0**, o atacante procura o canto livre e só abre mão de uma chance clara por uma oportunidade melhor. A câmera 3D mostra o apoio, o contato com a bola e o movimento da perna depois do chute. A torcida está sem som por enquanto. Os apitos continuam disponíveis em **Som**. [Veja os resultados dos testes](PLANO_ATACANTES_NA_AREA.md).
 
 Na **0.31.0**, abra a partida ao vivo e selecione a câmera 3D. Os jogadores caminham, trotam e correm conforme a velocidade. A vista próxima mostra os novos detalhes dos uniformes, da torcida e do gramado. A iluminação muda as sombras e a rede reage à força e ao local do chute.
 
 A versão 0.30.0 reúne os recursos da 0.29.0 com as atualizações de partida 3D, áudio, marcação, transferências e orçamentos de 23 de dezembro. Em **Social → Jornal**, abra a capa do Jornal da Bola. **Início** reúne o Diário e os Bastidores. O mercado inclui observação e até três ofertas. A aba **Orçamentos** traz as previsões de caixa.
 
-O código-fonte fica em [app](app). Na versão web, a cidade reage à campanha. Em **Início → Bastidores**, o capitão ajuda a mediar disputas. A tradição do clube aparece em **Perfil & Diretoria**. Nas partidas, **Mais → Torcida** ajusta o volume. O relatório tático permite rever lances de uma ordem temporária.
+O código-fonte fica em [app](app). Na versão web, a cidade reage à campanha. Em **Início → Bastidores**, o capitão ajuda a mediar disputas. A tradição do clube aparece em **Perfil & Diretoria**. O relatório tático permite rever lances de uma ordem temporária.
 
 A janela fechada permite negociar uma compra nacional à vista. O contrato reserva dinheiro e vaga até a apresentação. O jogador permanece no clube de origem durante a espera.
 

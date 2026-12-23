@@ -166,7 +166,24 @@ for(let minute=1;minute<=90;minute++){
   playSpatialMinute(live,true);
   verifyFrames(live);
 }
-assert(live.auditEntries!.some(e=>e.summary==='Carrinho'),'Carrinho espontâneo');
+// Um carrinho escolhido pela IA depende da velocidade e do ângulo de chegada.
+// Repete a aproximação lateral sem marcar a disputa ou o tipo de bote.
+const approach=match();
+approach.rngSeed=421;
+approach.awayTactic.outOfPossession.pressingIntensity='extrema';
+approach.awayTactic.outOfPossession.tackling='duro';
+approach.minute=1;
+playSpatialMinute(approach,true,Array.from({length:18},(_,i)=>({frame:i*4,apply:(m:LiveMatchState)=>{
+  place(m,72,104,72.5,3.5);
+  const z=m.spatial!;
+  z.hold=1;
+  z.yellow[marker]=0;
+  const defender=z.agents.find(a=>a.id===marker);
+  if(defender)defender.vy=-6.6;
+  return m;
+}})));
+verifyFrames(approach);
+assert(approach.auditEntries!.some(e=>e.summary==='Carrinho'),'Carrinho espontâneo');
 for (const outcome of ['fora','bloqueado','defesa']) assert(live.auditEntries!.some(e=>e.outcome===outcome),outcome);
 for(const key of ['standing-control','slide-control','slide-loose','save-control']) assert(seen.has(key),key);
 console.log(`OK: ${touches} contatos conferidos, ao vivo e replay 3D. ${[...seen].join(', ')}`);

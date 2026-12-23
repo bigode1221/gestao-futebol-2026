@@ -15,19 +15,65 @@ export function goalWindow(ball: Point, direction: number) {
   return { depth, angle, distance: Math.hypot(depth, offset) };
 }
 
-export function clearFinish(ball: Point, direction: number, opponents: readonly Point[], breakaway=false) {
-  const { depth, angle, distance } = goalWindow(ball, direction);
-  const isolated = breakaway && depth <= 16.5 && Math.abs(ball.y-34)<=4.8 && angle>=.39
-    && !opponents.some(p=>Math.hypot(ball.x-p.x,ball.y-p.y)<3.5 || ((p.x-ball.x)*direction>0 && Math.abs(p.y-34)<7));
-  if (!isolated && (distance > 10 || angle < .58 || (Math.abs(ball.y-34) > 3.66 && depth < distance * .68))) return false;
-  const dx = direction * depth, dy = 34 - ball.y;
-  // Only players who can intersect the shot count. A trailing marker
-  // or a player beside the ball does not close the lane.
-  return !opponents.some(p => {
-    const x = p.x - ball.x, y = p.y - ball.y;
-    const along = (x*dx + y*dy) / distance;
-    return along > .05 && along <= distance && Math.abs(x*dy - y*dx)/distance < 1.02 + .035*along;
-  });
+type MovingPoint = Point & {vx?:number;vy?:number};
+
+// Simula o tempo até a bola cruzar cada defensor. Os três alvos ficam
+// dentro das traves. A saída do goleiro influencia a mira, não o bloqueio.
+export function finishWindow(ball:Point,direction:number,defenders:readonly MovingPoint[],
+    keeper?:MovingPoint,delay=0,speed=28,release=.11) {
+  const {depth,angle,distance}=goalWindow(ball,direction);
+  const lateral=Math.abs(ball.y-34);
+  const kx=keeper ? keeper.x+(keeper.vx??0)*Math.min(delay,.45) : ball.x-direction*5;
+  const ky=keeper ? keeper.y+(keeper.vy??0)*Math.min(delay,.45) : 34;
+  const ahead=(kx-ball.x)*direction;
+  const keeperGap=Math.hypot(ahead,ky-ball.y);
+  // Ao projetar um passe curto, o goleiro ainda pode voltar ao centro.
+  const fraction=clamp(ahead/depth,0,1);
+  const awayFromLine=Math.abs(ky-ball.y-(34-ball.y)*fraction);
+  const beaten=!keeper || ahead<-.75 || keeperGap>3.1 && awayFromLine>2.2+3.66*fraction+Math.min(2,delay*2.5);
+  let lanes=0,widest=0,contested=false,blockTime=Infinity,target=34,best=-Infinity;
+  for(const y of [34,31.28,36.72]){
+    const dx=direction*depth,dy=y-ball.y,length=Math.hypot(dx,dy);
+    let room=4;
+    for(const p of defenders){
+      const vx=p.vx??0,vy=p.vy??0;
+      const lead=Math.min(delay,.45);
+      const x=p.x+vx*lead-ball.x,z=p.y+vy*lead-ball.y;
+      // Disputa no pé da bola só conta se chegar antes do arremate.
+      if(Math.hypot(x+vx*release,z+vy*release)<1.22)contested=true;
+      // Um marcador atrás pode disputar a posse, mas não cortar a trajetória.
+      if(x*direction<=.05 || x*direction>depth+.5)continue;
+      const along=(x*dx+z*dy)/length;
+      if(along<=0 || along>length+.4)continue;
+      const time=release+along/speed;
+      const travel=Math.min(.48,time);
+      const offset=Math.abs((x+vx*travel)*dy-(z+vy*travel)*dx)/length;
+      const margin=offset-.92-Math.max(0,time-.18)*1.2;
+      room=Math.min(room,margin);
+      if(margin<=0)blockTime=Math.min(blockTime,time);
+    }
+    if(room<=0)continue;
+    lanes++;
+    widest=Math.max(widest,room);
+    const reach=beaten?0:Math.abs(ky-ball.y-dy*fraction);
+    const score=Math.min(1.4,room)+reach*.56-(y===34?0:.13);
+    if(score>best){best=score;target=y;}
+  }
+  const frontal=distance<=14.6 && angle>=.47 && (lateral<=3.66 || depth>=lateral*1.1);
+  const useful=depth<=16.5 && (frontal && (!contested || distance<=9) ||
+    beaten && angle>=.39 && (lateral<=3.66 || depth>=lateral));
+  const clear=useful && widest>=.32 && (lanes>=2 || distance<=10 || beaten);
+  const closing=!beaten && ahead>0 && keeperGap<3.1;
+  // Índice para comparar decisões. A execução do chute e a defesa são
+  // resolvidas depois, inclusive quando há um canto livre.
+  const value=(1-Math.exp(-angle*1.85))*Math.exp(-distance/28)
+    *[.24,.63,.88,1][lanes]*(beaten?1.75:closing?.64:1);
+  return {clear,beaten,closing,lanes,target,blockTime,depth,angle,distance,value,keeperGap};
+}
+
+export function clearFinish(ball:Point,direction:number,opponents:readonly MovingPoint[],breakaway=false) {
+  const view=finishWindow(ball,direction,opponents);
+  return view.clear && (breakaway || view.distance<=10 && view.angle>=.58);
 }
 
 export function keeperPosition(ball: Point, direction: number, breakaway: boolean) {

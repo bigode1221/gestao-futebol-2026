@@ -40,7 +40,7 @@ import {
   type LiveMatchState,
   type MatchMicroStep,
 } from '../engine/matchEngine';
-import { MatchAudio,savedVolume } from '../engine/matchAudio';
+import { CROWD_AUDIO_ENABLED, MatchAudio, savedVolume, type Mix } from '../engine/matchAudio';
 import { broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
 import type { Club, Mentality, Player } from '../engine/types';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
@@ -53,6 +53,8 @@ import { createSeededRng } from '../engine/playChain';
 import { SpatialPitch, type PitchPlayback } from './SpatialPitch';
 import { TacticsView } from './TacticsView';
 import type { TeamTactic } from '../engine/types';
+
+const soundControls:readonly (keyof Mix)[]=CROWD_AUDIO_ENABLED?['crowd','whistle']:['whistle'];
 
 interface LiveMatchViewProps {
   save: GameSave;
@@ -297,7 +299,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       const frames=p.state.microSteps;
       const count=Math.max(1,frames.length-1);
       const at=frames[Math.floor(p.cursor)];
-      audio.chant(chanceLevel(at));
+      if(CROWD_AUDIO_ENABLED)audio.chant(chanceLevel(at));
       // Keep the selected pace on devices rendering below 12 fps. Scanning
       // every crossed step still stops the clock at important contacts.
       let elapsed=Math.min(350,Math.max(0,now-last));
@@ -325,8 +327,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         cue.current=null;
       }
       const ultra=speedMode==='ultra';
-      const msPerFrame=speedCfg.msPerMinute/count*(at?.isHighlight&&!ultra?speedCfg.slowMoMultiplier:1);
       const previousIndex=Math.floor(p.cursor);
+      const normalMs=speedCfg.msPerMinute/count*(at?.isHighlight&&!ultra?speedCfg.slowMoMultiplier:1);
+      const windup=camera==='3d'&&!ultra&&frames[previousIndex+1]?.strike;
+      const msPerFrame=windup?Math.max(normalMs,speedMode==='rapido'?155:235):normalMs;
       p.cursor=Math.min(count,p.cursor+elapsed/msPerFrame);
       const index=Math.floor(p.cursor);
       // Scan every crossed frame, including when Ultra skips most of a minute.
@@ -791,12 +795,15 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               data-quiet={camera==='3d' && !paused && !showAudio && !replayOpen && focusPlay(frame)}>
               <button aria-expanded={showAudio} className="rounded bg-slate-900 px-2" onClick={()=>setShowAudio(!showAudio)}>Som</button>
               {showAudio&&<section className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-slate-950 p-3 text-xs text-white">
-                {(['crowd','whistle'] as const).map(key=><label key={key} className="block">{key==='crowd'?'Torcida da casa':'Apitos'} · {mix[key]}%
+                {soundControls.map(key=><label key={key} className="block">{key==='crowd'?'Torcida da casa':'Apitos'} · {mix[key]}%
                   <input className="block w-full" type="range" min={0} max={100} value={mix[key]} onChange={e=>{
                     const next={...mix,[key]:Number(e.target.value)};setMix(next);audio.change(next);
                   }}/>
                 </label>)}
-                <button className="mt-1 rounded bg-slate-700 px-2" onClick={()=>{const next={crowd:0,whistle:0};setMix(next);audio.change(next);}}>Silenciar tudo</button>
+                <button className="mt-1 rounded bg-slate-700 px-2" onClick={()=>{
+                  const next={crowd:CROWD_AUDIO_ENABLED?0:mix.crowd,whistle:0};
+                  setMix(next);audio.change(next);
+                }}>{CROWD_AUDIO_ENABLED?'Silenciar tudo':'Silenciar apitos'}</button>
               </section>}
               <button
                 onClick={() => setShowBaseGhosts((v) => !v)}
@@ -1328,7 +1335,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
             <button className="live-play" disabled={match.needsPenalties||replayOpen} onClick={()=>setPaused(p=>!p)}>{paused?(match.isHalftime?'2º tempo':'Retomar'):'Pausar'}</button>
             <select aria-label="Velocidade de reprodução" value={speedMode} onChange={e=>setSpeedMode(e.target.value as SpeedMode)}>{(['real','normal','rapido','ultra'] as SpeedMode[]).map(mode=><option key={mode} value={mode}>{MATCH_TIMING[mode].label}</option>)}</select>
             <button type="button" aria-label="Alternar câmera do campo" aria-pressed={camera==='3d'} disabled={cameraFailed} onClick={()=>setCamera(camera==='2d'?'3d':'2d')}>{camera==='2d'?'Ver em 3D':'Voltar ao 2D'}</button>
-            <details className="live-more"><summary>Mais</summary><div className="live-more-menu"><StadiumSound m={match} muted={!mix.crowd||!filmSound||paused||!!scene||replayOpen||match.isHalftime||match.finished}/><label className="flex gap-2 items-center"><input type="checkbox" checked={autoGoalReplay} onChange={e=>onAutoGoalReplayChange(e.target.checked)}/> Replay automático de gols</label><label>Postura<select disabled={match.needsPenalties||replayOpen} value={userTactic.mentality} onChange={e=>handleLiveMentality(e.target.value as Mentality)}>{(['muito_defensiva','defensiva','equilibrada','positiva','ofensiva','muito_ofensiva'] as Mentality[]).map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</select></label><button disabled={match.needsPenalties||replayOpen} onClick={handleSkipChunk}>{skipLabel}</button><button disabled={match.needsPenalties||replayOpen} onClick={()=>{if(window.confirm('Simular o restante da partida sem acompanhar os lances?'))handleSimulateRest()}}>Simular restante</button></div></details>
+            <details className="live-more"><summary>Mais</summary><div className="live-more-menu">{CROWD_AUDIO_ENABLED&&<StadiumSound m={match} muted={!mix.crowd||!filmSound||paused||!!scene||replayOpen||match.isHalftime||match.finished}/>}<label className="flex gap-2 items-center"><input type="checkbox" checked={autoGoalReplay} onChange={e=>onAutoGoalReplayChange(e.target.checked)}/> Replay automático de gols</label><label>Postura<select disabled={match.needsPenalties||replayOpen} value={userTactic.mentality} onChange={e=>handleLiveMentality(e.target.value as Mentality)}>{(['muito_defensiva','defensiva','equilibrada','positiva','ofensiva','muito_ofensiva'] as Mentality[]).map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</select></label><button disabled={match.needsPenalties||replayOpen} onClick={handleSkipChunk}>{skipLabel}</button><button disabled={match.needsPenalties||replayOpen} onClick={()=>{if(window.confirm('Simular o restante da partida sem acompanhar os lances?'))handleSimulateRest()}}>Simular restante</button></div></details>
           </>:<><button onClick={()=>setRatingsOpen(true)}>Notas / MVP</button><button className="live-play" onClick={()=>onFinishMatch({...match,matchMoments:shownMoments.current})}>Concluir partida</button></>}
         </div>
       </footer>

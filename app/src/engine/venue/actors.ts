@@ -1,5 +1,6 @@
 import { athleteModel, fallback, modelKey, statureScale, type Appearance, type AthleteDraw, type Detail, type PlayerLook } from './athlete';
 import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
+import { shotPose } from './finishing';
 import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
 import { ballShadow, castPart, footShadow, groundShadow } from './shadows';
 import { Frustum } from './visibility';
@@ -19,6 +20,7 @@ type Person = {
   id: string; x:number; z:number; dx:number; dz:number; speed:number; step:number;
   team: PitchDotState['team'] | 'official';
   carrier?:boolean; kick?:number; number?:number; flag?:boolean; flagRaised?:boolean;
+  shot?:ReturnType<typeof shotPose>;
   grip?:V3;
   card?:'red'|'yellow';
   gesture?:{kind:'miss'|'appeal'|'call';amount:number};
@@ -163,11 +165,11 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
   let kicker='',kick=0,aimX=0,aimZ=0,turn=1;
   for(let n=Math.max(1,i-2);n<=Math.min(i+3,frames.length-1);n++){
     const frame=frames[n],before=frames[n-1];
-    if(frame.ballAction?.kind==="throw"||frame.throwMotion||!frame.strike&&(!before.ballCarrierId||frame.ballCarrierId||frame.ballRestart||!frame.ballFlight
-        ||frame.dots.some(p=>p.intervention?.time===0 && p.intervention.result==='loose')))continue;
+    if(frame.strike||frame.ballAction?.kind==='throw'||frame.throwMotion||!before.ballCarrierId||frame.ballCarrierId||frame.ballRestart||!frame.ballFlight
+        ||frame.dots.some(p=>p.intervention?.time===0 && p.intervention.result==='loose'))continue;
     const t=i+f-(n-1);
     if(t < -1.8||t>2.6)continue;
-    kicker=frame.strike?.id??before.ballCarrierId!;
+    kicker=before.ballCarrierId;
     turn=Math.min(1,Math.max(0,(t+1.8)/1.6));
     const points=[[-1.8,0],[-.6,-.92],[0,.55],[.65,1],[2.6,0]];
     for(let j=1;j<points.length;j++){
@@ -175,8 +177,8 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
       if(t<=r){kick=lerp(from,to,(t-l)/(r-l));break;}
     }
     if(frame.passTrailKind!=='shot')kick*=.72;
-    aimX=frame.strike?.dx??(pitchX(frame.ballX)-pitchX(before.ballX));
-    aimZ=frame.strike?.dz??(pitchZ(frame.ballY)-pitchZ(before.ballY));
+    aimX=(pitchX(frame.ballX)-pitchX(before.ballX));
+    aimZ=(pitchZ(frame.ballY)-pitchZ(before.ballY));
     break;
   }
   const tracks=playback?movementTracks(frames):undefined;
@@ -206,6 +208,24 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
   // Usa o contato gravado, inclusive no replay, e interpola a entrada e a saída.
   for(let n=Math.max(0,i-2);n<=Math.min(frames.length-1,i+2);n++){
     const hit=frames[n],cue=hit.ballAction,t=cursor-n;
+    if(hit.strike && !cue){
+      const {id,dx,dz,foot=1}=hit.strike;
+      const p=people.find(person=>person.id===id),shot=shotPose(t,foot);
+      if(!p || !shot || p.shot && p.shot.weight>=shot.weight)continue;
+      const {weight,drive}=shot;
+      const size=statureScale(looks.get(id)??fallback),len=Math.hypot(dx,dz)||1;
+      const ux=dx/len,uz=dz/len;
+      // Durante o apoio o quadril avança sobre a chuteira fixa no gramado.
+      // Ancorar na origem gravada evita puxar a bola em passes de primeira.
+      const lateral=foot*.128*.91*size,behind=(.395-drive)*size+ballRadius;
+      p.x=lerp(p.x,pitchX(hit.ballX)-ux*behind+uz*lateral,weight);
+      p.z=lerp(p.z,pitchZ(hit.ballY)-uz*behind-ux*lateral,weight);
+      const start=Math.atan2(p.dz,p.dx),delta=Math.atan2(uz,ux)-start;
+      const yaw=start+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,weight*1.6);
+      p.dx=Math.cos(yaw);p.dz=Math.sin(yaw);
+      p.shot=shot;p.kick=weight;p.action=undefined;
+      continue;
+    }
     if(!cue||cue.kind==='cross'||cue.kind==='hold'||Math.abs(t)>2)continue;
     const p=people.find(person=>person.id===cue.playerId);
     if(!p)continue;
@@ -323,7 +343,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const receiver=people.find(p=>p.id===b.keeperHands);
     if(receiver && Math.hypot(ball[0]-receiver.x,ball[2]-receiver.z)<1.2) receiver.grip=ball;
   }
-  if(!keeper&&owner&&!owner.action&&!b?.dots.some(v=>v.intervention?.time===0)&&!a?.ballRestart&&ball[1]<.4&&Math.hypot(ball[0]-owner.x,ball[2]-owner.z)<.45){
+  if(!keeper&&owner&&!owner.shot&&!owner.action&&!b?.dots.some(v=>v.intervention?.time===0)&&!a?.ballRestart&&ball[1]<.4&&Math.hypot(ball[0]-owner.x,ball[2]-owner.z)<.45){
     const scale=(.47+.13*Math.sin(owner.step)**2+.29*Math.max(0,owner.kick??0))/Math.max(.01,Math.hypot(owner.dx,owner.dz));
     ball[0]=owner.x+owner.dx*scale;ball[2]=owner.z+owner.dz*scale;
   }
@@ -380,25 +400,26 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
   const depth=angleSize(p.dx,p.dz);
   const facing=depth?p.dx/depth:1,forward=depth?p.dz/depth:0;
   const size=statureScale(look);
-  const kick=p.kick??0,lift=p.lift??0;
+  const shot=p.shot,blend=shot?.weight??0;
+  const kick=shot?0:p.kick??0,lift=p.lift??0;
   const action=p.action, effort=action?.strength??0;
   const slide=action?.kind==='slide'?effort:0;
   const hands=action?.kind==='save'||action?.kind==='smother'?effort:0;
   const lunge=action?.kind==='standing'?effort:0;
   const regret=p.gesture?.kind==='miss'?p.gesture.amount:0;
   const step=p.step,handling=p.handPhase!==undefined,header=p.header??0;
-  const weight=Math.min(1,Math.abs(kick)*2);
+  const weight=shot?.weight??Math.min(1,Math.abs(kick)*2);
   const gait=gaitAt(p.speed,step,size,(1-.75*regret)*(1-effort)*(1-(p.overhead?.strength??0)));
   const target=action?Math.hypot(action.at.x-52.5-p.x,action.at.y-34-p.z)/size:0;
   const drop=.72*slide+.41*lunge+.58*hands;
   const rotation=handling?0:(1-weight)*(1-header);
-  const tilt=-.85*slide+.25*lunge+1.04*hands+gait.lean*rotation;
+  const tilt=-.85*slide+.25*lunge+1.04*hands+gait.lean*rotation+(shot?.tilt??0)*blend;
   const hipHeight=.91-drop;
   // Small weight transfer lets a shorter player reach the same ball.
   const shift=hands*Math.max(0,target-1.1)
     +(slide+lunge)*Math.max(0,Math.min(.42,target-1.01));
   const ready=handling?0:p.ready??0;
-  const bounce=gait.bounce*rotation-.13*ready;
+  const bounce=gait.bounce*rotation-.13*ready-(shot?.crouch??0)*blend;
   const lean=handling?0:-.13*kick-.06*lift+.16*header+.16*ready;
   const local=(side:number,y:number,ahead:number):V3=>{
     side*=.91;
@@ -406,7 +427,7 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     return [p.x+(reach*facing-side*forward)*size,turf+(y+bounce+(p.jump??0))*size,p.z+(reach*forward+side*facing)*size];
   };
   // Rotate the trunk around the pelvis. Legs are solved independently below.
-  const yaw=gait.twist*rotation,cosYaw=Math.cos(yaw),sinYaw=Math.sin(yaw);
+  const yaw=gait.twist*rotation+(shot?.twist??0)*blend,cosYaw=Math.cos(yaw),sinYaw=Math.sin(yaw);
   const point=(side:number,y:number,ahead:number):V3=>{
     const height=y-.91;
     const lateral=side*cosYaw-ahead*sinYaw+gait.sway*rotation;
@@ -425,12 +446,18 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     const gaitReach=lerp(path.reach,side===1?strike*.74:.04,weight)-header*(.19+.13*side);
     const miss=action?.result==='miss' ? .25 : 0;
     const bootReach=Math.max(0,Math.min(.83,target-.18-shift-miss));
-    const reach=lerp(gaitReach,hands ? -.5 : side===1 ? bootReach : slide ? .23 : -.4,effort);
-    const rise=lerp(path.rise,Math.abs(strike)**2*.48,weight)+header*(.11+.06*side)+(side===1?.14*(p.volley??0):0);
-    const angle=lerp(path.toe,-.09*rise+.5*Math.max(0,strike),weight)-.07;
+    let reach=lerp(gaitReach,hands ? -.5 : side===1 ? bootReach : slide ? .23 : -.4,effort);
+    let rise=lerp(path.rise,Math.abs(strike)**2*.48,weight)+header*(.11+.06*side)+(side===1?.14*(p.volley??0):0);
+    let angle=lerp(path.toe,-.09*rise+.5*Math.max(0,strike),weight)-.07;
+    if(shot){
+      const swinging=side===shot.foot;
+      reach=lerp(path.reach,swinging?shot.reach:shot.plant,blend);
+      rise=lerp(path.rise,swinging?shot.rise:shot.heel,blend);
+      angle=lerp(path.toe-.07,swinging?shot.toe:-.07-shot.heel*5,blend);
+    }
     const clearance=Math.max(0,-.184*Math.sin(angle)-.014);
     const swingHeight=hipHeight-Math.sqrt(Math.max(0,.85**2-reach**2));
-    const ankle=Math.max(.082-bounce+Math.max(rise,clearance)+.21*(p.jump??0),swingHeight*rotation*(1-effort));
+    const ankle=Math.max(.082-bounce+Math.max(rise,clearance)+.21*(p.jump??0),swingHeight*(shot?1:rotation)*(1-effort));
     // Resolve o joelho para manter os dois segmentos da perna com comprimento constante.
     const dy=hipHeight-ankle,len=Math.hypot(reach,dy)||1;
     const bend=Math.sqrt(Math.max(0,.425**2-len**2/4))/len;
@@ -455,6 +482,20 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     let elbow=point(side*(.293+.095*weight+.18*Math.sin(up*2.6)),elbowY,elbowX);
     let hand=point(side*(.306+.175*weight+.45*Math.sin(up*2.6)),
       elbowY-.265*Math.cos(forearm)+up*.56,elbowX+.265*Math.sin(forearm));
+    if(shot){
+      const opposite=side!==shot.foot;
+      const swing=opposite?-shot.arm:shot.arm;
+      const open=opposite?.93:.46;
+      const ext=.30*Math.cos(open),lower=.265*Math.cos(open*.8);
+      const y=1.414-ext*Math.cos(swing),ahead=ext*Math.sin(swing);
+      const width=.214+.30*Math.sin(open);
+      const e=point(side*width,y,ahead);
+      const h=point(side*(width+.265*Math.sin(open*.8)),y-lower*Math.cos(swing+.65),ahead+lower*Math.sin(swing+.65));
+      for(let j=0;j<3;j++){
+        elbow[j]=lerp(elbow[j],e[j],blend);
+        hand[j]=lerp(hand[j],h[j],blend);
+      }
+    }
     if(ready){
       elbow=point(side*(.32+.19*ready),1.16+.21*ready,.12);
       hand=point(side*(.4+.38*ready),1.08+.46*ready,.31);

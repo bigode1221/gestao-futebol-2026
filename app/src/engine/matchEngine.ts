@@ -59,7 +59,7 @@ export interface MatchMicroStep {
   signal?:import('./matchAudio').Signal;
   keeperHands?:string;
   impact?:{kind:'post'|'bar'|'out'|'net'|'corner'|'rebound'|'catch',height:number,shooter?:string,power?:number,bigChance?:boolean};
-  strike?:{id:string;dx:number;dz:number};
+  strike?:{id:string;dx:number;dz:number;foot?:-1|1};
   throwMotion?: import("./restarts").ThrowMotion;
   individualMetrics?: Record<string, PlayerActions>;
   tacticalMetrics?: import('./spatialMatch').TacticalMetrics;

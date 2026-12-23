@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.32.0',date:'2026-12-23',title:'Finalizações na área',changes:[
+    'Com a bola dominada e caminho livre, o atacante busca o gol. O motor compara os dois cantos e o centro com o tempo de chegada dos defensores.',
+    'Um companheiro livre em melhor posição pode receber o passe. Na saída do goleiro, o atacante pode adiantar a batida ou tentar o drible. Os apoios procuram o segundo pau, a marca do pênalti e o rebote.',
+    'Na partida 3D e no replay, o jogador usa a perna escolhida para armar o chute, firma o pé de apoio e gira o corpo ao bater na bola.',
+    'Os cantos e o som ambiente da torcida ficam desligados por enquanto. Os apitos continuam com volume ajustável no menu Som.'
+  ]},
   {version:'0.31.0',date:'2026-12-23',title:'Mais movimento na partida 3D',changes:[
     'Cada jogador alterna entre caminhada, trote e corrida conforme a velocidade. A passada, os braços e a inclinação do corpo acompanham a aceleração.',
     'O gramado ganhou textura, faixas de corte e marcas de desgaste. As sombras acompanham os jogadores, a bola e a luz do estádio.',

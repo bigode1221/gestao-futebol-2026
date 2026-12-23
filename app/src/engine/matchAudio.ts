@@ -13,6 +13,8 @@ export function matchSignal(events:MatchEvent[],penalty:boolean,players:Player[]
   }:undefined};
 }
 export type Mix={crowd:number,whistle:number};
+// Pausa os cantos e a ambiência sem apagar os volumes salvos.
+export const CROWD_AUDIO_ENABLED=false;
 const key='gf-match-volume-1';
 export function savedVolume(enabled:boolean):Mix {
   try {
@@ -33,7 +35,7 @@ export class MatchAudio {
     this.seed=[...home].reduce((n,ch)=>(31*n+ch.charCodeAt(0))>>>0,17);
   }
   unlock=()=>{
-    if(!this.volume.crowd&&!this.volume.whistle)return;
+    if(!this.volume.whistle&&!(CROWD_AUDIO_ENABLED&&this.volume.crowd))return;
     try{
       const ctx=this.ctx??=new AudioContext();
       if(ctx.state==='suspended')void ctx.resume().catch(()=>{});
@@ -79,6 +81,7 @@ export class MatchAudio {
     });
   }
   chant(danger=0){
+    if(!CROWD_AUDIO_ENABLED)return;
     const ctx=this.ctx;
     if(!this.volume.crowd||ctx?.state!=='running'||ctx.currentTime+(danger>.7?10:0)<this.readyAt||document.hidden)return;
     this.readyAt=ctx.currentTime+23+this.seed%12;
