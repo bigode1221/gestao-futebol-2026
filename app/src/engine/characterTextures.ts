@@ -1,3 +1,4 @@
+import { showBadge } from './badgeLinks';
 import type { Club } from './types';
 
 export interface ClubBrandInfo {
@@ -17,10 +18,11 @@ type BadgeEntry = {
 const badgeImageCache = new Map<string, BadgeEntry>();
 
 export function getLoadedBadgeImage(url?: string, onReady?: () => void): HTMLImageElement | null {
-  if (!url || typeof Image === 'undefined') return null;
+  if (!url || !showBadge(url) || typeof Image === 'undefined') return null;
   let entry = badgeImageCache.get(url);
   if (!entry) {
     const img = new Image();
+    img.referrerPolicy = 'no-referrer';
     if (!url.startsWith('data:')) img.crossOrigin = 'anonymous';
     entry = { img, status: 'loading', listeners: new Set() };
     const current = entry;

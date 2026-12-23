@@ -49,6 +49,28 @@ export class Mesh {
       this.quad(p,h,k,q,c); this.triangle(b,k,h,c);
     }
   }
+  // Interpola a iluminação nos vértices sem aumentar o formato do buffer WebGL.
+  smoothBand(a:V3[],b:V3[],shades:number[],c:RGB){
+    const put=(p:V3,k:number)=>this.vertices.push(p[0],p[1],p[2],c[0]*k,c[1]*k,c[2]*k);
+    for(let i=0;i<a.length;i++){
+      const j=(i+1)%a.length;
+      put(a[i],shades[i]);put(b[i],shades[i]);put(b[j],shades[j]);
+      put(a[i],shades[i]);put(b[j],shades[j]);put(a[j],shades[j]);
+    }
+  }
+  limb(a:V3,b:V3,r:number,end:number,c:RGB,sides:number){
+    const axis=unit(sub(b,a)),u=unit(cross(axis,Math.abs(axis[1])>.9?[1,0,0]:[0,1,0])),v=cross(axis,u);
+    const start:V3[]=[],finish:V3[]=[],shades:number[]=[];
+    for(let i=0;i<sides;i++){
+      const t=i*2*Math.PI/sides,cs=Math.cos(t),sn=Math.sin(t);
+      const n:V3=[u[0]*cs+v[0]*sn,u[1]*cs+v[1]*sn,u[2]*cs+v[2]*sn];
+      start.push([a[0]+n[0]*r,a[1]+n[1]*r,a[2]+n[2]*r]);
+      finish.push([b[0]+n[0]*end,b[1]+n[1]*end,b[2]+n[2]*end]);
+      shades.push(.84+.22*dot(n,light));
+    }
+    this.smoothBand(start,finish,shades,c);
+    for(let i=0;i<sides;i++)this.triangle(b,finish[(i+1)%sides],finish[i],c);
+  }
   ellipsoid(at:V3, r:V3, c:RGB, sides=8, rows=5) {
     const pt = (lat:number,lon:number):V3 => [
       at[0]+r[0]*Math.sin(lat)*Math.cos(lon),at[1]+r[1]*Math.cos(lat),at[2]+r[2]*Math.sin(lat)*Math.sin(lon),

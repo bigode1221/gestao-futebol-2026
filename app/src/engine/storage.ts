@@ -1,7 +1,8 @@
 import {careerKey} from './careerKeys';
 import { ensureFootProfile } from './roles';
 import { initializeAcademy } from './database';
-import { expireOldPress } from './seasonEngine';
+import { collectMail } from './mail';
+import { expireOldPress, getNextUserFixture } from './seasonEngine';
 import { ensureAcademyShirtNumbers, ensureClubShirtNumbers } from './shirtNumbers';
 import { mergePressAccounts } from './pressBank';
 import { extraAttributes } from './phase2Match';
@@ -15,12 +16,16 @@ import {
   normalizeAvatarConfig,
 } from './characterDNA';
 import { createInitialFacilities } from './facilities';
-import { DEFAULT_MANAGER_AVATAR, generateCupRoundOf16 } from './seasonEngine';
+import { DEFAULT_MANAGER_AVATAR, restoreNationalCup } from './seasonEngine';
+import { initCareerMemory } from './careerMemory';
+import { createInitialWorldState } from './worldDivisions';
+import { compactSaveForStorage, compressCareer } from './performance';
 import type { CommunityPackData, GameSave } from './types';
 
-import { deflateSync, inflateSync, strFromU8, strToU8 } from 'fflate';
+import { inflateSync, strFromU8, strToU8 } from 'fflate';
 function encode(save:GameSave){
-  const bytes=deflateSync(strToU8(JSON.stringify(save)),{level:1});
+  compactSaveForStorage(save);
+  const bytes=compressCareer(strToU8(JSON.stringify(save)));
   let data='';
   for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384));
   return 'z:'+btoa(data);
@@ -28,7 +33,9 @@ function encode(save:GameSave){
 function decode(raw:string):GameSave{
   return JSON.parse(raw.startsWith('z:')?strFromU8(inflateSync(Uint8Array.from(atob(raw.slice(2)),c=>c.charCodeAt(0)))):raw);
 }
-const SAVE_KEY = careerKey('gestao_futebol_save_v1');
+const LEGACY_KEY='gestao_futebol_save_v1';
+const SAVE_KEY = careerKey(LEGACY_KEY);
+const previousKeys=SAVE_KEY===LEGACY_KEY?[]:[LEGACY_KEY,LEGACY_KEY+'_previous'];
 const PACKS_KEY = 'gestao_futebol_community_packs_v1';
 
 let pendingTimer: number | null = null;
@@ -104,6 +111,9 @@ export function migrateSave(raw: GameSave): GameSave {
       club.activeTacticIndex = 0;
     }
     for (const p of club.players) {
+      // Only recover origins explicitly encoded in the initial roster or a promotion.
+      if(!p.academyClubId&&p.promotedAtClub)p.academyClubId=p.promotedAtClub;
+      if(!p.academyClubId&&p.isNewgen&&p.id.startsWith(club.id+'-p-')&&!p.formerClubIds?.length)p.academyClubId=club.id;
       p.attributes={...p.attributes,...extraAttributes(p.attributes)};
       if (!p.contract) p.contract=contractOf(p,save.seasonYear);
       if (typeof p.intimacy !== 'number') p.intimacy = 72;
@@ -146,23 +156,53 @@ export function migrateSave(raw: GameSave): GameSave {
   if (!Array.isArray(save.financeHistory)) save.financeHistory = [];
   for(const p of save.freeAgents??[])p.attributes={...p.attributes,...extraAttributes(p.attributes)};
   if (!Array.isArray(save.cupFixtures)) {
-    save.cupFixtures = generateCupRoundOf16(save.clubs, save.userClubId, save.currentDateIso);
+    save.cupFixtures = [];
   }
 
-  for(const f of [...save.fixtures,...save.cupFixtures])f.kickoffTime=fixtureKickoff(f);
+  for(const f of [...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])])f.kickoffTime=fixtureKickoff(f);
   expireOldPress(save);
   const through = save.payroll?.through;
   if (!through || !/^\d{4}-\d{2}-\d{2}$/.test(through) || !Number.isFinite(Date.parse(through)))
     save.payroll = { through: save.currentDateIso.slice(0, 10), accrued: {} };
   else save.payroll!.accrued = Object.fromEntries(Object.entries(save.payroll!.accrued ?? {}).filter(([, value]) => Number.isFinite(value) && value >= 0));
+
+  // Migração segura Etapa 4/5 (sem inventar memórias falsas para saves antigos!)
+  if (!save.world) {
+    save.world = createInitialWorldState({
+      activeClubs: save.clubs,
+      userDivision: userClub.division ?? 'A',
+      seasonYear: save.seasonYear,
+      isCustomMod: !save.activePackMeta?.isOfficialDefault,
+    });
+  }
+  for (const c of save.clubs) c.division ??= save.world.userDivision;
+  restoreNationalCup(save);
+  if (!Array.isArray(save.continentalFixtures)) save.continentalFixtures = [];
+  if (!save.careerMemory) initCareerMemory(save);
+  // Visitas de versões anteriores devem acompanhar o clube ao trocar de divisão.
+  for(const visit of save.ctVisits??[]){
+    const club=save.clubs.find(c=>c.id===visit.clubId);
+    if(club&&visit.date>=save.currentDateIso)
+      (club.trainingGuests??=[]).push({date:visit.date,guest:visit.guest});
+  }
+  delete save.ctVisits;
+  if(!Array.isArray(save.mailbox))save.mailbox=[];
+  collectMail(save,getNextUserFixture(save));
+  save.schemaVersion = 11;
   return save;
 }
 
 function savedId(raw:string|null){
   try{return raw?decode(raw).id:null;}catch{return null;}
 }
+export function legacyCareer():GameSave|null{
+  for(const key of previousKeys){
+    try{const raw=localStorage.getItem(key);if(raw)return migrateSave(decode(raw));}catch{}
+  }
+  return null;
+}
 export function loadSavedGame(): GameSave | null {
-  for(const key of [SAVE_KEY,BACKUP_KEY]){try{const raw=localStorage.getItem(key);if(raw)return migrateSave(decode(raw));}catch{}}
+  for(const key of [SAVE_KEY,BACKUP_KEY,...previousKeys]){try{const raw=localStorage.getItem(key);if(raw)return migrateSave(decode(raw));}catch{}}
   return null;
 }
 export function clearSavedGame(): void {
@@ -175,12 +215,37 @@ export function deleteSavedGame(saveId:string){
     pendingTimer=null;
     pendingSave=null;
   }
-  for(const key of [SAVE_KEY,BACKUP_KEY]){
+  for(const key of [SAVE_KEY,BACKUP_KEY,...previousKeys]){
     if(savedId(localStorage.getItem(key))===saveId)localStorage.removeItem(key);
   }
 }
 
-export function loadCommunityPacks(): CommunityPackData[] {
+// Keep the legacy copy until IndexedDB commits successfully.
+function packStore(write?: CommunityPackData[]): Promise<CommunityPackData[] | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('gf-community', 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('mods');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const tx = db.transaction('mods', write ? 'readwrite' : 'readonly');
+      const store = tx.objectStore('mods');
+      const op = write ? store.put(write, PACKS_KEY) : store.get(PACKS_KEY);
+      tx.oncomplete = () => { db.close(); resolve(write ?? op.result); };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  });
+}
+
+export async function loadCommunityPacks(): Promise<CommunityPackData[]> {
+  if (typeof indexedDB !== 'undefined') {
+    try {
+      const packs = await packStore();
+      if (packs) return packs;
+    } catch {
+      // Fall back to legacy localStorage if IndexedDB is unavailable in this environment
+    }
+  }
   try {
     const raw = localStorage.getItem(PACKS_KEY);
     if (!raw) return [];
@@ -190,9 +255,14 @@ export function loadCommunityPacks(): CommunityPackData[] {
   }
 }
 
-export function saveCommunityPacks(packs: CommunityPackData[]): boolean {
+export async function saveCommunityPacks(packs: CommunityPackData[]): Promise<boolean> {
   try {
-    localStorage.setItem(PACKS_KEY, JSON.stringify(packs));
+    if (typeof indexedDB === 'undefined') {
+      localStorage.setItem(PACKS_KEY, JSON.stringify(packs));
+    } else {
+      await packStore(packs);
+      try { localStorage.removeItem(PACKS_KEY); } catch { /* already committed in IndexedDB */ }
+    }
     return true;
   } catch {
     return false;

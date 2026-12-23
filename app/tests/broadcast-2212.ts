@@ -1,11 +1,25 @@
 import assert from 'node:assert/strict';
-import {ballMarker} from '../src/engine/venue/broadcast';
-assert.equal(ballMarker(300,-1,46,false),undefined);
-assert.equal(ballMarker(300,52,46,false)?.radius,2.4);
-assert.equal(ballMarker(300,52,46,true)?.radius,3.25);
-assert.equal(ballMarker(750,15,32,true)?.fill,false);
-assert.equal(ballMarker(750,15,32,false),undefined);
-console.log('OK bola, enquadramento amplo e defesa de perto');
+import {Mesh,cameraMatrix,project,type V3} from '../src/engine/venue/mesh';
+import {drawBall} from '../src/engine/venue/actors';
+import {BALL_REST_Y} from '../src/engine/venue/scale';
+
+for(const y of [BALL_REST_Y,1.17,2.4]){
+ const mesh=new Mesh(),at:V3=[0,y,0];
+ drawBall(mesh,at);
+ const vertices:V3[]=[];
+ for(let i=0;i<mesh.vertices.length;i+=6){
+   const [x,h,z]=mesh.vertices.slice(i,i+3);
+   assert(Math.abs(Math.hypot(x,h-y,z)-.11)<1e-6);
+   vertices.push([x,h,z]);
+ }
+ for(const depth of [12,38,80]){
+   const matrix=cameraMatrix([0,y,depth],at,2,46);
+   const xs=vertices.map(p=>project(matrix,p,600,300)!.x);
+   const diameter=Math.max(...xs)-Math.min(...xs);
+   assert(Math.abs(diameter-.22*150/(depth*Math.tan(23*Math.PI/180)))<.001);
+ }
+}
+console.log('OK bola de 22 cm no chão, nas mãos e no alto, a três distâncias');
 import {readMatchScene} from '../src/engine/venue/actors';
 import type {MatchMicroStep, LiveMatchState} from '../src/engine/matchEngine';
 const dummy={minute:1,events:[]} as unknown as LiveMatchState;

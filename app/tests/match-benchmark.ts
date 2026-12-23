@@ -38,6 +38,16 @@ for (let seed = first; seed < first + count; seed++) {
     userClubId: cpuOnly ? undefined : home.id, showEngineAuditLog: warm && !cpuOnly,
   });
   const { homeStats: h, awayStats: a } = state;
+  if (!cpuOnly) {
+    const {players} = state.spatial!.telemetry;
+    const sum = (key: 'tackles'|'shots'|'passes'|'completed') =>
+      Object.values(players).reduce((total, p) => total + p[key], 0);
+    if (!state.finished || state.minute !== 90 || sum('tackles') !== h.tacklesWon + a.tacklesWon ||
+        sum('shots') !== h.shots + a.shots || sum('passes') !== h.passesAttempted + a.passesAttempted ||
+        sum('completed') !== h.passesCompleted + a.passesCompleted) {
+      throw new Error(`Partida incompleta ou totais divergentes na simulação ${seed}`);
+    }
+  }
   const log = (side: 'home' | 'away') => state.spatial?.telemetry[side];
   console.log(JSON.stringify({
     ...(warm && {links:cpuOnly?(state.activeLinks?.home.length??0)+(state.activeLinks?.away.length??0):

@@ -1,6 +1,6 @@
 import {SpendingPreview} from './BudgetPanel';
 import {divisionOf} from '../engine/marketClubs';
-import { ambitious } from '../engine/transferMarket';
+import { ambitious, windowOpen, nextSigningDay } from '../engine/transferMarket';
 import React, { useState } from 'react';
 import type { GameSave, Player } from '../engine/types';
 import {
@@ -190,6 +190,7 @@ export function MarketNegotiation({
             )}
           </div>
         )}
+        {kind==='buy'&&!windowOpen(save)&&<p className="text-amber-200">Compra agendada para {nextSigningDay(save).split('-').reverse().join('/')}. Pagamento integral na apresentação.</p>}
         {kind!=='sell'&&<SpendingPreview save={save} deal={draft}/>}
         {message && (
           <div role="status" className="text-xs text-amber-200 bg-amber-950/50 p-2 rounded">

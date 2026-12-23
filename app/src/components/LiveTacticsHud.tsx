@@ -25,7 +25,7 @@ export function LiveTacticsHud({ match, frame, side, onOpen }: {
       {seen && seen.passCount > 0 && <span>Passe médio <b>{(seen.passMetres / seen.passCount).toFixed(1)} m</b></span>}
       {!!seen?.lineSamples && <span>Linha <b>{Math.round(seen.lineSum / seen.lineSamples)}%</b></span>}
       {!!seen?.highPresses && <span>Pressão alta <b>{Math.round(seen.highPresses)} s</b></span>}
-      {condition && !seen?.passCount && <span>Gramado <b>{condition.pitch || 'padrão'}{condition.pitch > 0 ? '/3' : ''}</b> · ocupação <b>{condition.occupancy}%</b></span>}
+      {condition && !seen?.passCount && <span>{condition.wet?'Após chuva · ':''}Gramado <b>{condition.pitch || 'padrão'}{condition.pitch > 0 ? '/3' : ''}</b> · ocupação <b>{condition.occupancy}%</b></span>}
     </div>
   </div>;
 }

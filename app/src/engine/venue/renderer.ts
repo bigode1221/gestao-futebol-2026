@@ -12,7 +12,13 @@ uniform float uTime, uCheer;
 void main() {
   vec3 pos=aPosition;
   vColor=aColor;
-  if(aColor.r<0. && aColor.r>-5.){
+  if(aColor.r>2.) {
+    float visitor=step(4.5,aColor.r);
+    vColor.r-=3.+2.*visitor;
+    float wave=sin(uTime*6.6+pos.x*.5+pos.z*.25);
+    float goal=max(0.,mix(uCheer,-uCheer,visitor));
+    pos.y+=(.026+goal*.18)*(1.+wave);
+  }else if(aColor.r<0. && aColor.r>-5.){
     float seed=fract(-aColor.r);
     float visitor=step(3.,-aColor.r);
     float goal=max(0.,mix(uCheer,-uCheer,visitor));
@@ -20,10 +26,11 @@ void main() {
     float beat=sin(uTime*6.8+seed*1.4+aPosition.x*.12);
     float activeFan=step(.73,fract(seed*17.));
     float pose=floor(1.+sin(t)*.92+activeFan*1.5);
+    if(activeFan>.5 && sin(t*.65+pos.x*.23)>.45)pose=4.+step(.0,beat);
     if(goal>.06)pose=3.+floor((beat+1.)*1.49);
     vec3 right=normalize(vec3(uCamera[0].x,0.,uCamera[2].x));
     float h=1.99+fract(seed*37.)*.31;
-    pos+=right*((aColor.g-.5)*1.1+sin(t)*.07);
+    pos+=right*((aColor.g-.5)*(1.02+fract(seed*23.)*.15)+sin(t)*.09*(1.-aColor.b));
     pos.y+=(1.-aColor.b)*(h+.055*sin(t*2.))-.10+goal*(.28+.29*beat);
     vColor=vec3(-1.,(visitor*8.+floor(seed*8.)+aColor.g)/16.,(pose+aColor.b)/8.);
   }
@@ -39,25 +46,43 @@ varying vec3 vWorld;
 uniform sampler2D uFans;
 uniform vec3 uSky;
 uniform float uExposure;
-uniform sampler2D uShadows;
-float hash(vec2 p){
-  vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
-  q+=dot(q,q.yzx+19.19);
-  return fract((q.x+q.y)*q.z);
-}
+uniform sampler2D uShadows, uGrass;
 void main() {
+  // As sombras móveis usam UV local e opacidade no lugar da cor.
+  if(vColor.g < 0.){
+    vec2 uv=vec2(vColor.g+2.,vColor.b);
+    float alpha=vColor.r*(1.-smoothstep(.04,1.,dot(uv,uv)));
+    if(alpha<.008)discard;
+    gl_FragColor=vec4(.018,.054,.072,alpha);
+    return;
+  }
   vec3 rgb=vColor;
   float night=1.0-smoothstep(.18,.56,uSky.r);
   if(vColor.r<0.){
     vec4 fan=texture2D(uFans,vColor.gb);
     if(fan.a<.32)discard;
     rgb=fan.rgb;
+    if(vColor.r> -2.) {
+      float shade=.8+.17*fract(vColor.g*16.)+.11*sin(vWorld.x*.48+vWorld.z*.25);
+      rgb*=shade*(1.-.14*night);
+    }
   }else if(vWorld.y<.19){
     vec2 q=vWorld.xz;
     if(abs(q.x)<52.6 && abs(q.y)<34.1){
-      vec2 uv=q/vec2(53.,34.);
-      float lighting=1.12-.16*dot(uv,uv)+night*.14;
-      rgb*=lighting+.05*(hash(floor(q*3.))-.5);
+      if(abs(vWorld.y-.04)<.002){
+        vec2 uv=q/vec2(52.5,34.);
+        float fine=texture2D(uGrass,q/16.).r-.5;
+        float mottling=texture2D(uGrass,q/76.).r-.5;
+        float crossCut=smoothstep(.46,.54,abs(fract((q.y+34.)/13.6)*2.-1.));
+        vec2 goalArea=vec2((52.5-abs(q.x))*.19,q.y*.145);
+        float wear=1.-smoothstep(.03,1.,dot(goalArea,goalArea)+mottling*.45);
+        rgb=mix(rgb,vec3(.56,.49,.25),wear*clamp(.32+fine,0.,.65));
+        rgb*=1.+fine*.35+mottling*.12+.058*(crossCut-.5);
+        float dusk=smoothstep(.25,.55,uSky.r)*(1.-smoothstep(.60,.68,uSky.r));
+        vec3 sun=mix(vec3(1.04,1.,.94),vec3(1.23,.99,.81),dusk);
+        vec3 lights=vec3(1.12,1.04,1.01)*(1.22-.1*uv.y*uv.y);
+        rgb*=mix(sun,lights,night)*(1.07-.113*dot(uv,uv));
+      }
     }else{
       float shadow=texture2D(uShadows,clamp((q+vec2(210.,230.))/512.,0.,1.)).a;
       rgb*=1.-.30*shadow;
@@ -97,6 +122,24 @@ function shadowMask(vertices:Float32Array){
   }
   ctx.fill();
   return mask;
+}
+
+// Textura repetível construída uma vez. Mipmaps evitam cintilação nas câmeras altas.
+function grassTexture(gl:WebGLRenderingContext){
+  const texture=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE2);
+  gl.bindTexture(gl.TEXTURE_2D,texture);
+  const data=new Uint8Array(512*512);
+  let seed=73;
+  for(let i=0;i<data.length;i++){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    data[i]=seed>>>24;
+  }
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.LUMINANCE,512,512,0,gl.LUMINANCE,gl.UNSIGNED_BYTE,data);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.activeTexture(gl.TEXTURE0);
+  return texture;
 }
 
 function compile(gl:WebGLRenderingContext,kind:number,source:string){
@@ -146,6 +189,9 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
   const time=gl.getUniformLocation(program,'uTime'),cheer=gl.getUniformLocation(program,'uCheer');
   const fans=gl.createTexture();
   gl.uniform1i(gl.getUniformLocation(program,'uFans'),1);
+  const grass=grassTexture(gl);
+  gl.uniform1i(gl.getUniformLocation(program,'uGrass'),2);
+  gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
   let colors='';
   gl.enableVertexAttribArray(position);gl.enableVertexAttribArray(tint);
   gl.enable(gl.DEPTH_TEST);
@@ -188,13 +234,16 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
           gl.bufferData(gl.ARRAY_BUFFER,dynamicCapacity,gl.DYNAMIC_DRAW);
         }
         gl.bufferSubData(gl.ARRAY_BUFFER,0,dynamic);
+        gl.enable(gl.BLEND);
         drawBuffer(actors,dynamic.length/6);
+        gl.disable(gl.BLEND);
       }
     },
     dispose(){
       try{
-        gl.deleteTexture(fans);gl.deleteTexture(shadows);gl.deleteBuffer(world);gl.deleteBuffer(actors);gl.deleteProgram(program);
-        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        gl.deleteTexture(grass);gl.deleteTexture(fans);gl.deleteTexture(shadows);gl.deleteBuffer(world);gl.deleteBuffer(actors);gl.deleteProgram(program);
+        // Em uma remontagem de efeitos o React pode reutilizar o mesmo canvas.
+        if(!canvas.isConnected)gl.getExtension('WEBGL_lose_context')?.loseContext();
       }catch{ /* ignore */ }
     },
   };

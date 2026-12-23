@@ -1,6 +1,6 @@
 import {careerKey} from './careerKeys';
 import type { GameSave } from './types';
-import { migrateSave } from './storage';
+import { migrateSave, legacyCareer } from './storage';
 import { calculateStandings } from './seasonEngine';
 export type Checkpoint={key:string;saveId:string;kind:'auto'|'manual'|'safety';label:string;at:number;season:number;round:number;date:string;club:string;cash:number;rank?:number;snapshot:GameSave};
 const DB=careerKey('gestao_futebol_checkpoints_v1'),STORE='snapshots';
@@ -43,6 +43,8 @@ export async function careers(current:GameSave|null){
       });
     }finally{db.close();}
   }
+  const prior=legacyCareer();
+  if(prior&&!saves.has(prior.id))saves.set(prior.id,prior);
   return [...saves.values()];
 }
 export async function checkSlot(current:GameSave|null,id:string){

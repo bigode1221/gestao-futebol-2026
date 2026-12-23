@@ -1,11 +1,13 @@
 import type { NormalizedCharacterDNA } from '../characterDNA';
-import { editorialActorShoulder, getEditorialWardrobeColors } from '../portrait2DRenderer';
+import {southParkActorShoulder} from './southParkRenderer';
+import { getEditorialWardrobeColors } from '../portrait2DRenderer';
 import { drawActorAppearancePart, moodFromSmile } from './actorAppearance';
 import { blendHexColors, type ClubBrandInfo } from '../characterTextures';
 
 export type ActorClip = 'idle' | 'walk' | 'handshake' | 'sit' | 'gesture_open' | 'check_watch';
 
 export interface RigPose {
+  kick:number;
   hipOffsetY: number;
   torsoLean: number;
   headNod: number;
@@ -32,6 +34,7 @@ export const ease = (n: number) => {
 };
 
 const rest: RigPose = {
+  kick:0,
   hipOffsetY: 0,
   torsoLean: 0,
   headNod: 0,
@@ -366,7 +369,7 @@ export function actorTrouserGeometry(d: NormalizedCharacterDNA, p: RigPose) {
   const sit = clamp(p.sitBlend),
     hem = Math.round(157 - 10 * sit),
     foot = 265 - 40 * sit;
-  const waist = editorialActorShoulder(d).width * 0.76;
+  const waist = southParkActorShoulder(d).width * 0.76;
   const half = waist - 3.1,
     hipY = hem - 13,
     topY = hipY + 3;
@@ -375,8 +378,9 @@ export function actorTrouserGeometry(d: NormalizedCharacterDNA, p: RigPose) {
   const bodyOffset = walking ? Math.max(-3.3, Math.min(0, p.hipOffsetY)) * (1 - sit) : 0;
   const legs = ([-1, 1] as const).map((side) => {
     const swing = walking ? (side === 1 ? p.legFrontAngle : p.legBackAngle) : 0;
-    const step = Math.max(-3, Math.min(3, Math.sin(swing) * 20)) * (1 - sit);
-    const lift = walking ? Math.max(0, Math.sin(p.walkPhase) * side) * 3.5 * (1 - sit) : 0;
+    const kick=side===1?(p.kick??0):0;
+    const step = kick*72+Math.max(-3, Math.min(3, Math.sin(swing) * 20)) * (1 - sit);
+    const lift = kick*kick*42+(walking ? Math.max(0, Math.sin(p.walkPhase) * side) * 3.5 * (1 - sit) : 0);
     const top = { x: side * half * 0.52, y: topY };
     const ankle = { x: side * (half * 0.53 + sit * 0.5) + step, y: foot - 10 - lift - bodyOffset };
     const knee = { x: mix(top.x, ankle.x, 0.53) + side * 0.65 * sit, y: mix(top.y, ankle.y, 0.53) - 7 * sit };
@@ -448,7 +452,10 @@ export function drawPaperActor(a: PaperActorParams) {
 
   drawPaperTrousers(c, col, trousers);
 
-  const lean = Math.max(-0.12, Math.min(0.12, p.torsoLean + (sit ? -0.015 : 0)));
+  const phase = (Math.abs(d.dnaSeed)%17)*.27;
+  const breath = Math.sin(t*2.65+phase);
+  const emphasis = a.mouthOpen ? 1 : 0;
+  const lean = Math.max(-.16,Math.min(.16,p.torsoLean+(sit?-.015:0)+.021*breath+.022*emphasis));
   const pivot = hipY;
   const target = (q: Pt) => actorLocalTarget(q, x, actorY, s, dir, lean, pivot);
 
@@ -456,18 +463,20 @@ export function drawPaperActor(a: PaperActorParams) {
   c.rotate(lean);
   c.translate(0, -pivot);
 
-  const shoulder = editorialActorShoulder(d);
+  const shoulder = southParkActorShoulder(d);
   const shoulderX = shoulder.x;
   const backEnd = a.backHandTarget
     ? target(a.backHandTarget)
     : {
-        x: -shoulderX - 10 + Math.sin(p.armBackAngle) * 18,
+        x: -shoulderX - 10 + Math.sin(p.armBackAngle) * 18 - breath*4,
         y: hem + 7 - 16 * sit + Math.sin(p.walkPhase) * 2 * (walking ? 1 : 0),
       };
 
-  const blink = a.blink ?? (t + Math.abs(d.dnaSeed % 100) * 0.027) % 3.8 > 3.68;
+  const cycle=(t+phase*.3)%2.84;
+  const blink=a.blink??(cycle>1.37&&cycle<1.54 || (d.dnaSeed%3===0&&cycle>1.7&&cycle<1.82));
   const mood = moodFromSmile(p.smile);
-  const gaze = dir * ((a.gaze ?? 4) / 5);
+  const glance=(t+phase*.32)%3.4;
+  const gaze=dir*(a.gaze??(glance<1.25?4:glance<1.72?-3:glance<2.35?0:4))/5;
   const mouthOpen: 0 | 1 | 2 =
     a.mouthOpen !== undefined ? a.mouthOpen : p.mouthOpen >= 0.75 ? 2 : p.mouthOpen >= 0.3 ? 1 : 0;
 
@@ -476,9 +485,9 @@ export function drawPaperActor(a: PaperActorParams) {
     c.scale(dir, 1);
     if (part !== 'outfit') {
       // Keep the neck anchored to the collar as the head turns.
-      c.translate(0, 62);
-      c.rotate(p.headNod * dir);
-      c.scale(0.69, 0.69);
+      c.translate(gaze*2.6,64+2.1*breath+emphasis*1.6);
+      c.rotate((p.headNod+.042*breath+.031*Math.sin(t*5.3+phase)+.044*emphasis)*dir);
+      c.scale(.97,.97);
       c.translate(0, -62);
     }
     drawActorAppearancePart({ ctx: c, dna: d, brand: b, part, mood, hem, blink, gaze, mouthOpen });
@@ -498,11 +507,11 @@ export function drawPaperActor(a: PaperActorParams) {
   }
 
   let end = {
-    x: shoulderX + 10 + Math.sin(p.armFrontAngle) * 20,
-    y: hem + 7 - 14 * sit,
+    x: shoulderX + 10 + Math.sin(p.armFrontAngle) * 20 + 5*breath,
+    y: hem + 7 - 14 * sit + 4*breath - emphasis*8,
   };
   if (a.gesture !== undefined) {
-    end = { x: shoulderX + 12 + 16 * a.gesture, y: hem - 9 - 34 * a.gesture };
+    end = { x: shoulderX + 12 + 16 * a.gesture, y: hem - 9 - 43 * a.gesture + 6*breath - 6*emphasis };
   }
   if (a.handTarget) end = target(a.handTarget);
 

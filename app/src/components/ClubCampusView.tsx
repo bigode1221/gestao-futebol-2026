@@ -30,7 +30,7 @@ export function buildCampusPreview(club:Club,key:FacilityKey,project:StadiumProj
  return {...club,facilities:{...club.facilities,[key]:{...state,level:state.level+1,upgradingRoundsLeft:0}}};
 }
 import {SpendingPreview} from "./BudgetPanel";
-export const ClubCampusView=React.memo(function ClubCampusView({save,club,blocked,onUpgrade,onProject,initialNight=false,cash,matchContext}:{save?:import('../engine/types').GameSave;initialNight?:boolean;cash?:number;matchContext?:ReturnType<typeof campusMatchContext>;club:Club;blocked:boolean;onUpgrade:(key:FacilityKey)=>void;onProject:(key:StadiumProjectKey)=>void}){
+export const ClubCampusView=React.memo(function ClubCampusView({save,club,pins,onPin,blocked,onUpgrade,onProject,initialNight=false,cash,matchContext}:{save?:import('../engine/types').GameSave;pins?:string[];onPin?:(key:string,title:string)=>void;initialNight?:boolean;cash?:number;matchContext?:ReturnType<typeof campusMatchContext>;club:Club;blocked:boolean;onUpgrade:(key:FacilityKey)=>void;onProject:(key:StadiumProjectKey)=>void}){
  const [selected,setSelected]=useState<FacilityKey|null>(null),[project,setProject]=useState<StadiumProjectKey|'general'>('general');
  const [preview,setPreview]=useState(false),[confirm,setConfirm]=useState(false),[expanded,setExpanded]=useState(false);
  const [threeD,setThreeD]=useState(true),[failed3D,setFailed3D]=useState(false);
@@ -54,6 +54,7 @@ export const ClubCampusView=React.memo(function ClubCampusView({save,club,blocke
  const cost=specific?(PROJECTS[specific].cost[level]??0):facility?.cost??0;
  const rounds=specific?PROJECTS[specific].rounds+level:facility?.rounds??0;
  const reason=remaining>0?`Obra em andamento · ${remaining} rodadas restantes`:level>=max?'Nível máximo atingido':blocked?'Obras suspensas pela diretoria':!Number.isFinite(cost)||cost<=0?'Projeto indisponível':free<cost?'Caixa insuficiente':null;
+ const track=club.id+"/"+(specific?"project/"+specific:"facility/"+selected);
  const projectIndex=CHOICES.indexOf(project);
  const title=specific?PROJECTS[specific].name:selected==='stadium'?'Modernização geral':facility?.def.name;
  const desc=specific?PROJECTS[specific].description:selected?EFFECTS[selected]:'';
@@ -98,6 +99,7 @@ export const ClubCampusView=React.memo(function ClubCampusView({save,club,blocke
        <span>Andamento <b>{Math.round(Math.max(0,1-remaining/rounds)*100)}%</b></span>
        <progress aria-label="Andamento da obra" max={rounds} value={Math.max(0,rounds-remaining)}/>
      </div>}
+     {onPin&&selected&&(remaining>0||pins?.includes(track))&&<button type="button" className="text-xs rounded p-2 bg-emerald-950 text-emerald-200" onClick={()=>onPin(track,title??'Obra')}>{pins?.includes(track)?'Deixar de seguir':'Acompanhar obra no Diário'}</button>}
      {preview&&selected==='stadium'&&<div className="cg-metric">Capacidade após a obra <b>{stadiumCapacity(sceneClub).toLocaleString('pt-BR')} lugares</b></div>}
      {preview&&<p className="cg-status">Simulação do próximo nível concluído. Nenhum valor foi debitado.</p>}
      {confirm&&<div className="cg-confirm" role="status">{title} · <b>{money(cost)}</b> agora · {rounds} rodadas</div>}

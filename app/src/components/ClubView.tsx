@@ -12,6 +12,7 @@ import {getNextUserFixture} from '../engine/seasonEngine';
 import {campusMatchContext} from '../engine/fixtureTime';
 import { MarketNegotiation } from './MarketNegotiation';
 import { availableCash, contractOf, weeklyPayroll, weeklySponsor, windowOpen, type DealKind } from '../engine/transferMarket';
+import {togglePinnedStory as trackWork} from '../engine/careerMemory';
 import { ClubCampusView } from './ClubCampusView';
 import { clubMaintenance, startCampusProject } from '../engine/clubCampus';
 import React, { useMemo, useState } from 'react';
@@ -40,6 +41,25 @@ import {
   simulateTicketEconomics,
   STADIUM_CAPACITIES,
 } from '../engine/facilities';
+import {
+  MATCH_PREP_DRILLS,
+  buildOpponentDossier,
+  scheduleExtraSpecialistTraining,
+  type ExtraSpecialistSession,
+  type MatchPrepDrill,
+} from '../engine/tacticalIntel';
+import {
+  ACADEMY_FOCUS_INFO,
+  activateYouthExcellenceCenter,
+  hireRetiredVeteranAsAssistant,
+  type AcademyFocus,
+} from '../engine/youthEcosystem';
+import {
+  scoutForeignPlayer,
+  signForeignPlayer,
+  type ForeignRegion,
+} from '../engine/internationalMarket';
+import { resolveContinentalClub } from '../engine/continentalEngine';
 import { autoAssignLineup } from '../engine/formations';
 import { PERSONALITIES } from '../engine/personalities';
 import { getMacroColor, getMacroLabel, ROLE_LIST, ROLES } from '../engine/roles';
@@ -109,8 +129,11 @@ export const ClubView: React.FC<ClubViewProps> = ({
   isNextMatchDerby,
   onUpdateSave,
 }) => {
+  const [intlRegion, setIntlRegion] = useState<'Todos' | ForeignRegion>('Todos');
+  const [extraPlayers, setExtraPlayers] = useState<string[]>([]);
+  const [extraFocus, setExtraFocus] = useState<ExtraSpecialistSession['focus']>('faltas');
   const observing=subTab==='observacao';
-  const marketMode=subTab==='livres'?'free':subTab==='contratos'?'sell':'buy';
+  const marketMode=subTab==='internacional'?'intl':subTab==='livres'?'free':subTab==='contratos'?'sell':'buy';
   const [country,setCountry]=useState('');
   const [division,setDivision]=useState('');
   const [origin,setOrigin]=useState('');
@@ -303,13 +326,13 @@ export const ClubView: React.FC<ClubViewProps> = ({
     {!save.incomingBids?.length&&!save.signedSales?.length&&<p className="p-3 text-xs text-slate-300">Nenhuma proposta pendente. Em Contratos, escolha um jogador para consultar ofertas de venda ou empréstimo.</p>}
     <IncomingOffers save={save} club={userClub} update={onUpdateSave}/>
   </div>;
-  if (['mercado','observacao','livres','contratos'].includes(subTab)) {
+  if (['mercado','internacional','observacao','livres','contratos'].includes(subTab)) {
     const scoutLv = userClub.facilities.scoutingLab.level;
     const filterContract=(p:Club['players'][number],f:string)=>f==='Todos'||f==='Vencidos'&&contractMonths(p,save)===0||f==='Até 6m'&&contractMonths(p,save)<=6||f==='Até 1a'&&contractMonths(p,save)<=12||f==='Até 2a'&&contractMonths(p,save)<=24;
     const contracts=userClub.players.filter(p=>filterContract(p,contractFilter)).sort((a,b)=>contractSort==='Força'?b.overall-a.overall:contractSort==='Salário'?b.wageWeekly-a.wageWeekly:contractMonths(a,save)-contractMonths(b,save));
     const page = Math.min(marketPage, Math.max(0, Math.ceil(marketPlayers.length/30)-1));
     return (
-      <div className="market-section h-full flex flex-col gap-1.5 overflow-auto">
+      <div className="club-market market-section h-full flex flex-col gap-1.5 overflow-auto">
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
           {marketMode==='buy'&&<>
             <select aria-label="País" value={country} onChange={e=>{setCountry(e.target.value);setDivision('');setOrigin('');setMarketPage(0)}}>
@@ -379,7 +402,72 @@ export const ClubView: React.FC<ClubViewProps> = ({
         {marketMode==='buy'&&<div className="flex justify-between items-center text-[11px] shrink-0"><button disabled={page===0} onClick={()=>setMarketPage(Math.max(0,page-1))} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Anterior</button><span>{marketPlayers.length} atletas · página {page+1}/{Math.max(1,Math.ceil(marketPlayers.length/30))}</span><button disabled={(page+1)*30>=marketPlayers.length} onClick={()=>setMarketPage(page+1)} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Próxima</button></div>}
         <div className="market-results">
           {marketMode==='buy'&&!marketPlayers.length&&<p className="p-3 text-xs text-slate-300">{observing&&!save.watchlist?.length&&!save.scoutAssignments?.length?'Marque um favorito no Mercado para acompanhar aqui sem custo.':'Nenhum jogador com estes filtros.'}</p>}
-          {marketMode==='free'?<div className="space-y-1.5">{!(save.freeAgents?.length)&&<p className="text-xs text-slate-400">Nenhum agente livre disponível.</p>}{(save.freeAgents??[]).map(player=><div key={player.id} className="flex justify-between items-center p-2 bg-slate-900 rounded text-xs"><span>{player.name} · {player.age} anos · {player.overall} OVR</span><button className="bg-emerald-600 rounded px-2 py-1" onClick={()=>setNegotiation({kind:'free',clubId:'',player})}>Negociar</button></div>)}</div>:marketMode === 'buy' ? (
+          {save.life?.race&&(()=>{const race=save.life.race,owner=save.clubs.find(c=>c.id===race.owner),p=owner?.players.find(x=>x.id===race.player);
+            if(!owner||!p||p.loan||[race.owner,race.buyer].includes(userClub.id))return null;
+            return <div className="border border-amber-400/30 bg-amber-950/20 p-2 rounded mb-2 text-xs"><b className="text-amber-200">Disputa por {p.name} · {p.macroPosition}</b>
+              <p>O {save.clubs.find(c=>c.id===race.buyer)?.name} ofereceu R$ {race.fee} mi ao {owner.name}. Decisão no fim da rodada {race.deadline-1}.</p>
+              <button className="text-emerald-200 underline py-1" onClick={()=>setNegotiation({kind:'buy',clubId:owner.id,player:p})}>Abrir negociação</button></div>})()}
+          {(save.sellOnClauses??[]).filter(cl=>cl.originalSellerId===userClub.id).length>0&&(
+            <div className="mb-2 rounded-lg border border-emerald-500/40 bg-emerald-950/25 p-2 text-[11px] space-y-1">
+              <b className="text-emerald-300">💰 Cláusulas de Mais-Valia Ativas (Lucro em Revenda Futura)</b>
+              <div className="flex flex-wrap gap-2">
+                {(save.sellOnClauses??[]).filter(cl=>cl.originalSellerId===userClub.id).map(cl=>(
+                  <span key={cl.id} className="px-2 py-0.5 rounded bg-[#090D16] border border-slate-700 text-slate-200">
+                    <b>{cl.playerName}</b> · {cl.pct}% do lucro acima de R$ {cl.originalFeeM}M (até {cl.expiresYear})
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+          <div className="market-grid-scroll">
+          {marketMode==='intl'?(()=>{
+            const foreignClubs=save.world?.foreignClubs??[];
+            const filteredForeign=foreignClubs.filter(fc=>intlRegion==='Todos'||fc.marketRegion===intlRegion);
+            const q=marketSearch.trim().toLowerCase();
+            const rows=filteredForeign.flatMap(fc=>fc.players.map(fp=>({fc,fp}))).filter(({fc,fp})=>
+              (marketMacro==='ALL'||fp.macroPosition===marketMacro)&&
+              (!q||fp.name.toLowerCase().includes(q)||fc.name.toLowerCase().includes(q)||fc.country.toLowerCase().includes(q))
+            ).sort((a,b)=>b.fp.overall-a.fp.overall).slice(0,45);
+            return <div className="space-y-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5 bg-[#090D16] p-2 rounded-lg border border-slate-800">
+                {(['Todos','América do Sul','Europa','Mercados Emergentes'] as const).map(reg=>(
+                  <button key={reg} onClick={()=>setIntlRegion(reg)} className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer ${intlRegion===reg?'bg-indigo-500 text-white':'bg-slate-800 text-slate-300'}`}>{reg}</button>
+                ))}
+                <input value={marketSearch} onChange={e=>setMarketSearch(e.target.value)} placeholder="Filtrar atleta/país..." className="ml-auto bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white w-40"/>
+              </div>
+              <table className="market-table">
+                <thead>
+                  <tr>
+                    <th className="text-left py-1.5">Atleta</th>
+                    <th className="text-left py-1.5">Clube / País</th>
+                    <th className="text-center py-1.5">Pos</th>
+                    <th className="text-center py-1.5">Id</th>
+                    <th className="text-center py-1.5">OVR / POT</th>
+                    <th className="text-right py-1.5">Ação</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map(({fc,fp})=>{
+                    const ask=Math.round(fp.marketValue*1.1*100)/100;
+                    const canAfford=availableCash(save,userClub)>=ask;
+                    return <tr key={fp.id} className="border-b border-slate-800/60">
+                      <td className="py-1.5 font-bold text-white">{fp.name}<span className="block text-[9px] text-slate-400 font-normal">{ROLES[fp.naturalRole].shortName} · {fp.nationality}</span></td>
+                      <td className="py-1.5 text-slate-300">{fc.name}<span className="block text-[9px] text-slate-500">{fc.country} · Rep {fc.reputation}</span></td>
+                      <td className="py-1.5 text-center"><span className={`text-[9px] px-1.5 py-0.5 rounded border font-bold ${getMacroColor(fp.macroPosition)}`}>{fp.macroPosition}</span></td>
+                      <td className="py-1.5 text-center text-slate-400">{fp.age}</td>
+                      <td className="py-1.5 text-center font-black"><span className="text-emerald-400">{fp.scouted?fp.overall:`${Math.max(55,fp.overall-4)}–${Math.min(95,fp.overall+4)}`}</span> / <span className="text-sky-300">{fp.scouted?fp.potential:'??'}</span></td>
+                      <td className="py-1.5 text-right">
+                        <div className="flex justify-end gap-1">
+                          {!fp.scouted&&<button type="button" className="px-2 py-1 rounded bg-slate-800 text-[10px] text-sky-300" onClick={()=>{const r=scoutForeignPlayer(save,fc.id,fp.id);if(r.ok)onUpdateSave(r.save);setFeedback(r.message);}}>Olheiro 0,12M</button>}
+                          <button type="button" disabled={!windowOpen(save)||!canAfford} className="px-2 py-1 rounded bg-emerald-600 text-slate-950 font-black text-[10px] disabled:opacity-40" onClick={()=>{if(!window.confirm(`Contratar ${fp.name} do ${fc.name} (${fc.country}) por R$ ${ask}M?`))return;const r=signForeignPlayer(save,fc.id,fp.id,ask);if(r.ok)onUpdateSave(r.save);setFeedback(r.message);}}>Contratar R$ {ask}M</button>
+                        </div>
+                      </td>
+                    </tr>;
+                  })}
+                </tbody>
+              </table>
+            </div>;
+          })():marketMode==='free'?<div className="space-y-1.5">{!(save.freeAgents?.length)&&<p className="text-xs text-slate-400">Nenhum agente livre disponível.</p>}{(save.freeAgents??[]).map(player=><div key={player.id} className="flex justify-between items-center p-2 bg-slate-900 rounded text-xs"><span>{player.name} · {player.age} anos · {player.overall} OVR</span><button className="bg-emerald-600 rounded px-2 py-1" onClick={()=>setNegotiation({kind:'free',clubId:'',player})}>Negociar</button></div>)}</div>:marketMode === 'buy' ? (
             <table className="market-table">
               <thead>
                 <tr>
@@ -457,14 +545,14 @@ export const ClubView: React.FC<ClubViewProps> = ({
                         <div className="flex flex-wrap justify-end gap-1">
                           <button
                             onClick={() => setNegotiation({kind:'buy',clubId:club.id,player})}
-                            disabled={!windowOpen(save)||!!player.loan}
+                            disabled={!!player.loan||save.signedSales?.some(a=>a.playerId===player.id)}
                             className={`px-2 py-1 rounded text-[10px] font-black cursor-pointer whitespace-nowrap ${
                               canAfford
                                 ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950'
                                 : 'bg-slate-800 text-slate-500 cursor-not-allowed'
                             }`}
                           >
-                            Negociar R$ {player.marketValue}M
+                            {windowOpen(save)?'Negociar':'Agendar'} R$ {player.marketValue}M
                           </button>
                           <button disabled={!windowOpen(save)||!!player.loan} onClick={()=>setNegotiation({kind:'loan',clubId:club.id,player})} className="px-2 py-1 rounded bg-slate-700 text-[10px] disabled:opacity-40 whitespace-nowrap">Empréstimo</button>
                         </div>
@@ -517,6 +605,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
               </tbody>
             </table>
           )}
+          </div>
         </div>
       </div>
     );
@@ -527,12 +616,18 @@ export const ClubView: React.FC<ClubViewProps> = ({
     const intakeDone = save.youthIntakeDoneSeason === save.seasonYear;
     const baseLv = userClub.facilities.youthAcademy.level;
     const ctLv = userClub.facilities.training.level;
+    const nextFx = getNextUserFixture(save);
+    const nextOppId = nextFx ? (nextFx.homeClubId === userClub.id ? nextFx.awayClubId : nextFx.homeClubId) : null;
+    const nextOpp = nextOppId ? (save.clubs.find(c => c.id === nextOppId) ?? resolveContinentalClub(save, nextOppId)) : null;
+    const nextDossier = nextOpp ? buildOpponentDossier(save, userClub, nextOpp, nextFx) : null;
+    const myCohorts = (save.academyCohorts ?? []).filter(c => c.clubId === userClub.id);
+    const savedVars = userClub.tacticalMemory?.savedVariations ?? [];
 
     return (
       <div className="h-full grid grid-cols-12 gap-3 overflow-hidden">
-        {/* Esquerda (5 cols): Foco Coletivo + Fornada da Base */}
+        {/* Esquerda (5 cols): Foco Coletivo + Ensaio Pré-Jogo + Luz Acesa no CT + Base */}
         <div className="col-span-5 flex flex-col gap-2.5 overflow-y-auto pr-1">
-          <ClubPreparation club={userClub} fixture={getNextUserFixture(save)} onIntensity={weekIntensity => {
+          <ClubPreparation club={userClub} fixture={nextFx} onIntensity={weekIntensity => {
             const updated={...userClub,weekIntensity};
             onUpdateSave({...save,clubs:save.clubs.map(c=>c.id===updated.id?updated:c)});
           }} onMedicalPlan={(id, plan) => {
@@ -540,6 +635,110 @@ export const ClubView: React.FC<ClubViewProps> = ({
             const p=club?.players.find(player=>player.id===id);
             if(p?.medical){p.medical.plan=plan;onUpdateSave(next);}
           }}/>
+
+          {/* Etapa 4: Ensaio Tático Pré-Jogo com Tradeoff Real */}
+          <div className="bg-[#111929] border border-sky-500/40 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-black uppercase text-sky-300">🎯 Ensaio Pré-Jogo da Semana</span>
+              {nextOpp && <span className="text-[10px] text-slate-400">vs {nextOpp.shortName}</span>}
+            </div>
+            {nextDossier?.rivalLearnedOurPattern.detected && (
+              <p className="text-[10px] text-amber-300 bg-amber-950/40 border border-amber-500/40 rounded p-1.5">
+                ⚠️ {nextDossier.rivalLearnedOurPattern.explanation}
+              </p>
+            )}
+            <div className="space-y-1">
+              {(Object.keys(MATCH_PREP_DRILLS) as MatchPrepDrill[]).map((drillKey) => {
+                const info = MATCH_PREP_DRILLS[drillKey];
+                const active = (userClub.matchPrepDrill ?? 'nenhum') === drillKey;
+                const rec = nextDossier?.rivalLearnedOurPattern.recommendedDrill === drillKey;
+                return (
+                  <button
+                    key={drillKey}
+                    onClick={() => onUpdateSave({ ...save, clubs: save.clubs.map(c => c.id === userClub.id ? { ...c, matchPrepDrill: drillKey } : c) })}
+                    className={`w-full text-left p-2 rounded-lg border cursor-pointer transition ${active ? 'bg-sky-500/15 border-sky-400' : 'bg-[#0B111E] border-slate-800 hover:border-slate-600'}`}
+                  >
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-extrabold text-white">{info.label}</span>
+                      {rec && <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 font-bold shrink-0">Sugerido</span>}
+                    </div>
+                    <p className="text-[10px] text-emerald-300 mt-0.5">+ {info.benefit}</p>
+                    <p className="text-[10px] text-slate-400">− {info.tradeoff}</p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Etapa 4: Luz Acesa no CT (Sessão Extra de Especialistas) */}
+          <div className="bg-[#111929] border border-amber-500/40 rounded-xl p-3 space-y-2 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="font-black uppercase text-amber-300">💡 Luz Acesa no CT (Treino Extra)</span>
+              <span className="text-[10px] text-slate-400">1–2 atletas · +10 carga · −4 energia</span>
+            </div>
+            {userClub.extraSpecialistSession && (
+              <p className="text-[10px] text-emerald-300">
+                ✓ Ativo para o próximo jogo: {userClub.extraSpecialistSession.focus} ({userClub.extraSpecialistSession.playerIds.map(id => userClub.players.find(p => p.id === id)?.name).filter(Boolean).join(', ')})
+              </p>
+            )}
+            <div className="flex gap-1.5">
+              <select className="bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-[11px] text-white" value={extraFocus} onChange={e => setExtraFocus(e.target.value as ExtraSpecialistSession['focus'])}>
+                <option value="faltas">Faltas</option>
+                <option value="escanteios">Escanteios</option>
+                <option value="penaltis">Pênaltis</option>
+                <option value="finalizacao">Finalização</option>
+              </select>
+              <select className="flex-1 bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-[11px] text-white" value="" onChange={e => { const id = e.target.value; if (!id) return; setExtraPlayers(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id].slice(-2)); }}>
+                <option value="">Selecionar atleta ({extraPlayers.length}/2)...</option>
+                {userClub.players.filter(p => p.injuryDays === 0).map(p => (
+                  <option key={p.id} value={p.id}>{extraPlayers.includes(p.id) ? '✓ ' : ''}{p.name} (⚡{Math.round(p.stamina)}%)</option>
+                ))}
+              </select>
+            </div>
+            {userClub.players.filter(p=>extraPlayers.includes(p.id) && (p.stamina<72 || (p.trainingLoad??28)>60)).map(p=><p key={p.id} className="text-amber-200">{p.name} está perto do limite físico. O preparador recomenda adiar.</p>)}<button
+              type="button"
+              disabled={!extraPlayers.length || !nextFx || userClub.extraSpecialistSession?.fixtureId===nextFx.id}
+              onClick={() => {
+                const res = scheduleExtraSpecialistTraining(save, extraPlayers, extraFocus, nextFx);
+                if (res.ok) onUpdateSave(res.save);
+                setFeedback(res.warning ? `${res.message} ⚠️ ${res.warning}` : res.message);
+                setExtraPlayers([]);
+              }}
+              className="w-full py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/50 text-amber-200 font-black text-[11px] disabled:opacity-40 cursor-pointer"
+            >
+              Autorizar treino extra ({extraPlayers.map(id => userClub.players.find(p => p.id === id)?.name.split(' ')[0]).join(', ') || 'escolha atletas'})
+            </button>
+          </div>
+
+          {savedVars.length > 0 && (
+            <div className="bg-[#111929] border border-slate-800 rounded-xl p-3 space-y-1.5 text-xs">
+              <b className="text-sky-300 uppercase text-[11px]">Variações Táticas Salvas</b>
+              {savedVars.map(v => (
+                <div key={v.id} className="bg-[#0B111E] rounded p-2 flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <b className="text-white block truncate">{v.name}</b>
+                    <span className="text-[10px] text-slate-400">{v.note}</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="px-2 py-1 rounded bg-emerald-600 text-slate-950 font-black text-[10px] shrink-0"
+                    onClick={() => {
+                      const next = structuredClone(save);
+                      const c = next.clubs.find(x => x.id === userClub.id)!;
+                      c.tactic.inPossession.focusPlay = v.focusPlay;
+                      c.tactic.inPossession.switchPlay = v.switchPlay;
+                      c.tactic.inPossession.passingDirectness = v.passingDirectness;
+                      onUpdateSave(next);
+                      setFeedback(`Variação "${v.name}" aplicada à tática base!`);
+                    }}
+                  >
+                    Aplicar
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+
           <div className="bg-[#111929] border border-slate-800 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase text-emerald-400 flex items-center gap-1.5">
@@ -574,7 +773,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
             </div>
           </div>
 
-          {/* Categorias de Base */}
+          {/* Categorias de Base + Foco da Escola + Centro de Excelência + Gerações (Etapa 5) */}
           <div className="bg-[#111929] border border-purple-500/40 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-black uppercase text-purple-300 flex items-center gap-1.5">
@@ -583,10 +782,33 @@ export const ClubView: React.FC<ClubViewProps> = ({
               </span>
               <span className="text-[10px] text-slate-400">Temporada {save.seasonYear}</span>
             </div>
-            <p className="text-[10px] text-slate-300 leading-snug">
-              {FACILITY_DEFS.youthAcademy.levelSummary(baseLv)}. Evolua a Base em Infraestrutura para revelar joias com
-              potencial até 95 e personalidade Cidadão Modelo!
-            </p>
+            <label className="block text-[10px] text-slate-300 space-y-1">
+              <span className="font-bold text-purple-200">Escola / Perfil da Formação</span>
+              <select
+                value={userClub.academyFocus ?? 'equilibrado'}
+                onChange={e => onUpdateSave({ ...save, clubs: save.clubs.map(c => c.id === userClub.id ? { ...c, academyFocus: e.target.value as AcademyFocus } : c) })}
+                className="w-full bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-[11px] text-white"
+              >
+                {(Object.keys(ACADEMY_FOCUS_INFO) as AcademyFocus[]).map(k => (
+                  <option key={k} value={k}>{ACADEMY_FOCUS_INFO[k].label}</option>
+                ))}
+              </select>
+              <p className="text-[10px] text-slate-400">{ACADEMY_FOCUS_INFO[userClub.academyFocus ?? 'equilibrado'].desc}</p>
+            </label>
+            <button
+              type="button"
+              disabled={Boolean(userClub.youthExcellenceCenter)}
+              onClick={() => {
+                const res = activateYouthExcellenceCenter(save);
+                if (res.ok) onUpdateSave(res.save);
+                setFeedback(res.message);
+              }}
+              className={`w-full py-1.5 rounded-lg text-[11px] font-black cursor-pointer ${userClub.youthExcellenceCenter ? 'bg-emerald-950/50 border border-emerald-500/40 text-emerald-300' : 'bg-indigo-600 hover:bg-indigo-500 text-white'}`}
+            >
+              {userClub.youthExcellenceCenter
+                ? '⭐ Centro de Excelência Ativo (Manut. R$ 0,16M/sem)'
+                : '⭐ Implantar Centro de Excelência (R$ 6M + R$ 0,16M/sem)'}
+            </button>
             <button
               onClick={handlePromoteYouthIntake}
               disabled={intakeDone}
@@ -600,6 +822,21 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 ? `✅ Fornada ${save.seasonYear} já promovida`
                 : `🌱 Promover Fornada ${save.seasonYear} (4 para o Sub-18)`}
             </button>
+            {myCohorts.length > 0 && (
+              <div className="pt-2 border-t border-slate-800 space-y-1 text-[10px]">
+                <b className="text-purple-200">Gerações da Base (Minutos, Gols & Vendas)</b>
+                {myCohorts.slice(0, 4).map(coh => (
+                  <div key={coh.cohortYear} className="bg-[#090D16] rounded p-1.5 flex items-center justify-between gap-2">
+                    <div>
+                      <b className="text-white">Turma {coh.cohortYear}</b> · {coh.promotedCount} prof. · {coh.totalMinutes} min · {coh.totalGoals}g
+                    </div>
+                    <span className="text-emerald-300 font-bold shrink-0">
+                      R$ {(coh.salesRevenueM + coh.sellOnRevenueM).toFixed(1)}M
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -684,12 +921,41 @@ export const ClubView: React.FC<ClubViewProps> = ({
       <div className="club-staff-grid">
         <article className="club-staff-card"><h2>Auxiliar técnico</h2><strong>{userClub.assistant.name} · {userClub.assistant.stars}★</strong><p>Especialidade: {userClub.assistant.specialty}. Ajuda na leitura tática e nas sugestões de ajustes durante a partida.</p><button className="campus-primary" disabled={userClub.assistant.stars>=5||availableCash(save,userClub)<cost} onClick={handleUpgradeAssistant}>{userClub.assistant.stars>=5?'Nível máximo':`Capacitar para ${userClub.assistant.stars+1}★ · R$ ${cost}M`}</button></article>
         <article className="club-staff-card"><h2>Psicologia · nível {lv}</h2><p><strong>Benefício coletivo:</strong> reduz a queda de moral após derrotas e ajuda os grupos de mentoria. Evolua o prédio em Infraestrutura.</p><p><strong>Sessão individual:</strong> custa R$ 0,25M e pode ser feita uma vez por rodada de liga. Só o atleta escolhido recebe o bônus de moral (+{5+lv*2}) e relacionamento (+{4+lv}), limitado a 99 de moral e 100 de relacionamento.</p><label htmlFor="psych-player">Escolher atleta</label><select id="psych-player" value={target?.id??''} onChange={e=>setPsychPlayerId(e.target.value)}>{userClub.players.map(p=><option key={p.id} value={p.id}>{p.name} · Moral {p.morale} · Relac. {p.intimacy??72}</option>)}</select><button className="campus-primary" disabled={!target||psychDoneThisRound||availableCash(save,userClub)<.25} onClick={handlePsychSession}>{psychDoneThisRound?'Sessão já realizada nesta rodada':'Realizar sessão · R$ 0,25M'}</button></article>
+        <article className="club-staff-card">
+          <h2>Ex-Atletas na Comissão Técnica</h2>
+          <p>Veteranos aposentados com alta liderança e profissionalismo disputam vagas de auxiliar conforme seu perfil de campo.</p>
+          {!(save.staffMarket?.length) ? (
+            <p className="text-slate-400 text-xs">Nenhum ex-atleta disponível ainda. Veteranos aposentados ao fim das temporadas aparecerão aqui.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {save.staffMarket.map(cand => (
+                <div key={cand.id} className="rounded bg-[#090D16] border border-slate-800 p-2 flex items-center justify-between gap-2 text-xs">
+                  <div>
+                    <b className="text-white">{cand.name} · {cand.stars}★</b>
+                    <span className="block text-[10px] text-slate-400">{cand.specialty} · Ex-{cand.formerClubName} (apos. {cand.retiredYear})</span>
+                  </div>
+                  <button
+                    className="campus-primary"
+                    disabled={availableCash(save, userClub) < cand.feeM}
+                    onClick={() => {
+                      const res = hireRetiredVeteranAsAssistant(save, cand.id);
+                      if (res.ok) onUpdateSave(res.save);
+                      setFeedback(res.message);
+                    }}
+                  >
+                    Contratar R$ {cand.feeM}M
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </article>
       </div>
     </section>;
   }
   return <div className="club-infra-screen">
     {probationFrozen&&<div className="club-inline-feedback" role="status">Obras suspensas pela diretoria · faltam {probationLeft} rodadas de provação.</div>}
     {feedbackBox}
-    <ClubCampusView save={save} key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
+    <ClubCampusView save={save} pins={save.careerMemory?.pinnedStories.filter(t=>t.kind==='obra').map(t=>t.targetId)} onPin={(targetId,title)=>onUpdateSave(trackWork(save,{targetId,title,kind:'obra'}))} key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
   </div>;
 };

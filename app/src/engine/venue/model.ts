@@ -1,3 +1,4 @@
+import { pressCrew } from './touchline';
 import { banners, fans } from './supporters';
 import { cityScenery, tree, ovalPlot } from './city';
 import type { Club, FacilityKey } from '../types';
@@ -6,7 +7,8 @@ import { PROJECTS, projectState, stadiumCapacity, type StadiumProjectKey } from 
 import type { CampusLight } from '../fixtureTime';
 import { Mesh, color, tint, type RGB, type V3 } from './mesh';
 
-export const FIELD_LENGTH=105, FIELD_WIDTH=68;
+import { BAR_CENTRE_Y, FIELD_LENGTH, FIELD_WIDTH, GOAL_WIDTH, LINE_WIDTH, POST_CENTRE, POST_RADIUS, TURF_Y } from './scale';
+export { FIELD_LENGTH, FIELD_WIDTH } from './scale';
 type Build = { level:number; remaining:number; progress:number };
 export interface VenuePlan {
   id:string; name:string; primary:string; secondary:string; capacity:number;
@@ -65,50 +67,64 @@ export function venueFocus(key:FacilityKey|null):V3{
 }
 function buildingHeight(level:number){return 4+Math.ceil(level/2)*3.5+(level>=4?2:0);}
 function stripes(mesh:Mesh, x:number,z:number,w:number,d:number,light:CampusLight,grade:number,y=.04){
-  const dark=light==='night'?color('#265c47'):color('#356d4d'), bright=light==='night'?color('#327458'):color('#46875e');
+  const dark=light==='night'?color('#246638'):color('#357b39'), bright=light==='night'?color('#2e7841'):color('#418e43');
   for(let i=0;i<12;i++)mesh.flat(x+i*w/12,z,w/12,d,y,tint(i%2?dark:bright,1+grade*.026));
 }
 function line(mesh:Mesh,x:number,z:number,w:number,d:number,y=.065){
   mesh.flat(x,z,w,d,y,color('#dfeee4'));
 }
 function field(mesh:Mesh,plan:VenuePlan,light:CampusLight,live:boolean){
-  const l=FIELD_LENGTH/2,d=FIELD_WIDTH/2;
-  stripes(mesh,-l,-d,FIELD_LENGTH,FIELD_WIDTH,light,plan.projects.pitch.level);
-  line(mesh,-l,-d,.19,68); line(mesh,l,-d,.19,68); line(mesh,-l,-d,105,.19);line(mesh,-l,d,105,.19);line(mesh,-.09,-d,.18,68);
+  const l=FIELD_LENGTH/2,d=FIELD_WIDTH/2,w=LINE_WIDTH;
+  const white=color('#f0f5e9'),net=color('#a9bfb5'),paint=color('#e8f2e9');
+  stripes(mesh,-l,-d,FIELD_LENGTH,FIELD_WIDTH,light,plan.projects.pitch.level,TURF_Y);
+  function arc(x:number,z:number,r:number,start:number,end:number,steps:number,thickness=w){
+    const at=(a:number,radius:number):V3=>[x+radius*Math.cos(a),.065,z+radius*Math.sin(a)];
+    for(let i=0;i<steps;i++){
+      const a=start+(end-start)*i/steps,b=start+(end-start)*(i+1)/steps;
+      mesh.quad(at(a,r-thickness),at(b,r-thickness),at(b,r),at(a,r),paint,true);
+    }
+  }
+  const spot=(x:number)=>arc(x,0,.11,0,2*Math.PI,16,.11);
+  line(mesh,-w/2,-d,w,FIELD_WIDTH);
+  arc(0,0,9.15,0,2*Math.PI,80);
+  spot(0);
   for(const s of [-1,1]){
-    const boxX=s<0?-l:l-16.5;
-    line(mesh,boxX,-20.16,16.5,.17);line(mesh,boxX,20.16,16.5,.17);line(mesh,s<0?boxX+16.5:boxX,-20.16,.17,40.32);
-    const sixX=s<0?-l:l-5.5;
-    line(mesh,sixX,-9.16,5.5,.15);line(mesh,sixX,9.16,5.5,.15);line(mesh,s<0?sixX+5.5:sixX,-9.16,.15,18.32);
-    line(mesh,s*(l-11)-.12,-.13,.24,.26);
-    const white=color('#f0f5e9'),net=color('#a9bfb5'),post=s*l, back=post+s*2;
-    for(const z of [-3.66,3.66]){
-      mesh.beam([post,0,z],[post,2.44,z],.075,white);
-      mesh.beam([post,2.44,z],[back,1.75,z],.042,net);
+    // Dimensions include the line at the outside of each rectangle.
+    line(mesh,s<0?-l:l-w,-d,w,FIELD_WIDTH);
+    line(mesh,-l,s<0?-d:d-w,FIELD_LENGTH,w);
+    for(const depth of [16.5,5.5]){
+      const x=s<0?-l:l-depth,half=GOAL_WIDTH/2+depth;
+      line(mesh,x,-half,depth,w);
+      line(mesh,x,half-w,depth,w);
+      line(mesh,s<0?x+depth-w:x,-half,w,half*2);
+    }
+    const mark=s*(l-11),towardCentre=s<0?0:Math.PI,angle=Math.acos((16.5-11)/9.15);
+    spot(mark);
+    arc(mark,0,9.15,towardCentre-angle,towardCentre+angle,24);
+    const post=s*(l-POST_RADIUS),back=s*(l+2);
+    for(const wing of [-1,1]){
+      const x=s*l,z=wing*d,start=Math.atan2(-wing,-s)-Math.PI/4;
+      arc(x,z,1,start,start+Math.PI/2,10);
+      mesh.beam([x,TURF_Y,z],[x,TURF_Y+1.52,z],.025,paint);
+      mesh.triangle([x,1.56,z],[x,1.21,z],[x+s*.46,1.39,z],color('#f3c649'),true);
+
+      // The clear opening is measured between the inner faces of the posts.
+      const frontZ=wing*POST_CENTRE,rearZ=wing*GOAL_WIDTH/2;
+      mesh.beam([post,TURF_Y,frontZ],[post,BAR_CENTRE_Y,frontZ],POST_RADIUS,white,POST_RADIUS,12);
+      mesh.beam([post,BAR_CENTRE_Y,frontZ],[back,1.75,rearZ],.028,net);
       for(let i=0;i<4;i++){
         const y=i*.55;
-        mesh.beam([post,y,z],[back,y*.73,z],.025,net);
+        mesh.beam([post,TURF_Y+y,frontZ],[back,TURF_Y+y*.70,rearZ],.014,net);
       }
     }
-    mesh.beam([post,2.44,-3.66],[post,2.44,3.66],.074,white);
-    mesh.beam([back,1.75,-3.66],[back,1.75,3.66],.038,net);
+    mesh.beam([post,BAR_CENTRE_Y,-POST_CENTRE],[post,BAR_CENTRE_Y,POST_CENTRE],POST_RADIUS,white,POST_RADIUS,12);
+    mesh.beam([back,1.75,-GOAL_WIDTH/2],[back,1.75,GOAL_WIDTH/2],.026,net);
     if(live)continue; // Animated back panels are drawn with the players.
     for(let i=0;i<=14;i++){
-      const z=-3.66+i*7.32/14;
-      mesh.beam([back,0,z],[back,1.75,z],.026,net);
+      const z=GOAL_WIDTH*(i/14-.5);
+      mesh.beam([back,TURF_Y,z],[back,1.75,z],.014,net);
     }
-    for(let i=0;i<4;i++)mesh.beam([back,i*.52,-3.66],[back,i*.52,3.66],.025,net);
-  }
-  const circle=color('#dfeee4');
-  for(let i=0;i<44;i++){
-    const a=i*Math.PI/22,b=(i+1)*Math.PI/22;
-    const p=(r:number,t:number):V3=>[Math.cos(t)*r,.067,Math.sin(t)*r];
-    mesh.quad(p(9.06,a),p(9.06,b),p(9.24,b),p(9.24,a),circle,true);
-  }
-  line(mesh,-.11,-.11,.22,.22);
-  for(const x of [-52.8,52.8])for(const z of [-34.25,34.25]){
-    mesh.beam([x,0,z],[x,1.52,z],.038,circle);
-    mesh.triangle([x,1.52,z],[x,1.15,z],[x+.49,1.34,z],color('#f3c649'),true);
+    for(let i=0;i<4;i++)mesh.beam([back,TURF_Y+i*.52,-GOAL_WIDTH/2],[back,TURF_Y+i*.52,GOAL_WIDTH/2],.014,net);
   }
 }
 function crane(mesh:Mesh,x:number,z:number,amount:number,axis:number){
@@ -165,7 +181,7 @@ function landscaping(mesh:Mesh,plan:VenuePlan,light:CampusLight){
 type Section = typeof sectors[number];
 type BowlPoint = {x:number;z:number;nx:number;nz:number;rows:number;cover:number};
 
-function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean) {
+function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean,visitor:string) {
   const p=palette(light),tier=plan.facilities.stadium.level;
   const primary=color(plan.primary),accent=color(plan.secondary);
   const steel=color('#344653'),trim=light==='day'?p.rail:color('#fff1bc');
@@ -227,7 +243,9 @@ function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,liv
       };
       if(stair)mesh.quad(seat(a,0,.025),inside(0,.025),inside(1,.025),seat(a,1,.025),p.concrete,true);
       if(crowd>0){
-        fans(mesh,inside(.49,.02),seat(b,.49,.02),crowd,live&&a.nx>.99,(i*53+row+1)*7919);
+        const away=live&&a.nx>.99;
+        fans(mesh,inside(.49,.02),seat(b,.49,.02),crowd,away,(i*53+row+1)*7919,
+          live && row===i%2 ? (away?visitor:plan.primary) : undefined);
       }
     }
     // Galeria contínua, faixa envidraçada e pilares externos.
@@ -387,7 +405,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
   }
 }
 
-export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false) {
+export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, visitor='#2863ab') {
   const mesh=new Mesh(), p=palette(light), c=color(plan.primary);
   cityScenery(mesh,plan.id,light);
   mesh.flat(-84,-67,168,134,-.035,p.pavement);
@@ -396,9 +414,10 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
   mesh.flat(76,-62,97,5,.01,p.pavement);
   mesh.flat(77,11,97,5,.011,p.pavement);
   field(mesh,plan,light,live);
-  grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
+  grandstands(mesh,plan,light,clamp(occupancy,0,100),live,visitor);
   if(live&&occupancy>0)banners(mesh);
   officials(mesh,light);
+  if(live)pressCrew(mesh);
   for(const [sx,sz] of corners){
     const radius=(14+(5+plan.facilities.stadium.level*2+3)*.91)*Math.SQRT1_2;
     const x=sx*(48+radius),z=sz*(29+radius);

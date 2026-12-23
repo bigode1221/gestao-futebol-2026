@@ -293,7 +293,7 @@ export function analyzeTacticSynergy(tactic: TeamTactic): SynergyAlert[] {
   if (hasStopperCb >= 2) {
     alerts.push({
       level: 'warn',
-      text: 'Dois Zagueiros Caçadores podem sair da linha ao mesmo tempo e abrir buraco na entrada da área.',
+      text: 'Com dois Zagueiros Caçadores, a linha avança mais. Um deles cobre o centro quando o outro sai para pressionar.',
     });
   }
   if (hasBallPlayingCb > 0 && tactic.inPossession.playOutFromBack) {
@@ -305,7 +305,7 @@ export function analyzeTacticSynergy(tactic: TeamTactic): SynergyAlert[] {
   if (hasFalse9 && invertedWingers >= 1) {
     alerts.push({
       level: 'good',
-      text: 'Sinergia letal: Falso 9 puxa a zaga e abre diagonais perfeitas para o Ponta Invertido!',
+      text: 'O Falso 9 recua para receber e abre espaço para a diagonal do Ponta Invertido.',
     });
   }
   if (invertedFullbacks > 0 && attackWbs > 0) {

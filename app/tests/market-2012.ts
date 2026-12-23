@@ -20,7 +20,7 @@ for(const pack of nationalPacks){
  assert.equal(marketClubs(test).length,all.length);
  assert.equal(new Set(marketClubs(test).map(c=>divisionOf(test,c))).size,4);
 }
-for(const c of [all.find(c=>c.country==='Argentina')!,...['B','C','D'].map(d=>all.find(c=>c.division===d)!)]){
+for(const c of [all.find(c=>c.country==='Argentina')!,...['B','C','D'].map(d=>all.find(c=>divisionOf(s,c)===d)!)]){
  const p=c.players.find(p=>p.macroPosition==='MEI')!;
  const fav=watchPlayer(s,c.id,p.id,'toggle');
  const priority=watchPlayer(fav,c.id,p.id,'priority');

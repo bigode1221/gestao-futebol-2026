@@ -30,7 +30,14 @@ assert.equal(result.currentRound,2);
 assert.equal(getNextUserFixture(result)?.dateIso,addDays(first.dateIso,7));
 const prior=migrateSave(result);
 assert.equal(prior.currentDateIso,result.currentDateIso);
+// Compatibilidade com chaves únicas das carreiras que já começaram a Copa.
 const cup=structuredClone(s);
+delete cup.cupEntries;
+const oldTeams=[cup.userClubId,...cup.clubs.map(c=>c.id).filter(id=>id!==cup.userClubId)];
+cup.cupFixtures=Array.from({length:8},(_,i)=>({
+  id:'cup-oitavas-'+(i+1),competition:'cup',cupStage:'Oitavas',round:4,dateIso:'2026-04-30',
+  homeClubId:oldTeams[i*2],awayClubId:oldTeams[i*2+1],played:false,homeGoals:0,awayGoals:0,events:[]
+}));
 cup.currentRound=4;
 cup.currentDateIso='2026-04-26';
 cup.pauseForRequests=false;

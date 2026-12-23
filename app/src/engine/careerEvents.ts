@@ -1,7 +1,9 @@
 import { addDays, calendarDays, canBeSelected } from './clubWeek';
 import { suspended } from './phase2Match';
+import {life} from './clubLife';
 import {pressReply} from './pressReplies';
 import { nextPressQuestion } from './pressBank';
+import { buildReputationClubOffers } from './careerMemory';
 import type {
   Club,
   ClubOffer,
@@ -52,21 +54,44 @@ export function getBargainingPower(level: ManagerExperienceLevel): {
 
 export function getDefaultSeasonObjective(club: Club): SeasonObjective {
   let goalType: SeasonGoalType = 'permanencia';
-  let label = 'Garantir permanência na elite (Top 16)';
-  let targetMaxRank = 16;
+  const div = club.division ?? 'A';
+  let label = div === 'A' ? 'Garantir permanência na elite (Top 16)' : div === 'B' ? 'Garantir permanência na Série B (Top 16)' : 'Consolidar campanha na Série C (Top 14)';
+  let targetMaxRank = div === 'C' ? 14 : 16;
 
-  if (club.reputation >= 85) {
-    goalType = 'titulo';
-    label = 'Brigar pelo Título (Top 2)';
-    targetMaxRank = 2;
-  } else if (club.reputation >= 81) {
-    goalType = 'g4';
-    label = 'Classificar no G4 Continental';
-    targetMaxRank = 4;
-  } else if (club.reputation >= 75) {
-    goalType = 'metade_superior';
-    label = 'Terminar na Metade Superior (Top 10)';
-    targetMaxRank = 10;
+  if (div === 'A') {
+    if (club.reputation >= 85) {
+      goalType = 'titulo';
+      label = 'Brigar pelo Título (Top 2)';
+      targetMaxRank = 2;
+    } else if (club.reputation >= 81) {
+      goalType = 'g4';
+      label = 'Classificar no G4 Continental';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 75) {
+      goalType = 'metade_superior';
+      label = 'Terminar na Metade Superior (Top 10)';
+      targetMaxRank = 10;
+    }
+  } else if (div === 'B') {
+    if (club.reputation >= 73) {
+      goalType = 'g4';
+      label = 'Brigar pelo Acesso à Série A (Top 4)';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 69) {
+      goalType = 'metade_superior';
+      label = 'Campanha segura na Série B (Top 10)';
+      targetMaxRank = 10;
+    }
+  } else {
+    if (club.reputation >= 63) {
+      goalType = 'g4';
+      label = 'Brigar pelo Acesso à Série B (Top 4)';
+      targetMaxRank = 4;
+    } else if (club.reputation >= 60) {
+      goalType = 'metade_superior';
+      label = 'Metade superior na Série C (Top 10)';
+      targetMaxRank = 10;
+    }
   }
 
   return {
@@ -328,12 +353,28 @@ export function generatePressConference(
   isDerby: boolean
 ): PressConferenceItem | null {
   if (!nextOpponent) return null;
-  const nextFixture=[...(save.cupFixtures??[]),...save.fixtures].find(f=>!f.played&&f.round===save.currentRound&&((f.homeClubId===userClub.id&&f.awayClubId===nextOpponent.id)||(f.awayClubId===userClub.id&&f.homeClubId===nextOpponent.id)));
+  const nextFixture=[...(save.cupFixtures??[]),...(save.continentalFixtures??[]),...save.fixtures].find(f=>!f.played&&f.round===save.currentRound&&((f.homeClubId===userClub.id&&f.awayClubId===nextOpponent.id)||(f.awayClubId===userClub.id&&f.homeClubId===nextOpponent.id)));
   const alreadyThisRound=save.pressConferences.some(p=>nextFixture&&p.fixtureId?p.fixtureId===nextFixture.id&&p.seasonYear===save.seasonYear:p.round===save.currentRound&&(p.seasonYear===save.seasonYear||(!p.seasonYear&&!p.answered)));
   if(alreadyThisRound)return null;
   const ctx=getPressContextKind(save,userClub,nextOpponent,isDerby);
   const opp=nextOpponent;
   const selection=nextPressQuestion(save,userClub,opp,isDerby);
+  const stint=save.careerMemory?.stints.find(st=>st.clubId===opp.id);
+  if(nextFixture?.homeClubId===opp.id&&nextFixture.continentalStage!=='Final'&&stint?.exitReason==='dismissed'&&stint.dismissalGoal){
+    selection.question='Na sua saída do '+opp.shortName+', a meta era “'+stint.dismissalGoal+'”. O que muda ao voltar como visitante?';
+  }
+  const quotes=save.life?.quotes??[];
+  const earlier=quotes.find(q=>!q.used&&q.club===userClub.id&&(q.year<save.seasonYear||save.currentRound-q.round>=5));
+  const rookie=userClub.players.find(p=>p.stats.jogos===1&&(p.academyClubId??p.promotedAtClub)===userClub.id);
+  const returning=nextOpponent.players.find(p=>p.formerClubIds?.includes(userClub.id));
+  const follow=earlier&&!stint?.dismissalGoal&&(rookie||returning||isDerby||save.currentRound%5===0);
+  if(earlier&&follow){
+    selection.journalistName=earlier.by;selection.portalAccountId=earlier.account;selection.outletName=earlier.outlet;
+    const intro='Em '+earlier.day.split('-').reverse().join('/')+', você disse “'+earlier.quote+'”. ';
+    const angle=earlier.by.length%3;
+    selection.question=intro+(rookie?'Depois da estreia de '+rookie.name+', como dar sequência à base?':returning?'Como o grupo se prepara para reencontrar '+returning.name+'?':
+      angle===0?'Que ajuste de campo traduz essa ideia contra o '+opp.shortName+'?':angle===1?'O que a torcida pode cobrar hoje?':'O que mudou na sua avaliação do elenco?');
+  }
   const labels: Record<PressContextKind, string> = {
     derby: `🔥 Coletiva Pré-Clássico vs ${opp.name}`,
     crise: `🚨 Coletiva em Momento de Crise vs ${opp.name}`,
@@ -345,7 +386,7 @@ export function generatePressConference(
   return {
     id: `press-${save.seasonYear}-${nextFixture?.id??save.currentRound}-${userClub.id}`,
     fixtureId:nextFixture?.id,seasonYear:save.seasonYear,
-    ...selection,
+    ...selection,followUp:follow?earlier?.day:undefined,
     round:save.currentRound,
     contextLabel:labels[ctx],contextKind:ctx,
     answered: false,
@@ -372,6 +413,10 @@ export function resolvePressConferenceAnswer(
 
   press.rude = rude && tone==='provocar';
   const quote = press.quote = pressReply(press,tone,press.rude);
+  const w=life(nextSave);
+  const old=w.quotes?.find(q=>q.day===press.followUp&&q.by===press.journalistName&&q.club===userClub.id);
+  if(old)old.used=true;
+  if(quote)w.quotes=[{by:press.journalistName,account:press.portalAccountId,outlet:press.outletName??'Coletiva',quote,club:userClub.id,day:save.currentDateIso,round:save.currentRound,year:save.seasonYear},...w.quotes??[]].slice(0,15);
   let fan = 0;
   let board = 0;
   let moraleAll = 0;
@@ -578,6 +623,7 @@ export function evaluatePressPostMatch(
 }
 
 export function generateClubOffers(save: GameSave, mode: 'promotion' | 'rebuild'): ClubOffer[] {
+  if (save.careerMemory) return buildReputationClubOffers(save, mode);
   const userClub = save.clubs.find((c) => c.id === save.userClubId);
   const myRep = userClub?.reputation ?? 75;
 

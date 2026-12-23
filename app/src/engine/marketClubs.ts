@@ -22,7 +22,7 @@ function external(){
   const clubs=new Map<string,Club>();
   const store=(list:Club[],division:string)=>{
     for(const c of list){
-      c.division=division;
+      c.marketDivision=division;
       clubs.set(c.id,c);
     }
   };
@@ -43,21 +43,26 @@ function external(){
   return catalogue=clubs;
 }
 export function divisionOf(s:GameSave,c:Club){
-  if(s.activePackMeta?.id==='serie-b-brasil-2027'&&!c.division)return 'B';
-  return c.division??s.activePackMeta?.id?.match(/^national-br-([BCD])$/)?.[1]??'A';
+  if(c.marketDivision)return c.marketDivision;
+  if(s.clubs.some(team=>team.id===c.id)){
+    if(s.activePackMeta?.id==='serie-b-brasil-2027')return 'B';
+    const pack=s.activePackMeta?.id?.match(/^national-br-([BCD])$/);
+    if(pack)return pack[1];
+  }
+  return c.division??'A';
 }
 export const tradingClubs=(s:GameSave)=>s.marketClubs?.length?[...s.clubs,...s.marketClubs]:s.clubs;
 export function marketClubs(s:GameSave){
   const current=tradingClubs(s);
   const ids=new Set(current.map(c=>c.id));
   const active=divisionOf(s,s.clubs[0]);
-  return [...current,...Array.from(external().values()).filter(c=>!ids.has(c.id)&&(c.country!=='Brasil'||c.division!==active))];
+  return [...current,...Array.from(external().values()).filter(c=>!ids.has(c.id)&&(c.country!=='Brasil'||c.marketDivision!==active))];
 }
 export function marketClub(s:GameSave,id:string){
   const local=s.clubs.find(c=>c.id===id)??s.marketClubs?.find(c=>c.id===id);
   if(local||!id)return local;
   const c=external().get(id);
-  if(c&&(c.country!=='Brasil'||c.division!==divisionOf(s,s.clubs[0])))return c;
+  if(c&&(c.country!=='Brasil'||c.marketDivision!==divisionOf(s,s.clubs[0])))return c;
 }
 export function writableClub(s:GameSave,id:string){
   const local=s.clubs.find(c=>c.id===id)??s.marketClubs?.find(c=>c.id===id);

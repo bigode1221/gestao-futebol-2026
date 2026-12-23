@@ -11,8 +11,17 @@ import { energyTone,energyLabel,sentLoans,receivedLoans,averageRating,topAttribu
 import React, { useState } from 'react';
 import { HeartPulse, ShieldAlert, Sparkles, Users } from 'lucide-react';
 import { PERSONALITIES } from '../engine/personalities';
+import {
+  MAX_MENTEES_PER_GROUP,
+  MAX_MENTORING_GROUPS,
+  evaluateMentoringGroup,
+  findGenerationalChains,
+  setVeteranMentorRole,
+} from '../engine/mentoring';
+import { analyzeLoanDestinations } from '../engine/youthEcosystem';
+import { togglePinnedStory } from '../engine/careerMemory';
 import { calculateRoleAffinity, footLabel, positionLabel, roleReason, getMacroColor, getMacroLabel, ROLE_LIST, ROLES } from '../engine/roles';
-import type { Club, GameSave, MacroPosition, MentoringGroup, Player } from '../engine/types';
+import type { Club, GameSave, MacroPosition, MentoringGroup, Player, RoleId } from '../engine/types';
 import { PlayerAvatar, REGION_LABELS } from './PlayerAvatar';
 
 interface SquadViewProps {
@@ -23,12 +32,16 @@ interface SquadViewProps {
   onMedicalPlan: (id: string, plan: NonNullable<MedicalCase['plan']>) => void;
   onShirtNumber: (playerId: string, number: number) => void;
   onUpdateMentoring: (groups: MentoringGroup[]) => void;
+  onUpdateSave?: (nextSave: GameSave) => void;
 }
 
-export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onPromote, onUpdateMentoring, onShirtNumber, onMedicalPlan }) => {
+export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onPromote, onUpdateMentoring, onShirtNumber, onMedicalPlan, onUpdateSave }) => {
   const [numbering, setNumbering] = useState(false);
   const [macroFilter, setMacroFilter] = useState<'ALL' | MacroPosition>('ALL');
   const [selectedPlayerId, setSelectedPlayerId] = useState<string>(club.players[0]?.id ?? '');
+  const [selectedGroupIdx, setSelectedGroupIdx] = useState<number>(0);
+  const [mentorMsg, setMentorMsg] = useState<string>('');
+  const [showLoanAnalysis, setShowLoanAnalysis] = useState<boolean>(false);
 
   const filteredPlayers = club.players.filter((p) => macroFilter === 'ALL' || p.macroPosition === macroFilter);
   const loans=sentLoans(save,club.id), received=receivedLoans(club);
@@ -51,63 +64,164 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
       {!club[subTab]?.length&&'Sem atletas nesta categoria.'}
     </section>;
   }
-  // ABA 2: PERSONALIDADES & MENTORIA
+  // ABA 2: PERSONALIDADES & MENTORIA (Etapa 4: até 3 grupos, papel de mentor veterano, linhagens e alerta tóxico)
   if (subTab === 'personalidades') {
     const veterans = club.players
-      .filter((p) => !p.isNewgen)
+      .filter((p) => p.age >= 24 || !p.isNewgen)
       .sort((a, b) => PERSONALITIES[b.personality].mentorPower - PERSONALITIES[a.personality].mentorPower);
-    const youth = club.players.filter((p) => p.isNewgen || p.age <= 20);
-    const activeGroup = save.mentoringGroups[0];
+    const youth = club.players.filter((p) => p.isNewgen || p.age <= 22);
+    const groups = save.mentoringGroups;
+    const safeIdx = Math.min(selectedGroupIdx, Math.max(0, groups.length - 1));
+    const activeGroup = groups[safeIdx];
+    const activeSummary = activeGroup ? evaluateMentoringGroup(club, activeGroup) : null;
+    const activeMentor = activeGroup ? club.players.find(p => p.id === activeGroup.mentorId) : undefined;
+    const chains = findGenerationalChains(save, club.id);
+    const clubLinks = (save.mentorshipLinks ?? []).filter(l => l.clubId === club.id).slice(0, 6);
+
+    const updateActiveGroup = (patch: Partial<MentoringGroup>) => {
+      if (!activeGroup) return;
+      onUpdateMentoring(groups.map((g, i) => i === safeIdx ? { ...g, ...patch } : g));
+    };
+
+    const addGroup = () => {
+      if (groups.length >= MAX_MENTORING_GROUPS) return;
+      const usedMentors = new Set(groups.map(g => g.mentorId));
+      const nextMentor = veterans.find(v => !usedMentors.has(v.id)) ?? veterans[0];
+      if (!nextMentor) return;
+      const nextList: MentoringGroup[] = [
+        ...groups,
+        {
+          id: `mg-${Date.now()}`,
+          name: `Grupo ${groups.length + 1}`,
+          mentorId: nextMentor.id,
+          menteeIds: [],
+          focusRole: nextMentor.naturalRole,
+        },
+      ];
+      onUpdateMentoring(nextList);
+      setSelectedGroupIdx(nextList.length - 1);
+    };
+
+    const removeActiveGroup = () => {
+      if (!activeGroup) return;
+      const nextList = groups.filter((_, i) => i !== safeIdx);
+      onUpdateMentoring(nextList);
+      setSelectedGroupIdx(Math.max(0, safeIdx - 1));
+    };
 
     const toggleMentee = (playerId: string) => {
-      if (!activeGroup) return;
+      if (!activeGroup || playerId === activeGroup.mentorId) return;
       const exists = activeGroup.menteeIds.includes(playerId);
       const nextIds = exists
         ? activeGroup.menteeIds.filter((id) => id !== playerId)
-        : [...activeGroup.menteeIds, playerId].slice(0, 4);
-      onUpdateMentoring([{ ...activeGroup, menteeIds: nextIds }]);
+        : [...activeGroup.menteeIds, playerId].slice(0, MAX_MENTEES_PER_GROUP);
+      updateActiveGroup({ menteeIds: nextIds });
     };
 
     const setMentor = (mentorId: string) => {
+      const m = club.players.find(p => p.id === mentorId);
       if (!activeGroup) {
         onUpdateMentoring([
-          { id: 'mg-1', name: 'Grupo de Mentoria Principal', mentorId, menteeIds: youth.slice(0, 2).map((y) => y.id) },
+          { id: 'mg-1', name: 'Grupo 1', mentorId, menteeIds: youth.slice(0, 2).map((y) => y.id), focusRole: m?.naturalRole },
         ]);
         return;
       }
-      onUpdateMentoring([{ ...activeGroup, mentorId }]);
+      updateActiveGroup({ mentorId, focusRole: m?.naturalRole, menteeIds: activeGroup.menteeIds.filter(id => id !== mentorId) });
     };
 
     return (
       <div className="h-full grid grid-cols-12 gap-3 overflow-hidden">
-        {/* Esquerda: Grupo de Mentoria Interativo */}
-        <div className="col-span-6 bg-[#111929] border border-slate-800 rounded-xl p-3.5 flex flex-col overflow-hidden">
-          <div className="text-xs font-extrabold uppercase text-emerald-400 flex items-center gap-1.5 mb-2">
-            <Users className="w-4 h-4" />
-            Grupo de Mentoria (Veterano → Base/Newgens)
-          </div>
-          <p className="text-[11px] text-slate-400 mb-3">
-            Líderes com <strong>Cidadão Modelo</strong> ou <strong>Profissional Exemplar</strong> elevam o
-            profissionalismo dos jovens a cada rodada, podendo curar personalidades negativas da base!
-          </p>
-
-          <div className="mb-3">
-            <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Mentor do Grupo</label>
-            <select
-              value={activeGroup?.mentorId ?? veterans[0]?.id ?? ''}
-              onChange={(e) => setMentor(e.target.value)}
-              className="w-full bg-[#090D16] border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs text-white"
-            >
-              {veterans.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} ({v.age} anos) — {v.personality} (Poder Mentor: {PERSONALITIES[v.personality].mentorPower}/10)
-                </option>
+        {/* Esquerda: Até 3 Grupos de Mentoria + Papel de Mentor Veterano */}
+        <div className="col-span-6 bg-[#111929] border border-slate-800 rounded-xl p-3 flex flex-col overflow-hidden gap-2">
+          <div className="flex items-center justify-between gap-2 shrink-0">
+            <div className="text-xs font-extrabold uppercase text-emerald-400 flex items-center gap-1.5">
+              <Users className="w-4 h-4" />
+              Grupos de Mentoria ({groups.length}/{MAX_MENTORING_GROUPS})
+            </div>
+            <div className="flex gap-1">
+              {groups.map((g, idx) => (
+                <button
+                  key={g.id}
+                  onClick={() => setSelectedGroupIdx(idx)}
+                  className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${idx === safeIdx ? 'bg-emerald-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
+                >
+                  G{idx + 1}
+                </button>
               ))}
-            </select>
+              {groups.length < MAX_MENTORING_GROUPS && (
+                <button onClick={addGroup} className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-bold cursor-pointer">
+                  + Grupo
+                </button>
+              )}
+              {groups.length > 1 && (
+                <button onClick={removeActiveGroup} className="px-1.5 py-0.5 rounded bg-rose-950 text-rose-300 text-[10px] cursor-pointer">
+                  ✕
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="text-[10px] uppercase font-bold text-sky-400 mb-1.5">
-            Jovens / Newgens no Grupo (selecione até 4)
+          {mentorMsg && <p className="text-[10px] text-emerald-300 bg-emerald-950/30 border border-emerald-500/40 rounded px-2 py-1">{mentorMsg}</p>}
+
+          <div className="grid grid-cols-2 gap-2 shrink-0">
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Mentor do Grupo</label>
+              <select
+                value={activeGroup?.mentorId ?? veterans[0]?.id ?? ''}
+                onChange={(e) => setMentor(e.target.value)}
+                className="w-full bg-[#090D16] border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-white"
+              >
+                {veterans.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name} ({v.age}a) — {v.personality} ({PERSONALITIES[v.personality].mentorPower}/10)
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[10px] uppercase font-bold text-slate-400 mb-1">Função Transmitida</label>
+              <select
+                value={activeGroup?.focusRole ?? activeMentor?.naturalRole ?? 'cm_box_to_box'}
+                onChange={(e) => updateActiveGroup({ focusRole: e.target.value as RoleId })}
+                className="w-full bg-[#090D16] border border-slate-700 rounded-lg px-2 py-1.5 text-[11px] text-white"
+              >
+                {ROLE_LIST.map(r => (
+                  <option key={r.id} value={r.id}>{r.shortName} ({r.macroPosition})</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          {activeSummary && (
+            <div className={`rounded-lg p-2 border text-[10.5px] shrink-0 ${
+              activeSummary.risk === 'toxico'
+                ? 'bg-rose-950/40 border-rose-500/60 text-rose-200'
+                : 'bg-[#090D16] border-slate-800 text-slate-300'
+            }`}>
+              <div className="flex items-center justify-between gap-2">
+                <b>Eficiência: {activeSummary.effectivenessPct}% · Poder {activeSummary.mentorPower}/10</b>
+                {activeMentor && activeMentor.age >= 30 && onUpdateSave && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = setVeteranMentorRole(save, activeMentor.id, !activeMentor.mentorRole);
+                      if (res.ok) onUpdateSave(res.save);
+                      setMentorMsg(res.message);
+                    }}
+                    className={`px-2 py-0.5 rounded text-[10px] font-bold cursor-pointer ${
+                      activeMentor.mentorRole ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-amber-300 border border-amber-500/40'
+                    }`}
+                  >
+                    {activeMentor.mentorRole ? '★ Mentor Veterano Ativo' : 'Acordar Papel Mentor (30+)'}
+                  </button>
+                )}
+              </div>
+              <p className="mt-0.5">{activeSummary.note}</p>
+            </div>
+          )}
+
+          <div className="text-[10px] uppercase font-bold text-sky-400 shrink-0">
+            Jovens no Grupo (máx {MAX_MENTEES_PER_GROUP} por mentor)
           </div>
           <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
             {youth.map((y) => {
@@ -124,22 +238,13 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <PlayerAvatar
-                      player={y}
-                      jerseyColor={club.primaryColor}
-                      size={30}
-                      facepackEnabled={save.facepackEnabled}
-                    />
+                    <PlayerAvatar player={y} jerseyColor={club.primaryColor} size={28} facepackEnabled={save.facepackEnabled} />
                     <div className="min-w-0">
                       <div className="text-xs font-bold text-white truncate">
-                        {y.name}{' '}
-                        <span className="text-[10px] text-slate-400">
-                          ({y.age}a • {positionLabel(y)})
-                        </span>
+                        {y.name} <span className="text-[10px] text-slate-400">({y.age}a • {y.macroPosition})</span>
                       </div>
                       <div className="text-[10px] text-slate-400">
-                        Profissionalismo oculto: <span className="text-slate-200 font-bold">{y.hidden.profissionalismo}/20</span> • Potencial{' '}
-                        <span className="text-emerald-400 font-bold">{y.potential}</span>
+                        Prof: <span className="text-slate-200 font-bold">{y.hidden.profissionalismo}/20</span> • Det: <span className="text-sky-300 font-bold">{y.attributes.determinacao}</span> • POT <span className="text-emerald-400 font-bold">{y.potential}</span>
                       </div>
                     </div>
                   </div>
@@ -160,9 +265,23 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
           </div>
         </div>
 
-        {/* Direita: Guia de Personalidades (exatamente da referência enviada!) */}
-        <div className="col-span-6 bg-[#111929] border border-slate-800 rounded-xl p-3.5 flex flex-col overflow-hidden">
-          <div className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5 mb-2">
+        {/* Direita: Linhagens / Troca de Geração + Guia de Personalidades */}
+        <div className="col-span-6 bg-[#111929] border border-slate-800 rounded-xl p-3 flex flex-col overflow-hidden gap-2">
+          {(chains.length > 0 || clubLinks.length > 0) && (
+            <div className="bg-[#090D16] border border-emerald-500/30 rounded-lg p-2.5 shrink-0 space-y-1 text-[10.5px]">
+              <b className="text-emerald-300 uppercase text-[10px]">🌱 Linhagens & Troca de Geração no Clube</b>
+              {chains.map((ch, i) => (
+                <p key={i} className="text-amber-300 font-bold">3 gerações: {ch.join(' → ')}</p>
+              ))}
+              {clubLinks.slice(0, 4).map(l => (
+                <p key={l.id} className="text-slate-300">
+                  <b>{l.mentorName}</b> → <b>{l.menteeName}</b> ({ROLES[l.roleTaught].shortName} · {l.sessions} sessões)
+                  {l.healedPersonality && <span className="text-emerald-300"> · ✨ {l.healedPersonality}</span>}
+                </p>
+              ))}
+            </div>
+          )}
+          <div className="text-xs font-extrabold uppercase text-amber-400 flex items-center gap-1.5 shrink-0">
             <Sparkles className="w-4 h-4" />
             Sistema de Personalidades (Positivas & Negativas)
           </div>
@@ -170,7 +289,7 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
             {Object.values(PERSONALITIES).map((info) => (
               <div
                 key={info.type}
-                className="bg-[#0B111E] border border-slate-800/80 rounded-lg p-2.5 flex flex-col gap-0.5"
+                className="bg-[#0B111E] border border-slate-800/80 rounded-lg p-2 flex flex-col gap-0.5"
               >
                 <div className="flex items-center justify-between">
                   <span
@@ -388,6 +507,24 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
                     NEWGEN
                   </span>
                 )}
+                {selectedPlayer.mentorRole && (
+                  <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-500/25 text-amber-200 font-bold">
+                    MENTOR
+                  </span>
+                )}
+                {onUpdateSave && (() => {
+                  const pinKind = selectedLoan ? 'emprestado' : 'promessa';
+                  const pinned = Boolean(save.careerMemory?.pinnedStories.some(s => s.targetId === selectedPlayer.id));
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateSave(togglePinnedStory(save, { kind: pinKind, targetId: selectedPlayer.id, title: selectedPlayer.name }))}
+                      className={`ml-auto px-1.5 py-0.5 rounded text-[9px] font-bold cursor-pointer ${pinned ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300 border border-slate-700'}`}
+                    >
+                      {pinned ? '📌 Seguindo' : '📌 Seguir'}
+                    </button>
+                  );
+                })()}
               </div>
               {selectedPlayer.loan&&<p className="text-[10px] text-cyan-300">{selectedLoan?`Cedido a ${selectedLoan.club.name}`:`Recebido de ${ownerName(selectedPlayer)}`} · até fim de {selectedPlayer.loan.until}</p>}
               <div className="text-[11px] text-slate-400">
@@ -475,6 +612,35 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
               </div>
             </div>
           </div>
+
+          {/* Histórico de carreira do atleta (Etapa 4) */}
+          {(selectedPlayer.careerHistory?.length ?? 0) > 0 && (
+            <div className="bg-[#0B111E] border border-slate-800 rounded-lg p-2 text-[10px] space-y-1">
+              <b className="text-sky-300 uppercase">Histórico de Temporadas</b>
+              {selectedPlayer.careerHistory!.slice(-5).reverse().map((h, i) => (
+                <div key={i} className="flex items-center justify-between text-slate-300 border-t border-slate-800/70 pt-0.5">
+                  <span>{h.year} · <b>{h.clubName}</b>{h.managerName ? ` (${h.managerName.split(' ')[0]})` : ''}</span>
+                  <span>{h.jogos}j · {h.gols}g · {h.assistencias}a · ★{h.avgRating}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* Análise de destinos de empréstimo para jovens (Etapa 5 / PDF p.8) */}
+          {selectedPlayer.age <= 22 && !selectedPlayer.loan && (
+            <div className="bg-[#0B111E] border border-cyan-500/30 rounded-lg p-2 text-[10px] space-y-1">
+              <button type="button" onClick={() => setShowLoanAnalysis(v => !v)} className="w-full flex items-center justify-between font-bold text-cyan-300 cursor-pointer">
+                <span>⇄ Analisar Concorrência p/ Empréstimo (Sub-22)</span>
+                <span>{showLoanAnalysis ? '▲' : '▼'}</span>
+              </button>
+              {showLoanAnalysis && analyzeLoanDestinations(save, club, selectedPlayer).map(opt => (
+                <div key={opt.clubId} className="flex items-center justify-between border-t border-slate-800/70 pt-1 text-slate-300">
+                  <span><b>{opt.clubName}</b> (Série {opt.division}) · {opt.competitorsBetter} melhor(es) na pos.</span>
+                  <span className={opt.expectedRole === 'Titular imediato' ? 'text-emerald-300 font-bold' : 'text-amber-300'}>{opt.expectedRole} ({Math.round(opt.wageShare * 100)}% sal.)</span>
+                </div>
+              ))}
+            </div>
+          )}
 
           {/* Melhores Funções Dinâmicas */}
           <div>
