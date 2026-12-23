@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web e Android 0.30.0
+# Gestão de Futebol 26 · Web e Android 0.31.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.30.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.31.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.31.0**, abra a partida ao vivo e selecione a câmera 3D. Os jogadores caminham, trotam e correm conforme a velocidade. A vista próxima mostra os novos detalhes dos uniformes, da torcida e do gramado. A iluminação muda as sombras e a rede reage à força e ao local do chute.
 
 A versão 0.30.0 reúne os recursos da 0.29.0 com as atualizações de partida 3D, áudio, marcação, transferências e orçamentos de 23 de dezembro. Em **Social → Jornal**, abra a capa do Jornal da Bola. **Início** reúne o Diário e os Bastidores. O mercado inclui observação e até três ofertas. A aba **Orçamentos** traz as previsões de caixa.
 

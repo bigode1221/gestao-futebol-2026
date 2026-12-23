@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.31.0',date:'2026-12-23',title:'Mais movimento na partida 3D',changes:[
+    'Cada jogador alterna entre caminhada, trote e corrida conforme a velocidade. A passada, os braços e a inclinação do corpo acompanham a aceleração.',
+    'O gramado ganhou textura, faixas de corte e marcas de desgaste. As sombras acompanham os jogadores, a bola e a luz do estádio.',
+    'A rede se deforma no ponto em que a bola bate e balança conforme a força da finalização.',
+    'A câmera mostra mais detalhes dos atletas e da torcida de perto. O motor reaproveita os modelos e evita desenhar setores fora da tela.'
+  ]},
   {version:'0.30.0',date:'2026-12-23',title:'Carreira completa e partida 3D',changes:[
     'Voltam o Jornal da Bola, a Caixa de entrada, o Diário, os Bastidores e os recursos de carreira até a versão 0.29.0.',
     'O estádio volta a ter fotógrafos, cabines, bandeirinhas e sombras. Campo, atletas e bola usam a mesma escala.',

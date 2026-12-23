@@ -62,7 +62,7 @@ export function saveLabel(hit?:MatchMicroStep['impact']){
 }
 
 // Pause presentation only. A minute of simulated play always has the same frames.
-export function broadcastCue(frames: MatchMicroStep[], index:number, speed:SpeedMode) {
+export function broadcastCue(frames: MatchMicroStep[], index:number, speed:SpeedMode, live3D=false) {
   const frame=frames[index], previous=frames[index-1];
   if (!previous || !frame) return;
   const banner=frame.banner;
@@ -80,7 +80,7 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
   if(frame.signal)return [{frame,ms:frame.signal.whistle==='long'?760:255}];
   if(frame.impact) {
     const kind=frame.impact.kind;
-    const ms=kind==='bar'||kind==='post'?1000:kind==='net'?760:kind==='out'?460:kind==='catch'?640:420;
+    const ms=kind==='bar'||kind==='post'?1000:kind==='net'?(live3D&&speed!=='ultra'?1050:760):kind==='out'?460:kind==='catch'?640:420;
     return [{frame,ms}];
   }
   if(frame.strike && speed!=='ultra') return [{frame,ms:speed==='rapido'?125:165}];

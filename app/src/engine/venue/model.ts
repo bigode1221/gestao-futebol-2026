@@ -1,3 +1,4 @@
+import { drawGoalNets, goalCanopy } from './net';
 import { pressCrew } from './touchline';
 import { banners, fans } from './supporters';
 import { cityScenery, tree, ovalPlot } from './city';
@@ -112,20 +113,12 @@ function field(mesh:Mesh,plan:VenuePlan,light:CampusLight,live:boolean){
       const frontZ=wing*POST_CENTRE,rearZ=wing*GOAL_WIDTH/2;
       mesh.beam([post,TURF_Y,frontZ],[post,BAR_CENTRE_Y,frontZ],POST_RADIUS,white,POST_RADIUS,12);
       mesh.beam([post,BAR_CENTRE_Y,frontZ],[back,1.75,rearZ],.028,net);
-      for(let i=0;i<4;i++){
-        const y=i*.55;
-        mesh.beam([post,TURF_Y+y,frontZ],[back,TURF_Y+y*.70,rearZ],.014,net);
-      }
     }
     mesh.beam([post,BAR_CENTRE_Y,-POST_CENTRE],[post,BAR_CENTRE_Y,POST_CENTRE],POST_RADIUS,white,POST_RADIUS,12);
     mesh.beam([back,1.75,-GOAL_WIDTH/2],[back,1.75,GOAL_WIDTH/2],.026,net);
-    if(live)continue; // Animated back panels are drawn with the players.
-    for(let i=0;i<=14;i++){
-      const z=GOAL_WIDTH*(i/14-.5);
-      mesh.beam([back,TURF_Y,z],[back,1.75,z],.014,net);
-    }
-    for(let i=0;i<4;i++)mesh.beam([back,TURF_Y+i*.52,-GOAL_WIDTH/2],[back,TURF_Y+i*.52,GOAL_WIDTH/2],.014,net);
+    goalCanopy(mesh,s);
   }
+  if(!live)drawGoalNets(mesh);
 }
 function crane(mesh:Mesh,x:number,z:number,amount:number,axis:number){
   const c=color('#efad3b'),h=11+amount*7;
@@ -181,7 +174,7 @@ function landscaping(mesh:Mesh,plan:VenuePlan,light:CampusLight){
 type Section = typeof sectors[number];
 type BowlPoint = {x:number;z:number;nx:number;nz:number;rows:number;cover:number};
 
-function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean,visitor:string) {
+function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,live:boolean) {
   const p=palette(light),tier=plan.facilities.stadium.level;
   const primary=color(plan.primary),accent=color(plan.secondary);
   const steel=color('#344653'),trim=light==='day'?p.rail:color('#fff1bc');
@@ -245,7 +238,7 @@ function grandstands(mesh:Mesh,plan:VenuePlan,light:CampusLight,crowd:number,liv
       if(crowd>0){
         const away=live&&a.nx>.99;
         fans(mesh,inside(.49,.02),seat(b,.49,.02),crowd,away,(i*53+row+1)*7919,
-          live && row===i%2 ? (away?visitor:plan.primary) : undefined);
+          live&&row<3);
       }
     }
     // Galeria contínua, faixa envidraçada e pilares externos.
@@ -405,7 +398,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
   }
 }
 
-export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, visitor='#2863ab') {
+export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false) {
   const mesh=new Mesh(), p=palette(light), c=color(plan.primary);
   cityScenery(mesh,plan.id,light);
   mesh.flat(-84,-67,168,134,-.035,p.pavement);
@@ -414,7 +407,7 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
   mesh.flat(76,-62,97,5,.01,p.pavement);
   mesh.flat(77,11,97,5,.011,p.pavement);
   field(mesh,plan,light,live);
-  grandstands(mesh,plan,light,clamp(occupancy,0,100),live,visitor);
+  grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
   if(live&&occupancy>0)banners(mesh);
   officials(mesh,light);
   if(live)pressCrew(mesh);

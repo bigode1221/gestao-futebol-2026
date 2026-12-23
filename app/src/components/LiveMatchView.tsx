@@ -333,7 +333,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       for(let i=previousIndex+1;i<=index;i++){
         const signal=frames[i]?.signal;
         if(signal)audio.whistle(signal.whistle);
-        const moments=broadcastCue(frames,i,speedMode);
+        const moments=broadcastCue(frames,i,speedMode,camera==='3d');
         if (!moments) continue;
         const [first,...queue]=moments;
         if (first.frame.throwMotion?.phase==='release') shownThrows.current++;
@@ -355,7 +355,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       // O motor pré-calcula o minuto; só apresenta replay quando o gol realmente chegou à HUD.
       if(frames.length&&speedMode!=='ultra'){
         const visibleEvents=frames[index]?.eventCount??0;
-        const goalIndex=p.goals.findIndex(g=>{if(autoSeen.current.has(g.id)||g.eventIndex>=visibleEvents)return false;const first=frames.findIndex(f=>(f.eventCount??0)>g.eventIndex);return first>=0&&index>=Math.min(count,first+3);});
+        const goalIndex=p.goals.findIndex(g=>{
+          if(autoSeen.current.has(g.id)||g.eventIndex>=visibleEvents)return false;
+          const first=frames.findIndex(f=>(f.eventCount??0)>g.eventIndex);
+          if(first<0)return false;
+          // O impacto 3D já foi exibido. Corte para a comemoração antes de mostrar a saída de bola.
+          const delay=camera==='3d'&&frames[first].impact?.kind==='net'?1:3;
+          return index>=Math.min(count,first+delay);
+        });
         if(goalIndex>=0){
           const goal=p.goals[goalIndex];
           autoSeen.current.add(goal.id);

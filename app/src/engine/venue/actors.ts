@@ -1,3 +1,8 @@
+import { athleteModel, fallback, modelKey, statureScale, type Appearance, type AthleteDraw, type Detail, type PlayerLook } from './athlete';
+import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
+import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
+import { ballShadow, castPart, footShadow, groundShadow } from './shadows';
+import { Frustum } from './visibility';
 import { BALL_RADIUS, BALL_REST_Y, FIELD_LENGTH, FIELD_WIDTH, TURF_Y as turf } from './scale';
 import { chanceLevel } from './broadcast';
 import { drawGoalNets, netDepth, type NetHit } from './net';
@@ -7,10 +12,9 @@ import type { CampusLight } from '../fixtureTime';
 import type { LiveMatchState, MatchMicroStep, PitchDotState } from '../matchEngine';
 import { resolveOnPitchCaptain } from '../mentoring';
 import { playerLook } from '../playerLook';
-import { Mesh, color, project, tint, type RGB, type V3 } from './mesh';
+import { Mesh, color, sub, type RGB, type V3 } from './mesh';
 
 type Playback = { frames: MatchMicroStep[]; cursor: number };
-type PlayerLook = ReturnType<typeof playerLook> & { stature: number; boot: string };
 type Person = {
   id: string; x:number; z:number; dx:number; dz:number; speed:number; step:number;
   team: PitchDotState['team'] | 'official';
@@ -28,7 +32,6 @@ const dark = color('#20282e');
 const lerp = (a:number,b:number,t:number)=>a+(b-a)*t;
 const ballRadius=BALL_RADIUS;
 const ease=(v:number)=>{const t=Math.max(0,Math.min(1,v));return t*t*(3-2*t);};
-const hairSize=(style:number)=>[.043,.066,.086,.107][style]??.06;
 const pitchX=(n:number)=>(n-50)*(FIELD_LENGTH/100);
 const pitchZ=(n:number)=>(n-50)*(FIELD_WIDTH/100);
 const angleSize=(dx:number,dz:number)=>Math.hypot(dx,dz);
@@ -51,7 +54,9 @@ export function matchLooks(match:Pick<LiveMatchState,'homePlayers'|'awayPlayers'
 
 function visibleFrames(match:LiveMatchState, playback:Playback|null) {
   const frames=playback?.frames??[], last=frames.length-1;
-  const cursor=Math.max(0,Math.min(last,playback?.cursor??0)), i=Math.floor(cursor);
+  // O último quadro do minuto também pode conter o impacto de um gol.
+  const end=frames[last]?.impact?.kind==='net' ? last+.999 : last;
+  const cursor=Math.max(0,Math.min(end,playback?.cursor??0)), i=Math.floor(cursor);
   const a=frames[i], b=frames[Math.min(last,i+1)]??a, prev=frames[Math.max(0,i-1)]??a;
   return {a,b,prev,f:cursor-i,time:(match.minute-1)*18+cursor*.25,i};
 }
@@ -90,7 +95,6 @@ function throwingArm(t:number):V3 {
   }
   return [.32,.9,.13];
 }
-const statureScale=(look:PlayerLook)=>look.stature/Math.max(1.859,1.796+hairSize(look.hairStyle));
 function movingAngle(x:number,z:number, dx:number,dz:number, point:V3, team:Person['team']):[number,number]{
   if(Math.hypot(dx,dz)>.10)return [dx,dz];
   const tx=point[0]-x,tz=point[2]-z;
@@ -134,14 +138,16 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
   const goal=a?.impact?.kind==='net'?a:prev?.impact?.kind==='net'?prev:undefined;
   if(goal && goal.banner?.review!=='anulado'){
     const age=goal===a?f:1+f, side=Math.sign(goal.ballX-50);
-    const y=Math.max(.24,Math.min(1.52,BALL_REST_Y+.74*(goal.ballHeight??0)));
+    const y=Math.max(.27,Math.min(1.52,BALL_REST_Y+.83*(goal.ballHeight??goal.impact?.height??0)));
     const z=Math.max(-3.48,Math.min(3.48,pitchZ(goal.ballY)));
     net={age,side,y,z,speed:goal.impact?.power??26};
     if(age<1 || Math.abs(pitchX(a.ballX))>52.5){
-      const meet=1-(1-Math.min(1,age/.2))**2;
-      const settle=ease((age-.35)/.65);
-      ball[0]=side*(52.5+1.88*meet+netDepth(net,y,z)-.53*settle);
-      ball[1]=lerp(BALL_REST_Y+(goal.ballHeight??0),y,meet)*(1-settle)+BALL_REST_Y*settle;
+      const meet=Math.min(1,age/.18);
+      const settle=ease((age-.29)/.68);
+      const rebound=netDepth(net,y,z)*(1-ease((age-.32)/.27));
+      ball[0]=side*(52.5+1.85*meet+rebound-.5*settle);
+      ball[1]=lerp(lerp(BALL_REST_Y+(goal.ballHeight??goal.impact?.height??0),y,meet),BALL_REST_Y,settle)
+        +.11*Math.sin(Math.PI*settle);
       ball[2]=lerp(pitchZ(goal.ballY),z,meet);
     }
   }
@@ -173,11 +179,12 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     aimZ=frame.strike?.dz??(pitchZ(frame.ballY)-pitchZ(before.ballY));
     break;
   }
+  const tracks=playback?movementTracks(frames):undefined;
   const people:Person[]=current.map(p=>{
     const n=next.get(p.playerId)??p, v=last.get(p.playerId)??p;
     const x=pitchX(lerp(p.x,n.x,f)),z=pitchZ(lerp(p.y,n.y,f));
     const dx=pitchX(n.x)-pitchX(v.x),dz=pitchZ(n.y)-pitchZ(v.y);
-    const speed=angleSize(pitchX(n.x)-pitchX(p.x),pitchZ(n.y)-pitchZ(p.y))*4||angleSize(dx,dz)*2;
+    const {speed,step}=movementAt(tracks?.get(p.playerId),i,f,actorPhase(p.playerId));
     const striking=kicker===p.playerId;
     const cover=p.slotIndex===0&&carrier!==p.playerId&&angleSize(x-ball[0],z-ball[2])<24&&!a?.ballRestart;
     let [fx,fz]=movingAngle(x,z,cover?ball[0]-x:dx,cover?ball[2]-z:dz,ball,p.team);
@@ -192,7 +199,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
       strength:throwing.strength,reach:throwing.reach,y:a?.throwMotion?.phase==='release'?2.09:Math.max(1.35,ball[1]),
     }:undefined;
     const reaching=action && Math.hypot(reachX,reachZ)>.02;
-    return {ready:cover?(a?.passTrailKind==='shot'?.86:.56):0,captain:captains.includes(p.playerId),id:p.playerId,x,z,action,overhead,dx:overhead?0:reaching?reachX:fx,dz:overhead?throwing!.inward:reaching?reachZ:fz,speed,step:clock(time)*4.5+actorPhase(p.playerId),team:p.team,carrier:carrier===p.playerId,kick:kicker===p.playerId?kick:0,number:p.shirtNumber,name:p.shortName,keeper:p.slotIndex===0};
+    return {ready:cover?(a?.passTrailKind==='shot'?.86:.56):0,captain:captains.includes(p.playerId),id:p.playerId,x,z,action,overhead,dx:overhead?0:reaching?reachX:fx,dz:overhead?throwing!.inward:reaching?reachZ:fz,speed,step,team:p.team,carrier:carrier===p.playerId,kick:kicker===p.playerId?kick:0,number:p.shirtNumber,name:p.shortName,keeper:p.slotIndex===0};
   });
   separateBodies(people);
   // O lançamento e a cabeçada podem acontecer no mesmo passo da recepção.
@@ -367,27 +374,11 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
   return { people, ball, net, danger:chanceLevel(a), trail, time, reviewing: (a?.banner??match.activeBanner)?.title?.includes('VAR')??false, carrier };
 }
 
-const digits = ['abcdef','bc','abged','abgcd','fgbc','afgcd','afgecd','abc','abcdefg','abfgcd'];
-const glyphs:[string,number,number,number,number][] = [
-  ['a',0,.12,.074,.015],['g',0,.057,.074,.015],['d',0,0,.074,.015],
-  ['f',0,.066,.016,.055],['b',.058,.066,.016,.055],['e',0,.009,.016,.051],['c',.058,.009,.016,.051],
-];
-
-const fallback:PlayerLook={seed:0,bg:'#132a2e',skin:'#c19070',hair:'#3a2c24',hairStyle:0,hasBeard:false,stature:1.80,boot:'#25282e'};
-
-// Um retângulo com queda radial por sombra. G negativo seleciona o material no shader.
-function shadow(mesh:Mesh,x:number,z:number,dx:number,dz:number,radius:number,opacity:number,y:number){
-  const scale=radius/Math.hypot(dx,dz);
-  const vertex=(u:number,v:number)=>mesh.vertices.push(
-    x+u*dx-v*dz*scale,y,z+u*dz+v*dx*scale,opacity,u-2,v
-  );
-  vertex(-1,-1);vertex(1,-1);vertex(1,1);
-  vertex(-1,-1);vertex(1,1);vertex(-1,1);
-}
-
-export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,light:CampusLight='day',detail=true){
-  const depth=angleSize(p.dx,p.dz)||1, facing=p.dx/depth, forward=p.dz/depth;
-  const hairHeight=hairSize(look.hairStyle);
+// A CPU resolve apenas as articulações. Cartão, bandeirinha e sombras são
+// independentes da malha do uniforme e ficam no lote dinâmico.
+function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:Float32Array,shadows=mesh){
+  const depth=angleSize(p.dx,p.dz);
+  const facing=depth?p.dx/depth:1,forward=depth?p.dz/depth:0;
   const size=statureScale(look);
   const kick=p.kick??0,lift=p.lift??0;
   const action=p.action, effort=action?.strength??0;
@@ -395,149 +386,75 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
   const hands=action?.kind==='save'||action?.kind==='smother'?effort:0;
   const lunge=action?.kind==='standing'?effort:0;
   const regret=p.gesture?.kind==='miss'?p.gesture.amount:0;
-  const gait=(1-.75*regret)*Math.min(1,p.speed/5.3)*(1-effort)*(1-(p.overhead?.strength??0)),step=p.step;
+  const step=p.step,handling=p.handPhase!==undefined,header=p.header??0;
+  const weight=Math.min(1,Math.abs(kick)*2);
+  const gait=gaitAt(p.speed,step,size,(1-.75*regret)*(1-effort)*(1-(p.overhead?.strength??0)));
   const target=action?Math.hypot(action.at.x-52.5-p.x,action.at.y-34-p.z)/size:0;
   const drop=.72*slide+.41*lunge+.58*hands;
-  const tilt=-.85*slide+.25*lunge+1.04*hands;
+  const rotation=handling?0:(1-weight)*(1-header);
+  const tilt=-.85*slide+.25*lunge+1.04*hands+gait.lean*rotation;
   const hipHeight=.91-drop;
   // Small weight transfer lets a shorter player reach the same ball.
   const shift=hands*Math.max(0,target-1.1)
     +(slide+lunge)*Math.max(0,Math.min(.42,target-1.01));
-  const header=p.header??0,handling=p.handPhase!==undefined;
   const ready=handling?0:p.ready??0;
-  const bounce=handling?0:(.038*Math.cos(2*step)-.035)*gait-.13*ready;
-  const lean=handling?0:.18*gait-.13*kick-.06*lift+.16*header+.16*ready;
+  const bounce=gait.bounce*rotation-.13*ready;
+  const lean=handling?0:-.13*kick-.06*lift+.16*header+.16*ready;
   const local=(side:number,y:number,ahead:number):V3=>{
     side*=.91;
     const reach=ahead+Math.max(0,y-.92)*lean+shift;
     return [p.x+(reach*facing-side*forward)*size,turf+(y+bounce+(p.jump??0))*size,p.z+(reach*forward+side*facing)*size];
   };
   // Rotate the trunk around the pelvis. Legs are solved independently below.
+  const yaw=gait.twist*rotation,cosYaw=Math.cos(yaw),sinYaw=Math.sin(yaw);
   const point=(side:number,y:number,ahead:number):V3=>{
     const height=y-.91;
-    return local(side,hipHeight+height*Math.cos(tilt)-ahead*Math.sin(tilt),
+    const lateral=side*cosYaw-ahead*sinYaw+gait.sway*rotation;
+    ahead=ahead*cosYaw+side*sinYaw;
+    return local(lateral,hipHeight+height*Math.cos(tilt)-ahead*Math.sin(tilt),
       height*Math.sin(tilt)+ahead*Math.cos(tilt));
   };
-  const tone=color(look.skin),hair=color(look.hair),boot=color(look.boot);
-  const ink=kit[0]*.22+kit[1]*.70+kit[2]*.08>.52?dark:color('#f3eee5');
-  const shorts=tint(kit,.49),trim=tint(kit,1.24);
-  const sleeve=p.keeper?kit:tone;
-  const stretch=(light==='night'?.45:light==='dusk'?1.68:1)*size;
-  const height=p.jump??0;
-  const dx=.57*stretch,dz=.38*stretch;
-  shadow(mesh,p.x+dx*(1+height),p.z+dz*(1+height),dx*1.58,dz*1.58,.39*size,light==='night'?.27:.43,.073);
-  shadow(mesh,p.x,p.z,.48*size,0,.34*size,.59/(1+height*3),.079);
-  // Perfis locais acompanham a orientação e a inclinação do atleta.
-  const sides=detail?16:10,segments=detail?10:7;
-  const circle=Array.from({length:sides},(_,i)=>{
-    const angle=i*2*Math.PI/sides;
-    return {s:Math.sin(angle),c:Math.cos(angle)};
-  });
-  const shades=circle.map(({s,c})=>.90-.19*(c*facing-s*forward)-.13*(c*forward+s*facing));
-  const profile=(rows:[number,number,number,number,RGB][])=>{
-    let prev:V3[]=[];
-    for(const [y,w,d,offset,material] of rows){
-      const row=circle.map(({s,c})=>point(w*s,y,offset+d*c));
-      if(prev.length)mesh.smoothBand(prev,row,shades,material);
-      prev=row;
-    }
-  };
-  profile([
-    [.82,.195,.132,0,shorts],[.98,.185,.137,0,shorts],[1.015,.19,.137,0,trim],
-    [1.11,.185,.138,0,kit],[1.30,.223,.157,.004,kit],[1.39,.24,.152,0,kit],
-    [1.455,.224,.126,0,kit],[1.49,.17,.105,0,trim],[1.51,.10,.09,0,kit],
-    [1.531,.081,.08,0,ink],[1.63,.076,.075,0,tone]
-  ]);
-  const jaw=look.hasBeard?hair:tint(tone,.88);
-  profile([
-    [1.548,.034,.039,.064,jaw],[1.574,.091,.098,.048,jaw],
-    [1.623,.123,.129,.03,jaw],[1.694,.137,.145,.018,tone],
-    [1.762,.134,.14,.015,tone],[1.811,.11,.119,.008,tone],
-    [1.848,.05,.055,.005,hair],[1.852,0,0,.005,hair]
-  ]);
-  // Linha do cabelo desce até a nuca, deixando a testa livre.
-  const curls=look.hairStyle===3,part=look.hairStyle===2;
-  const hairline=circle.map(({s,c})=>point(.151*s,1.728+.072*c+(part?.021*s:0),.008+.156*c));
-  const crown=circle.map(({s,c},i)=>{
-    const wave=curls&&i%2?.014:0;
-    return point((.142+wave)*s,1.785+hairHeight*.24+wave+(part?.022*s:0),.009+(.15+wave)*c);
-  });
-  mesh.smoothBand(hairline,crown,shades,hair);
-  mesh.smoothBand(crown,circle.map(({s,c})=>point(.105*s,1.81+hairHeight*.68,.009+.102*c)),shades,hair);
-  profile([[1.81+hairHeight*.68,.105,.102,.009,hair],[1.824+hairHeight*.78,0,0,.01,hair]]);
-  mesh.ellipsoid(point(0,1.68,.162),[.021*size,.03*size,.023*size],tone,6,3);
-  mesh.beam(point(-.037,1.619,.154),point(.037,1.619,.154),.007*size,tint(tone,.53));
-  if(p.team!=='official'){
-    // Gola em V, escudo em duas cores e recortes laterais no tecido.
-    for(const side of [-1,1]){
-      mesh.beam(point(0,1.435,.14),point(side*.086,1.51,.065),.012*size,ink,.012*size,4);
-      mesh.quad(point(side*.184,1.015,-.04),point(side*.184,1.015,.04),
-        point(side*.242,1.393,.05),point(side*.242,1.393,-.05),trim,true);
-      mesh.quad(point(side*.176,1.015,.057),point(side*.169,1.015,.071),
-        point(side*.213,1.37,.081),point(side*.225,1.37,.061),ink,true);
-    }
-    mesh.quad(point(.062,1.397,.152),point(.137,1.397,.133),point(.137,1.342,.139),point(.062,1.342,.158),ink,true);
-    mesh.triangle(point(.062,1.343,.158),point(.137,1.343,.139),point(.10,1.313,.157),color('#ffcc53'),true);
-    mesh.beam(point(-.13,1.37,.138),point(-.069,1.38,.158),.009*size,ink);
-  }
-  if(p.number){
-    const numeral=p.number.toString();
-    const mark=(side:number,y:number)=>{
-      const u=(side-(numeral.length===1?.037:.088))*1.58;
-      return point(u,1.13+(y-1.15)*1.56,-.165-(y-1.15)*.064+u*u*1.24);
-    };
-
-    for(let i=0;i<numeral.length;i++){
-      const code=digits[Number(numeral[i])]??'';
-      for(const [id,x,y,w,h] of glyphs){
-        if(!code.includes(id))continue;
-        const base=.102*i+x;
-        mesh.quad(mark(base,1.15+y),mark(base+w,1.15+y),mark(base+w,1.15+y+h),mark(base,1.15+y+h),ink,true);
-      }
-    }
-  }
-  if(look.hasBeard)mesh.ellipsoid(point(0,1.59,.082),[.119*size,.064*size,.086*size],hair,7,3);
-  for(const side of [-1,1]){
-    const phase=step+(side<0?Math.PI:0),stride=Math.sin(phase)*gait;
-    const strike=side===1?kick:0,weight=Math.min(1,Math.abs(kick)*2);
-    const recovery=Math.max(0,Math.cos(phase))*gait;
-    const gaitReach=lerp(stride*.43-.12*recovery,side===1?strike*.74:.04,weight)-header*(.19+.13*side);
+  const pelvis=point(0,.91,0),neck=point(0,1.5,0);
+  groundShadow(shadows,light,p.x,p.z,size,p.jump??0);
+  castPart(shadows,light,pelvis,neck,.26*size);
+  castPart(shadows,light,point(0,1.58,.03),point(0,1.77,.06),.15*size);
+  setBone(pose,0,pelvis,sub(point(0,.91,1),pelvis),sub(point(0,1.91,0),pelvis),sub(point(1/.91,.91,0),pelvis));
+  for(const limb of limbs){
+    const {side}=limb;
+    const path=limbAt(gait,side),strike=side===1?kick:0;
+    const gaitReach=lerp(path.reach,side===1?strike*.74:.04,weight)-header*(.19+.13*side);
     const miss=action?.result==='miss' ? .25 : 0;
     const bootReach=Math.max(0,Math.min(.83,target-.18-shift-miss));
     const reach=lerp(gaitReach,hands ? -.5 : side===1 ? bootReach : slide ? .23 : -.4,effort);
-    const rise=lerp(.33*recovery**2+.09*stride**2,Math.abs(strike)**2*.48,weight)+header*(.11+.06*side)+(side===1?.14*(p.volley??0):0);
-    const ankle=.082-bounce+rise+.21*(p.jump??0);
+    const rise=lerp(path.rise,Math.abs(strike)**2*.48,weight)+header*(.11+.06*side)+(side===1?.14*(p.volley??0):0);
+    const angle=lerp(path.toe,-.09*rise+.5*Math.max(0,strike),weight)-.07;
+    const clearance=Math.max(0,-.184*Math.sin(angle)-.014);
+    const swingHeight=hipHeight-Math.sqrt(Math.max(0,.85**2-reach**2));
+    const ankle=Math.max(.082-bounce+Math.max(rise,clearance)+.21*(p.jump??0),swingHeight*rotation*(1-effort));
     // Resolve o joelho para manter os dois segmentos da perna com comprimento constante.
     const dy=hipHeight-ankle,len=Math.hypot(reach,dy)||1;
     const bend=Math.sqrt(Math.max(0,.425**2-len**2/4))/len;
     const kneeY=Math.max(.095*effort,hipHeight-dy/2+reach*bend),kneeZ=reach/2+dy*bend;
-    const hip=point(side*.105,.91,0),knee=local(side*.117,kneeY,kneeZ);
+    const hip=local(side*.105+gait.sway*rotation,hipHeight,0),knee=local(side*.117,kneeY,kneeZ);
     const width=side===1? .128*(1-effort):-.128-slide*.14;
     const foot=local(width,ankle,reach);
-    const between=(a:V3,b:V3,f:number):V3=>[lerp(a[0],b[0],f),lerp(a[1],b[1],f),lerp(a[2],b[2],f)];
-    const hem=between(hip,knee,.62),sock=between(knee,foot,.22);
-    mesh.limb(hip,hem,.112*size,.102*size,shorts,segments);
-    mesh.beam(between(hip,hem,.88),hem,.106*size,trim,.104*size,5);
-    mesh.limb(hem,knee,.091*size,.07*size,tone,segments);
-    mesh.limb(knee,sock,.071*size,.077*size,tone,segments);
-    const calf=between(sock,foot,.21);
-    mesh.limb(sock,calf,.079*size,.084*size,kit,segments);
-    mesh.limb(calf,foot,.084*size,.044*size,kit,segments);
-    mesh.limb(sock,between(sock,foot,.11),.084*size,.085*size,ink,segments);
-    if(detail)mesh.ellipsoid(knee,[.072*size,.075*size,.072*size],tone,8,4);
-    const toe=local(width,ankle-.016-.09*rise+.09*Math.max(0,strike),reach+.177);
-    mesh.limb(foot,toe,.072*size,.055*size,boot,segments);
-    if(detail)mesh.ellipsoid(toe,[.056*size,.052*size,.056*size],boot,8,4);
-    mesh.beam([foot[0],foot[1]-.057*size,foot[2]],[toe[0],toe[1]-.045*size,toe[2]],.023*size,dark);
-    if(detail){
-      mesh.beam(between(foot,toe,.27),between(foot,toe,.6),.067*size,ink,.058*size,6);
-      mesh.limb(between(sock,foot,.8),between(sock,foot,.86),.055*size,.053*size,ink,6);
-    }
+    const toe=local(width,ankle+.177*Math.sin(angle),reach+.177*Math.cos(angle));
+    castPart(shadows,light,hip,knee,.137*size);
+    castPart(shadows,light,knee,foot,.102*size);
+    footShadow(shadows,foot,toe,size);
+    segment(pose,limb.thigh,hip,knee,size,facing,forward);
+    segment(pose,limb.shin,knee,foot,size,facing,forward);
+    segment(pose,limb.boot,foot,toe,size,facing,forward);
+    joint(pose,limb.knee,knee,size);
+    joint(pose,limb.toe,toe,size);
     const up=p.flagRaised&&side===1?1:Math.max(lift,header*(.39+.075*side));
-    const pump=-stride*.217-side*kick*.125;
-    const shoulder=point(side*.214,1.414,-stride*.04);
-    let elbow=point(side*(.293+.095*weight+.18*Math.sin(up*2.6)),1.126+.085*gait+up*.5,pump);
-    let hand=point(side*(.306+.175*weight+.45*Math.sin(up*2.6)),.86+.286*gait+pump*.79+up*(1.06-.31*gait),.087+.145*gait+pump);
+    const shoulder=point(side*.214,1.414,0);
+    const armAngle=path.arm*(1-up)-side*kick*.42,forearm=armAngle+path.elbow*(1-up);
+    const elbowY=1.414-.3*Math.cos(armAngle)+up*.5;
+    const elbowX=.3*Math.sin(armAngle);
+    let elbow=point(side*(.293+.095*weight+.18*Math.sin(up*2.6)),elbowY,elbowX);
+    let hand=point(side*(.306+.175*weight+.45*Math.sin(up*2.6)),
+      elbowY-.265*Math.cos(forearm)+up*.56,elbowX+.265*Math.sin(forearm));
     if(ready){
       elbow=point(side*(.32+.19*ready),1.16+.21*ready,.12);
       hand=point(side*(.4+.38*ready),1.08+.46*ready,.31);
@@ -592,23 +509,17 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
       mesh.box(hand[0]-.105,hand[1]+.015,hand[2]-.048,.21,.32,.096,
         color(p.card==='red'?'#ff2222':'#fff200'));
     }
-    const cuff=between(shoulder,elbow,.59);
-    mesh.beam(point(side*.095,1.515,0),point(side*.226,1.462,0),.022*size,ink,.027*size,4);
-    mesh.ellipsoid(shoulder,[.094*size,.095*size,.095*size],kit,segments,4);
-    mesh.limb(shoulder,cuff,.094*size,.083*size,kit,segments);
-    mesh.beam(cuff,between(cuff,elbow,.22),.085*size,ink,.083*size,5);
-    if(p.captain&&side===1)
-      mesh.limb(between(shoulder,cuff,.45),between(shoulder,cuff,.93),.099*size,.094*size,color('#ffbd23'),8);
-    mesh.limb(between(cuff,elbow,.22),elbow,.068*size,.056*size,sleeve,segments);
-    mesh.limb(elbow,hand,.061*size,.042*size,sleeve,segments);
-    if(p.keeper){
-      mesh.limb(between(elbow,hand,.62),hand,.069*size,.084*size,dark,7);
-      mesh.ellipsoid(hand,[.089*size,.112*size,.085*size],color('#fbf4dc'),9,5);
-      mesh.beam(between(elbow,hand,.77),between(elbow,hand,.89),.081*size,color('#e9ff43'),.084*size,7);
-    }else{
-      if(side===1&&look.seed%3===1)mesh.limb(between(elbow,hand,.63),between(elbow,hand,.88),.057*size,.056*size,ink,6);
-      mesh.ellipsoid(hand,[.064*size,.076*size,.06*size],tone,detail?9:6,detail?5:3);
-    }
+    castPart(shadows,light,shoulder,elbow,.109*size);
+    castPart(shadows,light,elbow,hand,.087*size);
+    segment(pose,limb.arm,shoulder,elbow,size,facing,forward);
+    segment(pose,limb.forearm,elbow,hand,size,facing,forward);
+    joint(pose,limb.shoulder,shoulder,size);
+    joint(pose,limb.elbow,elbow,size);
+    // Os dedos acompanham a direção do antebraço durante a corrida e os gestos.
+    const reachHand=sub(elbow,hand);
+    const scale=size/(Math.hypot(...reachHand)||1);
+    segment(pose,limb.hand,hand,[hand[0]+reachHand[0]*scale,hand[1]+reachHand[1]*scale,
+      hand[2]+reachHand[2]*scale],size,facing,forward);
     if(p.flag&&side===1){
       const rise=p.flagRaised?1:-1;
       const cloth=(u:number,v:number):V3=>[
@@ -621,13 +532,17 @@ export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,
           color(row===col?'#ff5326':'#fff344'),true);
       }
     }
-    mesh.ellipsoid(point(side*.052,1.708,.154),[.014*size,.011*size,.014*size],dark,6,3);
-    if(detail){
-      mesh.ellipsoid(point(side*.143,1.678,.004),[.021*size,.034*size,.022*size],tone,7,4);
-      mesh.beam(point(side*.028,1.738,.157),point(side*.082,1.732,.139),.008*size,hair);
-      mesh.ellipsoid(elbow,[.06*size,.061*size,.06*size],sleeve,7,4);
-    }
   }
+}
+
+function appearance(p:Person,kit:RGB,look:PlayerLook,detail:Detail):Appearance{
+  return {kit,look,number:p.number,keeper:!!p.keeper,captain:!!p.captain,official:p.team==='official',detail};
+}
+
+export function drawAthlete(mesh:Mesh,p:Person,kit:RGB,look:PlayerLook=fallback,light:CampusLight='day',detail=true){
+  const pose=new Float32Array(BONE_COUNT*16);
+  poseAthlete(mesh,p,look,light,pose);
+  bakePose(mesh.vertices,athleteModel(appearance(p,kit,look,detail?'near':'medium')),pose);
 }
 
 export function drawBall(mesh:Mesh,at:V3){
@@ -641,28 +556,70 @@ export function drawBall(mesh:Mesh,at:V3){
   }
 }
 
-export function actorMesh(scene:ReturnType<typeof readMatchScene>,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh=new Mesh(),light:CampusLight='day',matrix?:Float32Array) {
-  drawGoalNets(mesh,scene.net);
-  // Evita goleiro laranja ao lado de jogadores de amarelo, por exemplo.
-  const keeperColors=[color('#23cf91'),color('#ff8619'),color('#45b9ff'),color('#c97aff'),color('#f7f4eb')];
-  const contrast=(c:RGB)=>Math.min(...[home,away].map(k=>Math.hypot(c[0]-k[0],c[1]-k[1],c[2]-k[2])));
-  keeperColors.sort((a,b)=>contrast(b)-contrast(a));
-  for(const p of scene.people){
-    // Evita construir milhares de vértices para quem está fora do enquadramento.
-    if(matrix){
-      const pt=project(matrix,[p.x,1,p.z],2,2);
-      if(!pt||Math.abs(pt.x-1)>1+5/pt.depth||Math.abs(pt.y-1)>1+6/pt.depth)continue;
+// Faixas em pixels da tela, com folga para não trocar de malha a cada
+// pequeno ajuste de zoom da transmissão.
+export function detailForHeight(pixels:number,previous?:Detail):Detail{
+  if(pixels>=(previous==='close'?76:87))return 'close';
+  if(pixels>=(previous==='near'||previous==='close'?39:45))return 'near';
+  if(pixels>=(previous==='far'?22:18))return 'medium';
+  return 'far';
+}
+
+type Scene=ReturnType<typeof readMatchScene>;
+export type ActorFrame={dynamic:Float32Array; opaqueCount:number; athletes:AthleteDraw[]};
+export class MatchActors {
+  private lastDetail=new Map<string,Detail>();
+  private poses:Float32Array[]=[];
+  private shadows=new Mesh();
+
+  prepare(scene:Scene,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh:Mesh,light:CampusLight,
+    view?:Frustum,height=390):ActorFrame{
+    const matrix=view?.matrix;
+    this.shadows.vertices.length=0;
+    const athletes:AthleteDraw[]=[];
+    const focal=matrix?height*.5*Math.hypot(matrix[1],matrix[5],matrix[9]):0;
+    drawGoalNets(mesh,scene.net,view);
+    // Evita goleiro laranja ao lado de jogadores de amarelo, por exemplo.
+    const keeperColors=[color('#23cf91'),color('#ff8619'),color('#45b9ff'),color('#c97aff'),color('#f7f4eb')];
+    const contrast=(c:RGB)=>Math.min(...[home,away].map(k=>Math.hypot(c[0]-k[0],c[1]-k[1],c[2]-k[2])));
+    keeperColors.sort((a,b)=>contrast(b)-contrast(a));
+    for(const p of scene.people){
+      // Inclui a extensão da defesa do goleiro e da sombra ao entardecer.
+      const reach=p.action?Math.max(4,Math.hypot(p.action.at.x-52.5-p.x,p.action.at.y-34-p.z)+1)
+        :light==='dusk'?3.6:2.4;
+      if(view&&!view.intersects(p.x,1.5,p.z,reach,1.65,reach))continue;
+      const look=looks.get(p.id)??fallback;
+      const kit=p.keeper?keeperColors[p.team==='home'?0:1]:p.team==='home'?home:p.team==='away'?away:color('#d6e462');
+      const depth=matrix?matrix[3]*p.x+matrix[7]+matrix[11]*p.z+matrix[15]:1;
+      let detail:Detail;
+      if(matrix){
+        detail=detailForHeight(look.stature*focal/Math.max(.1,depth),this.lastDetail.get(p.id));
+      }else{
+        const active=p.carrier||p.header||p.handPhase!==undefined||(p.x-scene.ball[0])**2+(p.z-scene.ball[2])**2<144;
+        detail=active?'near':'medium';
+      }
+      this.lastDetail.set(p.id,detail);
+      const model=appearance(p,kit,look,detail);
+      const pose=this.poses[athletes.length]??=new Float32Array(BONE_COUNT*16);
+      poseAthlete(mesh,p,look,light,pose,this.shadows);
+      athletes.push({key:modelKey(model),appearance:model,pose});
     }
-    drawAthlete(mesh,p,p.keeper?keeperColors[p.team==='home'?0:1]:p.team==='home'?home:p.team==='away'?away:color('#d6e462'),looks.get(p.id),light,
-    !!p.carrier || !!p.header || p.handPhase!==undefined || (p.x-scene.ball[0])**2+(p.z-scene.ball[2])**2<144);
+    ballShadow(this.shadows,light,scene.ball);
+    drawBall(mesh,scene.ball);
+    if(scene.reviewing){
+      mesh.box(-5.08,2.63,35.44,10.16,.35,.23,color('#ffbb46'));
+      mesh.box(4.15,2.91,35.62,.42,.31,.43,color('#f5a324'));
+    }
+    const opaqueCount=mesh.vertices.length/6;
+    for(const value of this.shadows.vertices)mesh.vertices.push(value);
+    return {dynamic:mesh.floats(),opaqueCount,athletes};
   }
-  const blur=Math.min(1,Math.max(0,scene.ball[1]-.15)*.5);
-  shadow(mesh,scene.ball[0],scene.ball[2],.25+blur*.18,0,.19+blur*.16,.87-blur*.31,.082);
-  drawBall(mesh,scene.ball);
-  if(scene.reviewing){
-    mesh.box(-5.08,2.63,35.44,10.16,.35,.23,color('#ffbb46'));
-    mesh.box(4.15,2.91,35.62,.42,.31,.43,color('#f5a324'));
-  }
+}
+
+// Interface de malha completa usada pelos testes de geometria sem WebGL.
+export function actorMesh(scene:Scene,home:RGB,away:RGB,looks:Map<string,PlayerLook>,mesh=new Mesh(),light:CampusLight='day',matrix?:Float32Array){
+  const frame=new MatchActors().prepare(scene,home,away,looks,mesh,light,matrix&&new Frustum(matrix));
+  for(const a of frame.athletes)bakePose(mesh.vertices,athleteModel(a.appearance),a.pose);
   return mesh.floats();
 }
 

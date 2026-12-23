@@ -14,16 +14,10 @@ export function drawMatchBall(ctx:CanvasRenderingContext2D, matrix:Float32Array,
   const {x,y,depth}=projected;
   const {radius:r}=ballScreenRadius(height,depth,fov);
   ctx.save();
-  // Rastro curto na própria direção de voo e sombra no ponto de queda.
+  // A sombra já acompanha a luz no terreno em 3D.
   const air=Math.max(0,Math.min(1,(at[1]-.7)/1.8));
-  const ground=air && project(matrix,[at[0],.08,at[2]],width,height);
-  if(ground){
-    const spread=Math.min(1,Math.hypot(ground.x-x,ground.y-y)/(4*r));
-    ctx.beginPath();
-    ctx.ellipse(ground.x,ground.y,1.56*r,.65*r,0,0,Math.PI*2);
-    ctx.globalAlpha=air*spread*.36;
-    ctx.fillStyle='#09291c';ctx.fill();
-    const prev=trail&&project(matrix,trail,width,height);
+  if(air && trail){
+    const prev=project(matrix,trail,width,height);
     if(prev){
       const dx=prev.x-x,dy=prev.y-y,d=Math.hypot(dx,dy);
       if(d>r){

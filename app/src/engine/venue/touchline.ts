@@ -1,3 +1,6 @@
+import type { CampusLight } from '../fixtureTime';
+import { castPart, groundShadow } from './shadows';
+import type { Frustum } from './visibility';
 import { color, Mesh, tint, type RGB, type V3 } from './mesh';
 
 const black=color('#161f2a'), navy=color('#273349'), silver=color('#c9d2d9'), white=color('#edece0');
@@ -91,10 +94,13 @@ export function pressCrew(m:Mesh){
   }
 }
 
-export function coaches(m:Mesh,ball:V3,time:number,home:RGB,away:RGB){
+export function coaches(m:Mesh,ball:V3,time:number,home:RGB,away:RGB,view?:Frustum,light:CampusLight='day'){
   for(const s of [-1,1]){
     const t=time+s*2.2;
     const x=s*19.5+Math.sin(.64*t)*1.85;
+    if(view&&!view.intersects(x,1,35.36,1,1.1,1))continue;
+    groundShadow(m,light,x,35.36,1,0);
+    castPart(m,light,[x,.15,35.36],[x,1.72,35.36],.29);
     person(m,'coach',x,35.36,ball[0]-x,Math.min(-8,ball[2]-35),color(s<0?'#b97652':'#edbc93'),
       tint(s<0?home:away,1.25),t);
   }

@@ -27,9 +27,11 @@ assert.equal(LINE_WIDTH,POST_RADIUS*2);
 assert(LINE_WIDTH<=.12);
 assert(Math.abs(BAR_CENTRE_Y-POST_RADIUS-TURF_Y-2.44)<1e-8);
 assert(Math.abs(2*(POST_CENTRE-POST_RADIUS)-7.32)<1e-8);
+const tactic={slots:[],setPieces:{}};
 for(const side of [-1,1]){
  const corner=side>0?100:0;
- const r=readMatchScene({minute:1,events:[],dots:[],ballX:corner,ballY:corner} as unknown as LiveMatchState,null);
+ const r=readMatchScene({minute:1,events:[],dots:[],ballX:corner,ballY:corner,
+   homePlayers:[],awayPlayers:[],homeTactic:tactic,awayTactic:tactic,homeSentOff:[],awaySentOff:[]} as unknown as LiveMatchState,null);
  assert.deepEqual(r.ball,[side*52.5,TURF_Y+.11,side*34]);
 }
 console.log('OK campo 105 × 68, linhas 12 cm, abertura interna de 7,32 × 2,44 m');
