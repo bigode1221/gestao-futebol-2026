@@ -19,11 +19,13 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
         const flank = lane !== 0 && (slot.x < 25 || slot.x > 75);
         switch (slot.roleId) {
             case 'cb_classic':
+                x -= 5;
+                break;
             case 'cb_stopper':
+                x -= 3;
+                break;
             case 'cb_ball_playing':
-                // A dupla dá opção na saída e acompanha o ataque até o meio-campo.
-                x = c(11 + ball.x * .47, 14, 54) + (slot.roleId === 'cb_ball_playing' ? 2 : 0);
-                x += ip.restDefense === 'agressiva' ? 3 : ip.restDefense === 'protegida' ? -3 : 0;
+                x += 4;
                 break;
             case 'fb_classic':
                 x += 2;
@@ -55,22 +57,21 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
                 y = lane < 0 ? 28 : 72;
                 break;
             case 'st_target':
-                x = 55 + ball.x * .42;
-                y = 50 + (y - 50) * .62;
+                x += 5;
+                y = 50 + (y - 50) * .4;
                 break;
             case 'st_false9':
-                x = 40 + ball.x * .43;
+                x -= 17;
                 y = 50 + (y - 50) * .45;
                 break;
             case 'st_pressing':
-                x = 56 + ball.x * .43;
+                x += 8;
                 break;
             case 'wg_classic':
-                x = 47 + ball.x * .43;
                 y = lane < 0 ? 8 : 92;
                 break;
             case 'wg_inverted':
-                x = 49 + ball.x * .45;
+                x += 6;
                 y = lane < 0 ? 30 : 70;
                 break;
         }
@@ -110,29 +111,25 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
             x += slot.macroHint === 'ATA' ? 13 : slot.macroHint === 'MEI' ? 7 : 0;
         if (phase === 'recuperacao' && tr.whenBallWon === 'manter_posse')
             x -= slot.macroHint === 'ATA' ? 7 : 2;
-        if (slot.roleId.startsWith('cb_')) x = Math.max(12, x);
         if (!overlap)
             y = 50 + (y - 50) * (ip.width === 'estreita' ? .88 : ip.width === 'larga' ? 1.06 : 1);
         y += (ball.y - y) * .12;
     }
     else {
-        // Linha e comprimento do bloco em metros. A margem de manobra diminui perto do gol.
-        const depth = ball.x * 1.05;
-        const line = op.defensiveLine === 'alta' ? 7 : op.defensiveLine === 'baixa' ? -7 : 0;
-        const block = op.engagementBlock === 'bloco_alto' ? 5 : op.engagementBlock === 'bloco_baixo' ? -5 : 0;
-        const retreat = phase === 'perda' && tr.whenBallLost === 'reagrupar' ? 3 : 0;
-        const back = c(2 + .61 * depth + (line + m * .65 - retreat) * c((depth - 10) / 28, 0, 1), 8, 48);
-        const span = c(26 + block - line * .4 - Math.max(0, 30 - depth) * .23, 17, 33);
-        const cb = slot.roleId.startsWith('cb_');
-        if (slot.macroHint === 'DEF')
-            x = back + (cb ? (slot.roleId === 'cb_stopper' ? 1.2 : 0) : 2.3);
-        else if (slot.macroHint === 'ATA')
-            x = back + span - (slot.roleId.startsWith('wg_') ? 5 : slot.roleId === 'st_pressing' ? -1 : 0);
-        else
-            x = back + span * (slot.roleId.startsWith('dm_') ? .3 : slot.roleId === 'am_playmaker' ? .72 : .52);
-        x /= 1.05;
-        const width = cb ? .65 : .82;
-        y = 50 + (y - 50) * width * c(.76 + depth * .005, .78, 1) + (ball.y - 50) * (cb ? .18 : .25);
+        const line = op.defensiveLine === 'alta' ? 12 : op.defensiveLine === 'baixa' ? -11 : 0;
+        const block = op.engagementBlock === 'bloco_alto' ? 12 : op.engagementBlock === 'bloco_baixo' ? -12 : 0;
+        x += -7 + m * 1.2 + (ball.x - 50) * .34 + (slot.macroHint === 'DEF' ? line : slot.macroHint === 'MEI' ? (line + block) * .5 : block);
+        y = 50 + (y - 50) * .78 + (ball.y - 50) * .23;
+        if (slot.roleId === 'dm_destroyer')
+            x -= 5;
+        if (slot.roleId === 'st_pressing')
+            x += 5;
+        if (slot.roleId === 'cb_stopper')
+            x += 2;
+        if (slot.roleId === 'wg_inverted' || slot.roleId === 'wg_classic')
+            x -= 5;
+        if (phase === 'perda' && tr.whenBallLost === 'reagrupar')
+            x -= 5;
     }
     // Match plans are applied only to the effective tactic, not the saved preset.
     return { x: c(x, 5, 96), y: c(y, 5, 95) };

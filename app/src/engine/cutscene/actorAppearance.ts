@@ -1,6 +1,5 @@
 import { getLoadedBadgeImage } from '../characterTextures';
-import type {PortraitMood} from '../portrait2DRenderer';
-import {renderSouthParkActorPart, type SouthParkActorPartOptions} from './southParkRenderer';
+import { renderEditorialActorPart, type PortraitMood, type EditorialActorPartOptions } from '../portrait2DRenderer';
 
 const LEFT = -132,
   TOP = -148,
@@ -22,11 +21,11 @@ export function clearCutsceneActorSprites() {
   sprites.clear();
 }
 
-export function drawActorAppearancePart(options: SouthParkActorPartOptions) {
+export function drawActorAppearancePart(options: EditorialActorPartOptions) {
   const { ctx, dna, brand, part, mood, hem, blink, gaze, mouthOpen } = options;
   const direction = (gaze ?? 0) < -0.25 ? -1 : (gaze ?? 0) > 0.25 ? 1 : 0;
   const talkState: 0 | 1 | 2 = mouthOpen === 2 ? 2 : mouthOpen === 1 ? 1 : 0;
-  const stable: SouthParkActorPartOptions = {
+  const stable: EditorialActorPartOptions = {
     ...options,
     gaze: direction,
     hem: Math.round(hem),
@@ -34,13 +33,13 @@ export function drawActorAppearancePart(options: SouthParkActorPartOptions) {
   };
 
   if (typeof document === 'undefined') {
-    renderSouthParkActorPart(stable);
+    renderEditorialActorPart(stable);
     return;
   }
 
   const customBadgeReady = part === 'outfit' && Boolean(getLoadedBadgeImage(brand.customBadgeUrl));
   const key = JSON.stringify([
-    'paper',
+    'editorial',
     part,
     dna,
     part === 'outfit'
@@ -64,11 +63,11 @@ export function drawActorAppearancePart(options: SouthParkActorPartOptions) {
     sprite.height = Math.ceil(HEIGHT * DPR);
     const paint = sprite.getContext('2d');
     if (!paint) {
-      renderSouthParkActorPart(stable);
+      renderEditorialActorPart(stable);
       return;
     }
     paint.setTransform(DPR, 0, 0, DPR, -LEFT * DPR, -TOP * DPR);
-    renderSouthParkActorPart({ ...stable, ctx: paint });
+    renderEditorialActorPart({ ...stable, ctx: paint });
     // Bake the key light into the transparent sprite once per expression.
     const light = part === 'outfit'
       ? paint.createLinearGradient(-82, 0, 82, 0)

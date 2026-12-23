@@ -210,9 +210,6 @@ export interface PlayerSeasonStats {
 }
 
 export interface Player {
-  marketRule?:{club:string;locked?:boolean;floor?:number};
-  minutesDeal?:import('./clubLife').MinuteDeal;
-  lastMinutes?:number;
   id: string;
   shirtNumber?: number;
   matchSharpness?: number;
@@ -227,6 +224,8 @@ export interface Player {
   nationality: string;
   region: FaceRegion;
   macroPosition: MacroPosition;
+  weakFoot?: number; // 1–20
+  preferredSide?: 'Esquerda' | 'Direita' | 'Centro' | 'Ambos';
   preferredFoot: 'Direito' | 'Esquerdo' | 'Ambidestro';
   naturalRole: RoleId;
   trainingFocusRole?: RoleId;
@@ -254,26 +253,6 @@ export interface Player {
   transferListed?: boolean;
   form?: number[];
   roleExperience?: Partial<Record<RoleId,number>>;
-  /** Etapa 4/5: papel de mentor veterano, histórico de carreira e rastreio de base */
-  mentorRole?: boolean;
-  mentorIds?: string[];
-  promotedAtClub?: string;
-  academyClubId?: string;
-  academyCohortYear?: number;
-  formerClubIds?: string[];
-  farewellMood?: 'good' | 'neutral' | 'tense';
-  careerHistory?: Array<{
-    year: number;
-    clubId: string;
-    clubName: string;
-    jogos: number;
-    gols: number;
-    assistencias: number;
-    avgRating: number;
-    shirtNumber?:number;
-    partners?:string[];
-    managerName?: string;
-  }>;
   stats: PlayerSeasonStats;
 }
 
@@ -345,7 +324,6 @@ export interface OutOfPossessionInstructions {
 
 export interface SetPiecesConfig {
   captainId: string | null;
-  captainOrder?: string[];
   penaltyTakerId: string | null;
   freeKickTakerId: string | null;
   cornerTakerId: string | null;
@@ -355,7 +333,10 @@ export interface SetPiecesConfig {
   gamePlanChaseGoal: boolean;
 }
 
+export type MarkingOrder = { kind: "nearest" } | { kind: "specific"; targetId: string; fixtureKey: string };
+
 export interface TeamTactic {
+  markingOrders?: Record<string, MarkingOrder>;
   name: string;
   formation: FormationId;
   mentality: Mentality;
@@ -408,8 +389,8 @@ export interface AssistantCoach {
 export type LineupPreset = 'titular' | 'misto' | 'reserva';
 
 export interface Club {
-  delegation?:import('./clubLife').Delegation;
-  flight?:string;
+  division?:string;
+  partnerships?: Record<string,import('./partnerships').PairHistory>;
   id: string;
   name: string;
   shortName: string;
@@ -440,8 +421,6 @@ export interface Club {
   presidentAvatar: AvatarConfig;
   manager: ManagerProfile;
   players: Player[];
-  restAfterPromotion?: string;
-  trainingGuests?: {guest:string; date:string}[];
   tactic: TeamTactic;
   savedTactics?: TeamTactic[];
   activeTacticIndex?: number;
@@ -449,34 +428,6 @@ export interface Club {
   youthSub20?: Player[];
   savedLineups?: Partial<Record<LineupPreset, (string | null)[]>>;
   activeLineupPreset?: LineupPreset;
-  /** Etapa 4/5: divisão, preparo tático, memória tática, setores, diretiva IA e base */
-  division?: 'A' | 'B' | 'C';
-  stateUf?: string;
-  matchPrepDrill?: import('./tacticalIntel').MatchPrepDrill;
-  extraSpecialistSession?: import('./tacticalIntel').ExtraSpecialistSession;
-  tacticalMemory?: import('./tacticalIntel').ClubTacticalMemory;
-  standMemory?:import('./stadiumStories').StandMemory;
-  lastOpenTraining?: {year:number;round:number};
-  sponsoredStands?: Partial<Record<import('./clubCampus').StadiumProjectKey,number>>;
-  openIdleSectorForPopular?: boolean;
-  sectorHistory?: Array<{
-    fixtureId: string;
-    dateIso: string;
-    occupancyPct: number;
-    popularOccupancyPct: number;
-    mosaicIncomplete: boolean;
-    sectors: Array<{
-      sector: string;
-      occupancyPct: number;
-      unmetDemand: number;
-      soldOut: boolean;
-      revenueM: number;
-      price: number;
-    }>;
-  }>;
-  academyFocus?: import('./youthEcosystem').AcademyFocus;
-  youthExcellenceCenter?: boolean;
-  aiDirective?: import('./financeBalance').AIFinancialDirective;
 }
 
 export interface MatchEvent {
@@ -509,6 +460,7 @@ export interface MatchEvent {
 }
 
 export interface MatchTeamStats {
+  throwIns?: number;
   possession: number;
   shots: number;
   shotsOnTarget: number;
@@ -526,14 +478,8 @@ export interface MatchTeamStats {
 
 export interface Fixture {
   id: string;
-  competition: 'league' | 'cup' | 'continental';
-  cupStage?: import('./nationalCup').CupStage;
-  cupLeg?: 1 | 2;
-  priorHome?: number;
-  priorAway?: number;
-  continentalTier?: 'libertadores' | 'sul_americana';
-  continentalStage?: 'Grupos' | 'Quartas' | 'Semifinal' | 'Final';
-  groupName?: 'A' | 'B' | 'C' | 'D';
+  competition: 'league' | 'cup';
+  cupStage?: 'Oitavas' | 'Quartas' | 'Semifinal' | 'Final';
   round: number;
   dateIso: string;
   /** Local simulated kickoff (HH:mm); legacy saves are migrated deterministically. */
@@ -549,7 +495,6 @@ export interface Fixture {
   attendance?: number;
   stadiumCapacity?: number;
   ticketRevenueM?: number;
-  sectorSummary?: Array<{ sector: string; occupancyPct: number; unmetDemand: number; revenueM: number }>;
   events: MatchEvent[];
   ratings?: Record<string,number>;
   mvpId?: string;
@@ -601,7 +546,6 @@ export interface MentoringGroup {
   name: string;
   mentorId: string;
   menteeIds: string[];
-  focusRole?: RoleId;
 }
 
 export type SeasonGoalType = 'titulo' | 'g4' | 'metade_superior' | 'permanencia';
@@ -667,7 +611,6 @@ export interface PressMatchEffect {
 }
 
 export interface PressConferenceItem {
-  followUp?:string;
   questionId?: string;
   topic?: import('./pressBank').PressTopic;
   outletName?: string;
@@ -717,9 +660,6 @@ export interface CommunityPackMeta {
   sourceLabel: string;
 }
 
-export type PackDivision = 'A' | 'B' | 'C' | 'D' | 'SEM_DIVISAO';
-export type PackConfederation = 'CONMEBOL' | 'UEFA' | 'CONCACAF' | 'AFC' | 'CAF' | 'OFC';
-
 export interface CommunityPackData {
   meta: CommunityPackMeta;
   clubs: Array<{
@@ -727,20 +667,10 @@ export interface CommunityPackData {
     name: string;
     shortName: string;
     city: string;
-    stateUf?: string;
-    country?: string;
-    confederation?: PackConfederation;
-    division?: PackDivision;
     stadium: string;
     primaryColor: string;
     secondaryColor: string;
-    badgeStyle?: Club['badgeStyle'];
     reputation: number;
-    rankingPoints?: number;
-    budgetMillions?: number;
-    ticketPrice?: number;
-    presidentName?: string;
-    rivalClubIds?: string[];
     managerName: string;
     managerStars: 1 | 2 | 3 | 4 | 5;
     customBadgeUrl?: string;
@@ -751,17 +681,17 @@ export interface CommunityPackData {
       region?: FaceRegion;
       macroPosition: MacroPosition;
       naturalRole?: RoleId;
+      preferredFoot?: Player['preferredFoot'];
+      weakFoot?: number;
+      preferredSide?: Player['preferredSide'];
       shirtNumber?: number;
       overall: number;
-      marketValue?: number;
-      passe?: number;
       customPhotoUrl?: string;
     }>;
   }>;
 }
 
 export interface GameSave {
-  life?:import('./clubLife').Life;
   schemaVersion?: number;
   id: string;
   createdAt: string;
@@ -796,7 +726,6 @@ export interface GameSave {
   showEngineAuditLog?: boolean; // ausente em saves antigos = beta ativo
   firedFromClubName: string | null;
   pendingClubOffers: ClubOffer[];
-  mailbox?: import('./mail').Letter[];
   playerMessages: PlayerInboxMessage[];
   pendingPlayerRequest?: PlayerInboxMessage;
   pauseForRequests?: boolean;
@@ -807,25 +736,17 @@ export interface GameSave {
   bonuses?: Record<string,number>;
   scoutAssignments?: import("./phase2Market").ScoutAssignment[];
   cupFixtures: Fixture[];
-  cupEntries?: string[];
   cupChampionClubId?: string | null;
   youthIntakeDoneSeason?: number;
   activePackMeta: CommunityPackMeta;
+  marketClubs?:Club[];
+  excludeLeagueBuyers?:boolean;
+  excludeRivals?:boolean;
+  watchlist?:{playerId:string;clubId:string;priority:boolean}[];
   clubs: Club[];
-  shirtArchive?: import('./marketStories').ShirtRecord[];
-  legacySeen?:string[];
-  voluntaryExit?:boolean;
-  marketSceneIds?: string[];
-  clubStoryLog?: {stamp:string;seen:string[]};
-  travelScenes?: { season:number; clubId:string; seen:string[] };
-  ctVisits?: {clubId:string; guest:string; date:string}[];
-  matchDiary?:import('./diary').MatchPage[];
-  moments?:import('./moments').Moment[];
-  filmOptions?:import('./moments').FilmOptions;
   stories?: import('./careerScenes').CareerScene[];
   trip?: import('./careerScenes').Trip;
-  hotelPreference?: 'central'|'reserved'|'partner';
-  hotelLimit?:number;
+  hotelPreference?: 'central'|'reserved';
   incomingBids?: import('./transferMarket').IncomingBid[];
   signedSales?: import('./transferMarket').SignedSale[];
   bidHistory?: {playerId:string;buyerId:string;date:string;result:string}[];
@@ -837,15 +758,4 @@ export interface GameSave {
   socialPosts: SocialPost[];
   mentoringGroups: MentoringGroup[];
   facepackEnabled: boolean;
-  /** Etapa 4: memória de carreira, mentoria, relatórios pós-jogo */
-  careerMemory?: import('./careerMemory').CareerMemory;
-  mentorshipLinks?: import('./mentoring').MentorshipLink[];
-  lastMatchReport?: import('./tacticalIntel').PostMatchTacticalReport;
-  /** Etapa 5: cláusulas de revenda, gerações da base, staff retirado, mundo (divisões/continental/internacional) */
-  sellOnClauses?: import('./financeBalance').SellOnClause[];
-  academyCohorts?: import('./youthEcosystem').AcademyCohortStats[];
-  staffMarket?: import('./youthEcosystem').RetiredStaffCandidate[];
-  continentalFixtures?: Fixture[];
-  continentalState?: import('./continentalEngine').ContinentalSeasonState;
-  world?: import('./worldDivisions').WorldState;
 }

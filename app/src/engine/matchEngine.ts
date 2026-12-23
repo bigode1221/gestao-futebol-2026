@@ -1,4 +1,6 @@
-import {wetPitch} from './stadiumStories';
+import { preparedRoleFit } from './matchSkills';
+import { startPairPeriod } from './partnerships';
+import { currentOrders, markingKey } from './marking';
 import { fitLineup } from './formations';
 import { venuePlan, type VenuePlan } from './venue/model';
 import { fixtureKickoff, kickoffLight, type CampusLight } from './fixtureTime';
@@ -6,8 +8,7 @@ import type { PlayerActions } from './types';
 import { preparedClub, restDays, travelLoad, canBeSelected } from './clubWeek';
 import type { LiveEdit } from './spatialMatch';
 import { refreshLiveRatings, STARTING_RATING, type RatingSnapshot } from './playerRatings';
-import { simulateSectorAttendance, type SectorMatchReport } from './sectorAttendance';
-import { buildMatchPrepContext, type LiveTimedOrder, type MatchPreparationContext } from './tacticalIntel';
+import { ticketEconomics,gameType } from './phase2Finance';
 import { suspended, type BenchState } from './phase2Match';
 import { workloadFactor } from './fitness';
 import { BETA_ENGINE_AUDIT_ENABLED, probabilityTrace, type ProbabilityTrace, type MatchAuditEntry } from './matchAudit';
@@ -28,7 +29,6 @@ import type {
   Club,
   Fixture,
   FormationId,
-  GameSave,
   MatchEvent,
   MatchTeamStats,
   Mentality,
@@ -38,6 +38,7 @@ import type {
 } from './types';
 
 export interface PitchDotState {
+  intervention?: import('./boxPlay').Intervention;
   yellow?: number;
   playerId: string;
   slotIndex: number;
@@ -52,6 +53,11 @@ export interface PitchDotState {
 }
 
 export interface MatchMicroStep {
+  signal?:import('./matchAudio').Signal;
+  keeperHands?:string;
+  impact?:{kind:'post'|'bar'|'out'|'net'|'corner'|'rebound'|'catch',height:number,shooter?:string,power?:number,bigChance?:boolean};
+  strike?:{id:string;dx:number;dz:number};
+  throwMotion?: import("./restarts").ThrowMotion;
   individualMetrics?: Record<string, PlayerActions>;
   tacticalMetrics?: import('./spatialMatch').TacticalMetrics;
   homeTactic?: TeamTactic;
@@ -68,7 +74,6 @@ export interface MatchMicroStep {
   phaseLabel: string;
   dots: PitchDotState[];
   isHighlight?: boolean;
-  ballAction?: {kind:'hold'|'throw'|'header'|'volley'|'cross';playerId:string};
   ballHeight?: number; ballFlight?: boolean; ballRestart?: boolean;
   homeGoals?: number; awayGoals?: number;
   banner?: LiveActionBanner | null;
@@ -79,6 +84,7 @@ export interface MatchMicroStep {
 }
 
 export interface LiveActionBanner {
+  review?: 'confirmado'|'anulado';
   id: number;
   kind: 'goal' | 'save' | 'chance' | 'ai_tactic' | 'yellow' | 'red' | 'sub' | 'halftime' | 'fulltime' | 'duel';
   title: string;
@@ -117,38 +123,15 @@ export interface LiveMatchState {
   venue?: VenuePlan;
   venueLight?: CampusLight;
   fixtureId: string;
-  competition: Fixture['competition'];
+  competition: 'league' | 'cup';
   cupStage?: Fixture['cupStage'];
-  cupLeg?: 1|2;
-  priorHome?:number;
-  priorAway?:number;
-  continentalTier?: Fixture['continentalTier'];
-  continentalStage?: Fixture['continentalStage'];
   isDerby: boolean;
-  matchConditions?: { wet?:boolean; homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
-  matchPrep?: MatchPreparationContext;
-  matchMoments?:import('./careerScenes').CareerScene[];
-  sectorReport?: SectorMatchReport;
-  userAcademy?:Record<string,number>; sharedSeconds?:Record<number,number>;
-  marks?:Array<{minute:number;frame:number;side:'home'|'away';kind:'loss'|'shot'|'switch';player:string;path:number[]}>;
-  timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
-  timedOrderReport?: Partial<Record<'home' | 'away', {
-    orderLabel: string;
-    minuteWindow: string;
-    baseline?:number; beforeSwitches?:number;
-    beforeErrors: number;
-    afterErrors: number;
-    beforeChances: number;
-    afterChances: number;
-    weakSideReceptionsGain: number;
-    staminaCost: number;
-  }>>;
+  matchConditions?: { homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
   round: number;
   minute: number;
   finished: boolean;
   isHalftime: boolean;
   needsPenalties: boolean;
-  shootoutKicks?: {side:'home'|'away';playerId:string;scored:boolean}[];
   penaltyHome?: number;
   penaltyAway?: number;
   attendance: number;
@@ -224,6 +207,9 @@ export interface LiveMatchState {
   lastTickHighlight: boolean;
   attackStage: 0 | 1 | 2 | 3;
   microSteps: MatchMicroStep[];
+  partnerships?: import('./partnerships').MatchPartnerships;
+  pairHistory?: Record<'home'|'away',Club['partnerships']>;
+  activeLinks?: import('./partnerships').ActiveLinks;
   spatial?: SpatialState;
   bench?: Partial<Record<"home"|"away",BenchState>>;
   bonusSide?: "home"|"away";
@@ -231,6 +217,7 @@ export interface LiveMatchState {
 }
 
 interface TeamStrengths {
+  execution: number;
   attack: number;
   midfield: number;
   buildup: number;
@@ -287,7 +274,8 @@ function computeTeamStrengths(
   homeFactor: number,
   isTrailing: boolean,
   isDerby: boolean,
-  psychLevel: number
+  psychLevel: number,
+  stars: number
 ): TeamStrengths {
   const playerById = new Map(players.map((p) => [p.id, p]));
   let attack = 0;
@@ -299,6 +287,7 @@ function computeTeamStrengths(
   let foulRisk = isDerby ? 1.15 : 1.0;
 
   let activeCount = 0;
+  let execution = 0;
 
   for (const slot of tactic.slots) {
     if (!slot.playerId || sentOff.includes(slot.playerId)) continue;
@@ -307,7 +296,7 @@ function computeTeamStrengths(
     activeCount++;
 
     const role = ROLES[slot.roleId];
-    const affinity = calculateRoleAffinity(p, slot.roleId) / 100;
+    const affinity = preparedRoleFit(calculateRoleAffinity(p, slot.roleId, slot.x), tactic.familiarity, stars) / 100;
     const stam = (staminaMap[p.id] ?? p.stamina) / 100;
     const fatigueFactor = 0.62 + stam * 0.38;
     const pers = PERSONALITIES[p.personality];
@@ -332,6 +321,7 @@ function computeTeamStrengths(
 
     const eff = p.overall * affinity * fatigueFactor * clutchFactor * moraleFactor * intimacyFactor;
 
+    execution += eff;
     if (slot.macroHint === 'GOL' || role.macroPosition === 'GOL') {
       goalkeeping = eff * (1 + role.modifiers.defense * 0.35);
       buildup += eff * Math.max(0, 0.35 + role.modifiers.buildup);
@@ -418,6 +408,7 @@ function computeTeamStrengths(
   }
 
   return {
+    execution: execution / Math.max(1,activeCount),
     attack: attack * ment.atk * famFactor * homeFactor * manAdvantageFactor,
     midfield: midfield * famFactor * homeFactor * manAdvantageFactor,
     buildup: buildup * famFactor * homeFactor * manAdvantageFactor,
@@ -643,64 +634,48 @@ export function createLiveMatch(
   fixture: Fixture,
   home: Club,
   away: Club,
-  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave; cpuOnly?: boolean }
+  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number }
 ): LiveMatchState {
-  const neutral=fixture.continentalStage==='Final';
-  const awayTravel = neutral?2:away.flight===fixture.id?Math.min(1,travelLoad(away,home)):travelLoad(away,home);
+  const awayTravel = travelLoad(away, home);
   const homeRest = restDays(home, fixture.dateIso), awayRest = restDays(away, fixture.dateIso);
-  if (!options?.cpuOnly || home.preparationThrough !== fixture.dateIso || home.sleepLoss?.date === fixture.dateIso) {
-    home = preparedClub(home, fixture.dateIso);
-  }
-  if (!options?.cpuOnly || away.preparationThrough !== fixture.dateIso || away.sleepLoss?.date === fixture.dateIso) {
-    away = preparedClub(away, fixture.dateIso);
-  }
+  home = preparedClub(home, fixture.dateIso);
+  away = preparedClub(away, fixture.dateIso);
+  for (const p of away.players) p.stamina = Math.max(0, p.stamina - awayTravel);
   const homeLineup=availableLineup(home,fixture.competition),awayLineup=availableLineup(away,fixture.competition);
-  const initStam = (players: Player[], penalty = 0) => Object.fromEntries(players.map((p) => [p.id, Math.max(0, p.stamina - penalty)]));
+  for (const team of [homeLineup, awayLineup]) {
+    if (team.markingOrders) team.markingOrders = currentOrders(team, markingKey(fixture));
+  }
+  const initStam = (players: Player[]) => Object.fromEntries(players.map((p) => [p.id, p.stamina]));
   const initRatings = (players: Player[]) => Object.fromEntries(players.map((p) => [p.id, STARTING_RATING]));
   const kickoffPlayer = home.players.find((p) => p.id === home.tactic.slots[9]?.playerId) ?? home.players[9];
 
   const isDerby = Boolean(fixture.isDerby) || home.rivalClubIds?.includes(away.id);
-  const homeFan = options?.userClubId === home.id ? (options.fanConfidence ?? 72) : 72;
-  const sectorReport = simulateSectorAttendance({
-    home,
-    away,
-    fixture,
-    leagueClubCount: options?.leagueClubCount ?? 20,
-    fanConfidence: homeFan,
-  });
-  const matchPrep = buildMatchPrepContext(options?.save, fixture, home, away,options?.userClubId);
+  const ticketEcon = ticketEconomics(home,gameType(fixture,options?.leagueClubCount??20),options?.userClubId===home.id?options.fanConfidence??72:72);
 
   const userClub = options?.userClubId === home.id ? home : options?.userClubId === away.id ? away : undefined;
   const compTitle =
     fixture.competition === 'cup'
       ? `Copa Nacional (${fixture.cupStage ?? 'Mata-Mata'})`
-      : fixture.competition === 'continental'
-        ? `${fixture.continentalTier === 'sul_americana' ? 'Sul-Continental' : 'Libertadores Continental'} (${fixture.continentalStage ?? 'Grupos'})`
-        : `Rodada ${fixture.round}`;
+      : `Rodada ${fixture.round}`;
 
   const kits = resolveMatchKitColors(home, away);
   const state: LiveMatchState = {
     fixtureId: fixture.id,
-    venue: options?.cpuOnly ? undefined : venuePlan(neutral ? options?.save?.clubs.find(c=>c.id!==home.id&&c.id!==away.id)??home : home),
-    venueLight: options?.cpuOnly ? undefined : kickoffLight(fixtureKickoff(fixture)),
+    venue: venuePlan(home),
+    venueLight: kickoffLight(fixtureKickoff(fixture)),
     bonusSide:options?.bonusM&&options.userClubId?(options.userClubId===home.id?'home':'away'):undefined,
     bonusPct:options?.bonusM?Math.min(5,options.bonusM/Math.max(1,userClub?.budgetMillions??1)*100):0,
     competition: fixture.competition ?? 'league',
     cupStage: fixture.cupStage,
-    cupLeg:fixture.cupLeg,priorHome:fixture.priorHome,priorAway:fixture.priorAway,
-    continentalTier: fixture.continentalTier,
-    continentalStage: fixture.continentalStage,
     isDerby,
-    matchPrep,
-    sectorReport,
     round: fixture.round,
     minute: 0,
     finished: false,
     isHalftime: false,
     needsPenalties: false,
-    attendance: sectorReport.totalAttendance,
-    stadiumCapacity: sectorReport.totalCapacity,
-    ticketRevenueM: sectorReport.totalRevenueM,
+    attendance: ticketEcon.expectedAttendance,
+    stadiumCapacity: ticketEcon.capacity,
+    ticketRevenueM: ticketEcon.expectedRevenueM,
     homeClubId: home.id,
     awayClubId: away.id,
     homeName: home.name,
@@ -713,11 +688,9 @@ export function createLiveMatch(
     awayManagerName: away.manager.name,
     homeManagerStars: home.manager.stars,
     awayManagerStars: away.manager.stars,
-    homeAdvantageBonus: 1 + (sectorReport.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
+    homeAdvantageBonus: 1 + (ticketEcon.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
     homePitchQuality: projectState(home,'pitch').level,
-    matchConditions: { wet:wetPitch(fixture), homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
-    userAcademy:options?.userClubId?Object.fromEntries((options.userClubId===home.id?home:away).players
-      .filter(p=>(p.academyClubId??p.promotedAtClub)===options.userClubId&&p.academyCohortYear).map(p=>[p.id,p.academyCohortYear!])):undefined,
+    matchConditions: { homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: ticketEcon.occupancyPct },
     initialHomeIds:homeLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     initialAwayIds:awayLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
     homeGymLv: home.facilities?.gym.level ?? 1,
@@ -732,10 +705,11 @@ export function createLiveMatch(
     awayGoals: 0,
     homeTactic: homeLineup,
     awayTactic: awayLineup,
+    pairHistory: {home: home.partnerships, away: away.partnerships},
     homePlayers: home.players,
     awayPlayers: away.players,
-    homeStamina: initStam(home.players,neutral?2:0),
-    awayStamina: initStam(away.players, awayTravel),
+    homeStamina: initStam(home.players),
+    awayStamina: initStam(away.players),
     homeRatings: initRatings(home.players),
     awayRatings: initRatings(away.players),
     homeSentOff: [],
@@ -778,7 +752,7 @@ export function createLiveMatch(
       {
         minute: 0,
         type: 'kickoff',
-        text: `${isDerby ? '🔥 CLÁSSICO! ' : ''}Apita o árbitro! ${home.name} x ${away.name} (${compTitle}) — Público: ${sectorReport.totalAttendance.toLocaleString('pt-BR')} torcedores.`,
+        text: `${isDerby ? '🔥 CLÁSSICO! ' : ''}Apita o árbitro! ${home.name} x ${away.name} (${compTitle}) — Público: ${ticketEcon.expectedAttendance.toLocaleString('pt-BR')} torcedores.`,
         zoneX: 50,
         zoneY: 50,
       },
@@ -796,11 +770,9 @@ export function createLiveMatch(
   };
 
   refreshLiveRatings(state);
-  if (!options?.cpuOnly) {
-    state.spatial = initSpatial(state);
-    state.ballCarrierId = null; state.ballCarrierName = '';
-    state.dots = spatialDots(state,state.spatial);
-  }
+  state.spatial = initSpatial(state);
+  state.ballCarrierId = null; state.ballCarrierName = '';
+  state.dots = spatialDots(state,state.spatial);
   return state;
 }
 
@@ -942,7 +914,7 @@ function performAISubstitution(
   if (benchCandidates.length === 0) return null;
 
   const bestSub = benchCandidates.sort(
-    (a, b) => calculateRoleAffinity(b, tiredSlot.roleId) - calculateRoleAffinity(a, tiredSlot.roleId)
+    (a, b) => calculateRoleAffinity(b, tiredSlot.roleId, tiredSlot.x) - calculateRoleAffinity(a, tiredSlot.roleId, tiredSlot.x)
   )[0];
 
   const outPlayer = playerMap.get(tiredSlot.playerId);
@@ -1153,9 +1125,10 @@ function stepLegacyMinute(
       zoneX: 50,
       zoneY: 50,
     });
+    startPairPeriod(state)(1);
     runManagerAI(state, 'home', userClubId);
     runManagerAI(state, 'away', userClubId);
-    if (!options?.skipMicroSteps) state.dots = computeDynamicPitchDots(state);
+    state.dots = computeDynamicPitchDots(state);
     return state;
   } else {
     state.isHalftime = false;
@@ -1166,6 +1139,7 @@ function stepLegacyMinute(
     runManagerAI(state, 'away', userClubId);
   }
 
+  const finishPairs=startPairPeriod(state);
   // Desgaste físico reduzido pela Academia nos últimos 15 minutos!
   const drainTeam = (tactic: TeamTactic, stamina: Record<string, number>, sentOff: string[], gymLv: number, players:Player[]) => {
     const lateShield = state.minute >= 75 ? Math.max(0.65, 1 - gymLv * 0.06) : 1.0;
@@ -1181,7 +1155,7 @@ function stepLegacyMinute(
     for (const s of tactic.slots) {
       if (!s.playerId || sentOff.includes(s.playerId)) continue;
       const p=players.find(p=>p.id===s.playerId);
-      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - .76 * intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
+      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
     }
   };
   drainTeam(state.homeTactic, state.homeStamina, state.homeSentOff, state.homeGymLv,state.homePlayers);
@@ -1196,7 +1170,8 @@ function stepLegacyMinute(
     state.homeAdvantageBonus,
     state.homeGoals < state.awayGoals,
     state.isDerby,
-    state.homePsychLv
+    state.homePsychLv,
+    state.homeManagerStars
   );
   const awayStr = computeTeamStrengths(
     state.awayTactic,
@@ -1206,7 +1181,8 @@ function stepLegacyMinute(
     1.0,
     state.awayGoals < state.homeGoals,
     state.isDerby,
-    state.awayPsychLv
+    state.awayPsychLv,
+    state.awayManagerStars
   );
 
   // Efeito psicológico da coletiva de imprensa (fala do técnico entra em campo!)
@@ -1229,6 +1205,10 @@ function stepLegacyMinute(
   const homeStyle = getTacticStyleProfile(state.homeTactic);
   const awayStyle = getTacticStyleProfile(state.awayTactic);
 
+  // The summary engine models passing by team. Scale by active links, not club reputation.
+  const cohesion = (side:'home'|'away') => (state.activeLinks?.[side]??[]).reduce((n,p)=>n+p.bonus,0)*.0015;
+  homeStr.buildup *= 1 + cohesion('home');
+  awayStr.buildup *= 1 + cohesion('away');
   const prevOwner = state.ballOwnerTeamId;
   const prevWasHome = prevOwner === state.homeClubId;
   const basePossProb =
@@ -1278,18 +1258,18 @@ function stepLegacyMinute(
   const isTurnover = prevOwner !== atkClubId;
   state.ballOwnerTeamId = atkClubId;
 
-  const passCount = Math.max(2,atkStyle.passesPerMin - 2 + Math.floor(rng()*3));
+  const passCount = atkStyle.passesPerMin + Math.floor(rng() * 4);
   const passAcc = Math.min(
     0.94,
     Math.max(
-      0.57,
-      0.59 +
+      0.64,
+      0.74 + cohesion(atkSide) +
         atkStyle.possessionBias * 0.14 +
         (atkStr.buildup / Math.max(1, atkStr.buildup + defStr.pressing)) * 0.22
     )
   );
   atkStats.passesAttempted += passCount;
-  atkStats.passesCompleted += Math.floor(passCount * passAcc + rng());
+  atkStats.passesCompleted += Math.round(passCount * passAcc);
 
   const activeAtk = pickActivePlayers(atkTactic, atkPlayers, atkSentOff);
   const activeDef = pickActivePlayers(defTactic, defPlayers, defSentOff);
@@ -1589,24 +1569,20 @@ function stepLegacyMinute(
 
   // Chance de finalização (exige chegar ao Terço Final/Área — ou chute de longe se "rematar_sempre"!)
   const ratio = (atkStr.attack * atkStr.counterBonus * duelAttackBoost) / Math.max(1, atkStr.attack + defStr.defense);
-  // Each macro possession may end with a run behind the defensive line.
-  const line=defTactic.outOfPossession;
-  const offsideRisk=.077+(line.offsideTrap?.029:0)+(line.defensiveLine==='alta'?.018:line.defensiveLine==='baixa'?-.015:0)+(atkStyle.isDirect?.027:0);
-  const offside=nextStage>=1&&!duelKilledPlay&&rng()<offsideRisk;
-  if(offside){
-    atkStats.offsides=(atkStats.offsides??0)+1;
-    state.attackStage=0; state.ballOwnerTeamId=defClubId;
-    state.events.push({minute:state.minute,type:'buildup',teamId:atkClubId,zoneX:state.ballX,zoneY:state.ballY,text:'Impedimento · '+atkShort});
-  }
-  const canShootInStage = !offside && nextStage >= 1;
-  const stageShotMult = nextStage === 3 ? 2.3 : nextStage === 2 ? 1.85 : atkTactic.inPossession.finalThird==='rematar_sempre'?1.3:atkTactic.inPossession.finalThird==='levar_area'?.60:.94;
+  const canShootInStage =
+    nextStage >= 2 ||
+    (nextStage === 1 && atkTactic.inPossession.finalThird === 'rematar_sempre') ||
+    (forcedShotFromDice && nextStage >= 1);
+  const stageShotMult = nextStage === 3 ? 2.15 : nextStage === 2 ? 1.65 : 0.55;
+  // Better execution creates space. Keep chances for an outmatched side even in a large mismatch.
+  const space = clamp(1 + (atkStr.execution - defStr.execution) * .012, .72, 1.28);
   const shotProb = !canShootInStage
     ? 0
     : duelKilledPlay
     ? 0.03
     : forcedShotFromDice
     ? 0.9
-    : (0.43 + (ratio - 0.5) * 0.36) * stageShotMult;
+    : (0.38 + (ratio - 0.5) * 0.36) * stageShotMult * space;
 
   if (shotProb > 0 && rng() < Math.max(0.02, Math.min(0.92, shotProb))) {
     const shooter = weightedPick(activeAtk, (p) => {
@@ -1622,14 +1598,14 @@ function stepLegacyMinute(
         : shooter;
     const defGk = pickActivePlayers(defTactic, defPlayers, defSentOff, 'GOL')[0] ?? activeDef[0];
 
-    const chanceQuality = .84 * Math.min(
+    const chanceQuality = Math.min(
       0.58,
       Math.max(
         0.04,
-        (nextStage===3?.135:nextStage===2?.065:.003) +
-          (shooter.attributes.finalizacao / 20) * 0.078 +
+        0.11 +
+          (shooter.attributes.finalizacao / 20) * 0.12 +
           (ratio - 0.5) * 0.22 +
-          (atkTactic.inPossession.finalThird === 'levar_area' ? 0.015 : -0.009) +
+          (atkTactic.inPossession.finalThird === 'levar_area' ? 0.04 : -0.02) +
           (rng() - 0.45) * 0.14
       )
     );
@@ -1646,7 +1622,7 @@ function stepLegacyMinute(
     state.lastTickHighlight = true;
     minuteMomentum = (homeHasBall ? 1 : -1) * 78;
 
-    const onTargetProb = Math.min(0.76, 0.24 + (shooter.attributes.finalizacao / 20) * 0.31);
+    const onTargetProb = Math.min(0.76, 0.34 + (shooter.attributes.finalizacao / 20) * 0.32);
     const shotRoll = Math.floor(rng() * 100) + 1;
     const onTargetPct = Math.round(onTargetProb * 100);
     const isOnTarget = shotRoll <= onTargetPct;
@@ -1654,7 +1630,7 @@ function stepLegacyMinute(
     if (isOnTarget) {
       atkStats.shotsOnTarget += 1;
       const gkFactor = defStr.goalkeeping / 75;
-      const goalProb = Math.min(0.72, Math.max(0.025, (chanceQuality * 1.86) / Math.max(0.7, gkFactor)));
+      const goalProb = Math.min(0.72, Math.max(0.08, (chanceQuality * 1.45) / Math.max(0.7, gkFactor)));
       const goalPct = Math.round(goalProb * 100);
       const goalRoll = Math.floor(rng() * 100) + 1;
       const isGoal = goalRoll <= goalPct;
@@ -1749,8 +1725,7 @@ function stepLegacyMinute(
   state.momentumHistory = [...state.momentumHistory.slice(-44), minuteMomentum];
 
   if (state.minute >= 90) {
-    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
-    if (isKnockout && needsShootout(state)) {
+    if (state.competition === 'cup' && state.homeGoals === state.awayGoals) {
       state.needsPenalties = true;
       state.finished = false;
       state.phaseLabel = '⚖️ Empate no mata-mata! Vamos para a DISPUTA DE PÊNALTIS!';
@@ -1788,7 +1763,7 @@ function stepLegacyMinute(
     }
   }
 
-  if (!options?.skipMicroSteps) state.dots = computeDynamicPitchDots(state, microSteps.length);
+  if (!options?.skipMicroSteps || state.finished || state.needsPenalties) state.dots = computeDynamicPitchDots(state, microSteps.length);
   if (!options?.skipMicroSteps) {
     microSteps.push({
       ballFromX: state.ballFromX,
@@ -1804,6 +1779,7 @@ function stepLegacyMinute(
     });
     state.microSteps = microSteps;
   }
+  finishPairs(1);
   return state;
 }
 
@@ -1837,97 +1813,27 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
   state.minute++;
   if([30,55,62,70,76,82].includes(state.minute)){runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);}
   playSpatialMinute(state,!options?.skipMicroSteps,options?.edits);
-  // Finalize any 10-minute timed tactical order once its window closes or at 90'
-  for (const side of ['home', 'away'] as const) {
-    const timed = state.timedOrder?.[side];
-    if (timed && (state.minute >= timed.expiresMinute || state.minute >= 90)) {
-      const st = side === 'home' ? state.homeStats : state.awayStats;
-      const stamVals = Object.values(side === 'home' ? state.homeStamina : state.awayStamina);
-      const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 70;
-      const from=timed.startedMinute, duration=state.minute-from;
-      const marks=(state.marks??[]).filter(x=>x.side===side);
-      const count=(type:'loss'|'shot'|'switch',end:number)=>marks.filter(x=>x.kind===type&&x.minute>end-duration&&x.minute<=end).length;
-      state.timedOrderReport = {
-        ...state.timedOrderReport,
-        [side]: {
-          orderLabel: timed.label,
-          minuteWindow: `${from}'–${state.minute}'`,baseline:Math.min(from,duration),
-          beforeErrors: count('loss',from),afterErrors:count('loss',state.minute),
-          beforeChances: count('shot',from),afterChances:count('shot',state.minute),
-          beforeSwitches:count('switch',from),weakSideReceptionsGain:count('switch',state.minute),
-          staminaCost: Math.max(0, Math.round(timed.beforeAvgStamina - avgStam)),
-        },
-      };
-      delete state.timedOrder![side];
-    }
-  }
   if(state.minute===45){
     state.isHalftime=true;state.assistantTip=buildAssistantHalftimeTip(state,userClubId);
     state.events.push({minute:45,type:'halftime',text:`Intervalo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:45,kind:'halftime',title:'INTERVALO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#F59E0B'};
     runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);
   }
-  if(state.minute>=90){
-    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
-    state.needsPenalties=isKnockout&&needsShootout(state);
-    state.finished=!state.needsPenalties;
+  if(state.minute>=90){state.needsPenalties=state.competition==='cup'&&state.homeGoals===state.awayGoals;state.finished=!state.needsPenalties;
     state.events.push({minute:90,type:'fulltime',text:state.needsPenalties?'Empate: disputa de pênaltis':`Fim de jogo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:90,kind:'fulltime',title:state.needsPenalties?'PÊNALTIS':'FIM DE JOGO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#10B981'};
   }
   return state;
 }
 
-export function needsShootout(state: Pick<LiveMatchState,'homeGoals'|'awayGoals'|'cupLeg'|'priorHome'|'priorAway'>){
-  return state.cupLeg!==1 && state.homeGoals+(state.priorHome??0)===state.awayGoals+(state.priorAway??0);
-}
-
 function penaltyAudit(state:LiveMatchState|undefined,side:'home'|'away',trace:ProbabilityTrace,roll:number,scored:boolean,taker?:Player,keeper?:Player){
   if(!state?.auditEntries)return;
   state.auditEntries.push({id:(state.auditEntries.at(-1)?.id??0)+1,minute:90,second:0,teamSide:side,kind:'shot',actorId:taker?.id,actorName:taker?.name,targetId:keeper?.id,targetName:keeper?.name,defenders:keeper?[{id:keeper.id,name:keeper.name}]:[],zone:'Grande área',...trace,roll,outcome:scored?'gol':'pênalti perdido',summary:`Pênalti${taker?' de '+taker.name:''}: ${scored?'converteu':'perdeu'}`,rule:'Disputa de pênaltis; sorteio contínuo menor que a chance final.'});
 }
-export function penaltyGroup(match:LiveMatchState,side:'home'|'away',selectedTakerIds:string[]=[]): { takers: Player[]; gk: Player } {
-    const tactic = side === 'home' ? match.homeTactic : match.awayTactic;
-    const players = side === 'home' ? match.homePlayers : match.awayPlayers;
-    const sentOff = side === 'home' ? match.homeSentOff : match.awaySentOff;
-    const onIds = new Set(
-      tactic.slots.map((s) => s.playerId).filter((id): id is string => Boolean(id && !sentOff.includes(id)))
-    );
-    const active = players.filter((p) => onIds.has(p.id));
-    const keeper = tactic.slots.find(s => s.macroHint === 'GOL')?.playerId;
-    const gk = active.find(p => p.id === keeper) ?? active.find(p => p.macroPosition === 'GOL') ?? active[0] ?? players[0];
-
-    if (!active.length) return { takers: [gk], gk };
-    if (selectedTakerIds.length > 0) {
-      const chosen = selectedTakerIds
-        .map((id) => active.find((p) => p.id === id))
-        .filter((p): p is Player => Boolean(p));
-      const rest = active
-        .filter((p) => !selectedTakerIds.includes(p.id))
-        .sort((a, b) => b.attributes.finalizacao - a.attributes.finalizacao);
-      return { takers: [...chosen, ...rest], gk };
-    }
-
-    const sorted = [...active].sort(
-      (a, b) => b.attributes.finalizacao + b.attributes.decisoes - (a.attributes.finalizacao + a.attributes.decisoes)
-    );
-    const first=sorted.find(p=>p.id===tactic.setPieces.penaltyTakerId);return { takers: first?[first,...sorted.filter(p=>p.id!==first.id)]:sorted, gk };
-  };
-
-export function shootoutDecided(hTaken:number,aTaken:number,hScore:number,aScore:number){
-  if(hTaken<=5 && aTaken<=5) return hScore>aScore+5-aTaken || aScore>hScore+5-hTaken;
-  return hTaken===aTaken && hScore!==aScore;
-}
-
-export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: number, rng:()=>number=Math.random, audit?:{state:LiveMatchState;side:'home'|'away';studiedByKeeper?:boolean}): boolean {
+export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: number, rng:()=>number=Math.random, audit?:{state:LiveMatchState;side:'home'|'away'}): boolean {
   const pers = PERSONALITIES[taker.personality];
-  const studied = Boolean(audit?.studiedByKeeper);
-  const prep=audit?.state?.matchPrep;
-  const trained=audit?.side==='home'
-    ? prep?.homeExtraFocus==='penaltis' && prep.homeExtraSpecialists.includes(taker.id)
-    : prep?.awayExtraFocus==='penaltis' && prep.awayExtraSpecialists.includes(taker.id);
-  const modifiers=[{label:'Treino extra de pênaltis',deltaPct:trained?3.2:0},{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
+  const modifiers=[{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
   const trace=probabilityTrace(72,modifiers,42,94), roll=rng()*100, scored=roll<trace.finalPct;
-  if(audit?.state) (audit.state.shootoutKicks??=[]).push({side:audit.side,playerId:taker.id,scored});
   if(audit)penaltyAudit(audit.state,audit.side,trace,roll,scored,taker,goalkeeper);
   return scored;
 }
@@ -1936,27 +1842,26 @@ export function simulateFullMatchFast(
   fixture: Fixture,
   home: Club,
   away: Club,
-  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave }
+  options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number }
 ): LiveMatchState {
-  const cpuOnly = !options?.userClubId;
-  const state = createLiveMatch(fixture, home, away, cpuOnly ? { ...options, cpuOnly: true } : options);
+  const state = createLiveMatch(fixture, home, away, options);
   // CPU-only matches retain the inexpensive macro approximation; the watched match never switches to this path.
-  if (cpuOnly) { delete state.spatial; }
+  if(!options?.userClubId){delete state.spatial;state.dots=computeDynamicPitchDots(state);}
   while (!state.finished && !state.needsPenalties) {
     if(options?.userClubId)stepMatchMinute(state,options.userClubId,{skipMicroSteps:true});else stepLegacyMinute(state, null, { skipMicroSteps: true });
   }
   if (state.needsPenalties) {
-    const homeGroup=penaltyGroup(state,'home'), awayGroup=penaltyGroup(state,'away');
-    let pH=0,pA=0;
-    for(let i=0;;i++){
-      const h=homeGroup.takers[i%homeGroup.takers.length];
-      const a=awayGroup.takers[i%awayGroup.takers.length];
-      if(resolvePenaltyKick(h,awayGroup.gk,state.homeStamina[h.id]??75,
-        createSeededRng(state.rngSeed+100003+i*31),{state,side:'home',studiedByKeeper:state.matchPrep?.awayStudiedTakers.includes(h.id)}))pH++;
-      if(shootoutDecided(i+1,i,pH,pA))break;
-      if(resolvePenaltyKick(a,homeGroup.gk,state.awayStamina[a.id]??75,
-        createSeededRng(state.rngSeed+200003+i*31),{state,side:'away',studiedByKeeper:state.matchPrep?.homeStudiedTakers.includes(a.id)}))pA++;
-      if(shootoutDecided(i+1,i+1,pH,pA))break;
+    const rng=createSeededRng(state.rngSeed+110901);
+    let pH = 0;
+    let pA = 0;
+    const kick=(side:'home'|'away',chance:number)=>{const roll=rng()*100,scored=roll<chance;penaltyAudit(state,side,probabilityTrace(chance,[]),roll,scored);return scored;};
+    for (let i = 0; i < 5; i++) {
+      if (kick('home',76)) pH++;
+      if (kick('away',76)) pA++;
+    }
+    while (pH === pA) {
+      if (kick('home',75)) pH++;
+      if (kick('away',75)) pA++;
     }
     state.penaltyHome = pH;
     state.penaltyAway = pA;

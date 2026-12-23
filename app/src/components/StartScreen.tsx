@@ -1,3 +1,4 @@
+import { nationalPacks } from '../engine/nationalLeagues';
 import { FolderOpen, History } from 'lucide-react';
 import { CheckpointView } from './CheckpointView';
 import { ChangelogView } from './ChangelogView';
@@ -43,11 +44,10 @@ import {
 } from '../engine/characterDNA';
 import {
   buildClubsFromCommunityPack,
+  createDefaultClubs,
   OFFICIAL_DEFAULT_PACK_META,
-  packHasDivisions,
 } from '../engine/database';
 import { calculateStandings, DEFAULT_MANAGER_AVATAR, formatBrDate } from '../engine/seasonEngine';
-import { getDivisionPreviewClubs, type DivisionId } from '../engine/worldDivisions';
 import type {
   AvatarConfig,
   CommunityPackData,
@@ -73,9 +73,8 @@ interface StartScreenProps {
     managerAvatar: AvatarConfig;
     userClubId: string;
     customPack?: CommunityPackData | null;
-    startingDivision?: DivisionId;
   }) => void;
-  onImportPack: (pack: CommunityPackData) => void | boolean | Promise<boolean>;
+  onImportPack: (pack: CommunityPackData) => void | boolean;
 }
 
 type CreatorTab = 'rosto' | 'cabelo' | 'oculos' | 'traje';
@@ -105,27 +104,24 @@ export const StartScreen: React.FC<StartScreenProps> = ({
   const [creatorAnim, setCreatorAnim] = useState<AvatarAnimationMode>('idle');
   const [randSeed, setRandSeed] = useState(42);
 
+  const careerPacks = useMemo(() => [...nationalPacks, ...communityPacks], [communityPacks]);
   const [selectedPackId, setSelectedPackId] = useState<string>(OFFICIAL_DEFAULT_PACK_META.id);
-  const [startingDivision, setStartingDivision] = useState<DivisionId>('A');
 
   const selectedPack = useMemo(
-    () => communityPacks.find((p) => p.meta.id === selectedPackId) ?? null,
-    [communityPacks, selectedPackId]
-  );
-
-  const supportsDivisions = useMemo(
-    () => !selectedPack || packHasDivisions(selectedPack),
-    [selectedPack]
+    () => careerPacks.find((p) => p.meta.id === selectedPackId) ?? null,
+    [careerPacks, selectedPackId]
   );
 
   const previewClubs = useMemo(
-    () => (supportsDivisions ? getDivisionPreviewClubs(startingDivision, selectedPack) : buildClubsFromCommunityPack(selectedPack!)),
-    [supportsDivisions, selectedPack, startingDivision]
+    () => (selectedPack ? buildClubsFromCommunityPack(selectedPack) : createDefaultClubs()),
+    [selectedPack]
   );
 
   const [clubSearch, setClubSearch] = useState('');
   const [selectedClubId, setSelectedClubId] = useState<string>(previewClubs[0]?.id ?? '');
   const activeClub = previewClubs.find((c) => c.id === selectedClubId) ?? previewClubs[0];
+  const selectedStarters = activeClub?.players.filter(p => activeClub.tactic.slots.some(slot => slot.playerId === p.id)) ?? [];
+  const startingOverall = selectedStarters.length ? Math.round(selectedStarters.reduce((sum,p) => sum + p.overall, 0) / selectedStarters.length) : null;
   const activeBrand = useMemo(() => clubToBrandInfo(activeClub), [activeClub]);
   const filteredClubs = useMemo(() => {
     const normalize = (value: string) => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -243,18 +239,14 @@ export const StartScreen: React.FC<StartScreenProps> = ({
             <span>Banco de dados</span>
             <select value={selectedPackId} onChange={(e) => {
               const id = e.target.value;
-              const pack = communityPacks.find((p) => p.meta.id === id) ?? null;
-              const nextDiv: DivisionId = 'A';
-              const clubs = !pack || packHasDivisions(pack)
-                ? getDivisionPreviewClubs(nextDiv, pack)
-                : buildClubsFromCommunityPack(pack);
+              const pack = careerPacks.find((p) => p.meta.id === id);
+
               setSelectedPackId(id);
-              setStartingDivision(nextDiv);
-              setSelectedClubId(clubs[0]?.id ?? '');
+              setSelectedClubId(pack?.clubs[0]?.id ?? '');
               setClubSearch('');
             }}>
               <option value={OFFICIAL_DEFAULT_PACK_META.id}>{OFFICIAL_DEFAULT_PACK_META.name}</option>
-              {communityPacks.map((pack) => <option key={pack.meta.id} value={pack.meta.id}>{pack.meta.name}</option>)}
+              {careerPacks.map((pack) => <option key={pack.meta.id} value={pack.meta.id}>{pack.meta.name}</option>)}
             </select>
           </label>
         </header>
@@ -262,28 +254,6 @@ export const StartScreen: React.FC<StartScreenProps> = ({
           <section className="career-club-browser" aria-label="Clubes disponíveis">
             <div className="career-list-toolbar">
               <span>{filteredClubs.length} {filteredClubs.length === 1 ? 'clube' : 'clubes'}</span>
-              {supportsDivisions && (
-                <div className="flex items-center gap-1" role="group" aria-label="Escolher divisão">
-                  {(['A', 'B', 'C'] as const).map(div => (
-                    <button
-                      key={div}
-                      type="button"
-                      onClick={() => {
-                        setStartingDivision(div);
-                        const nextList = getDivisionPreviewClubs(div, selectedPack);
-                        setSelectedClubId(nextList[0]?.id ?? '');
-                      }}
-                      className={`px-2 py-0.5 rounded text-[11px] font-black cursor-pointer ${
-                        startingDivision === div
-                          ? 'bg-emerald-500 text-slate-950'
-                          : 'bg-slate-800 text-slate-300 border border-slate-700'
-                      }`}
-                    >
-                      Série {div}
-                    </button>
-                  ))}
-                </div>
-              )}
               <label className="career-search">
                 <Search size={16} aria-hidden="true" />
                 <input type="search" aria-label="Buscar clube ou cidade" placeholder="Buscar clube" value={clubSearch} onChange={(e) => setClubSearch(e.target.value)} />
@@ -313,7 +283,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 <span className="career-eyebrow">CLUBE SELECIONADO</span>
                 <div className="career-detail-identity">
                   <ClubBadge club={activeClub} size={48} />
-                  <div><h2>{activeClub.name}</h2><p>{activeClub.city}</p></div>
+                  <div><h2>{activeClub.name}</h2><p>{activeClub.city}{startingOverall != null && ` · Titulares ${startingOverall} OVR`}</p></div>
                 </div>
                 <dl className="career-detail-stats">
                   <div><dt>Reputação</dt><dd>{activeClub.reputation}/100</dd></div>
@@ -327,7 +297,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 <button type="button" className="career-confirm" onClick={() => { if (!validateName()) return; onStartNewSave({
                   managerName: managerName.trim(), managerNationality, managerLevel,
                   managerAvatar: { ...avatar, accentColor: activeClub.primaryColor },
-                  userClubId: activeClub.id, customPack: selectedPack, startingDivision: supportsDivisions ? startingDivision : 'A',
+                  userClubId: activeClub.id, customPack: selectedPack,
                 }); }}>Assumir clube <ChevronRight size={18} aria-hidden="true" /></button>
                 <span>Próximo: reunião com a diretoria</span>
               </div>
@@ -435,7 +405,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
                 Mods e bases
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">
-                {communityPacks.length + 1}
+                {careerPacks.length + 1}
               </span>
             </button>
             <button type="button" onClick={()=>setStep('changelog')} aria-pressed={step==='changelog'} className="w-full flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-bold text-slate-300 hover:bg-slate-800"><History size={16}/>Atualizações</button>

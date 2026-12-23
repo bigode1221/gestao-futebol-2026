@@ -1,20 +1,16 @@
-# Gestão de Futebol 26 · Web 0.29.0
+# Gestão de Futebol 26 · Versão de teste 0.22.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste da versão anterior](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [Baixar o APK de teste](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
 
-O código-fonte fica em [app](app). Na versão web, a cidade reage à campanha. Em **Início → Bastidores**, o capitão ajuda a mediar disputas. A tradição do clube aparece em **Perfil & Diretoria**. Nas partidas, **Mais → Torcida** ajusta o volume. O relatório tático permite rever lances de uma ordem temporária.
+Esta é a versão de testes da partida 3D, do mercado e do orçamento. No navegador, comece uma nova carreira. Os saves da [edição web 0.29.0](https://github.com/bigode1221/gestao-futebol-2026/tree/5a72ed45d7a34b62226767cc510eb910d3e72d66) ficam separados neste dispositivo.
 
-A janela fechada permite negociar uma compra nacional à vista. O contrato reserva dinheiro e vaga até a apresentação. O jogador permanece no clube de origem durante a espera.
+## O que testar
 
-[Ver a galeria](https://bigode1221.github.io/gestao-futebol-2026/index.html?cenas=viagem) · [A camisa antiga](https://bigode1221.github.io/gestao-futebol-2026/index.html?cenas=viagem#15)
+- No modo **3D → TV automática → 1× Dinâmico**, confira a saída do goleiro sob pressão, as disputas de rebote, os chutes no mano a mano e os cartões.
+- Em **Transferências**, teste ofertas de outras divisões e a lista de observação.
+- Em **Orçamentos**, acompanhe o saldo previsto depois de uma contratação.
 
-## Continuar o desenvolvimento
-
-Consulte a [ordem de desenvolvimento](PLANO_SEMANA_DO_TECNICO.md#ordem-de-desenvolvimento). Preserve os saves e teste com as cenas completas, reduzidas e desligadas.
-
-- [Motor de jogo](app/src/engine) e [interface](app/src/components)
-- [Cenas](app/src/engine/cutscene) e [prévia](previa.png)
-- [Testes](app/tests)
+O código está em [app](app). Consulte os [testes](app/tests) e o [histórico da versão](app/src/engine/changelog.ts).
 
 ## Rodar com Node.js 22
 

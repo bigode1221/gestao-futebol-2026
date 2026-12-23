@@ -27,6 +27,12 @@ export function ensureClubShirtNumbers<T extends Pick<Club, 'players'>>(club: T)
   return club;
 }
 
+// Each age group has its own numbering. A promoted player may need a new number.
+export function ensureAcademyShirtNumbers(club:Club) {
+  for (const players of [club.youthSub18,club.youthSub20])
+    if (players) ensureClubShirtNumbers({players});
+}
+
 export function changeShirtNumber(club: Club, playerId: string, number: number): Club {
   const player = club.players.find(p => p.id === playerId);
   if (!player || !validShirtNumber(number)) return club;

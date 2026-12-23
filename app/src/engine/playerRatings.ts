@@ -6,7 +6,7 @@ export const STARTING_RATING = 6.5;
 
 type RatingRole = 'keeper' | 'centreBack' | 'fullBack' | 'midfielder' | 'forward';
 type RatingAction = 'save' | 'tackle' | 'intercept' | 'clearance' | 'block' | 'cross' | 'assist' | 'keyPass' |
-  'goal' | 'conceded' | 'pass' | 'progressivePass' | 'badPass' | 'dangerousLoss' | 'beaten' | 'foul' |
+  'goal' | 'conceded' | 'pass' | 'progressivePass' | 'poorControl' | 'badPass' | 'dangerousLoss' | 'beaten' | 'foul' |
   'penalty' | 'target' | 'miss' | 'bigMiss' | 'dribble' | 'offside' | 'yellow' | 'red';
 export type RatingSnapshot = { values: Record<string, number>; previous: Record<string, number>; minute: number };
 
@@ -23,6 +23,7 @@ const weights: Record<RatingAction, [number, number, number, number, number]> = 
   assist: [.55, .55, .55, .55, .55], keyPass: [.07, .12, .18, .30, .22],
   goal: [.85, .80, .80, .75, .85], conceded: [-.30, -.18, -.12, 0, 0],
   pass: [.018, .004, .004, .009, .005], progressivePass: [.027, .012, .035, .029, .019],
+  poorControl: [-.07, -.06, -.06, -.06, -.06],
   badPass: [-.07, -.044, -.08, -.08, -.06], dangerousLoss: [-.19, -.19, -.17, -.18, -.12],
   beaten: [0, -.15, -.14, -.06, -.025], foul: [-.08, -.11, -.09, -.12, -.07],
   penalty: [-.70, -.70, -.70, -.70, -.70], target: [.10, .14, .14, .15, .18],

@@ -1,6 +1,4 @@
-import { drawMatchBall } from '../engine/venue/ball';
-import { broadcastCamera, type Tracking, type MatchView } from '../engine/venue/broadcast';
-import { coaches } from '../engine/venue/touchline';
+import { ballMarker, broadcastCamera, crowdResponse, type Tracking, type MatchView } from '../engine/venue/broadcast';
 import { flags } from '../engine/venue/supporters';
 import { cityMotion } from '../engine/venue/city';
 import { useEffect, useMemo, useRef } from 'react';
@@ -14,7 +12,7 @@ import { venueFocus, venueMesh, venuePoints, type VenuePlan } from '../engine/ve
 import type { PitchPlayback } from './SpatialPitch';
 
 type Label = { key:string; at:V3; text:string; detail?:string; tone?:string; select?:boolean; shirt?:boolean };
-type Frame = { eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; actors?:(matrix:Float32Array)=>Float32Array; ball?:V3; trail?:V3; cheer?:number; home?:string; away?:string };
+type Frame = { eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; ball?:V3; saving?:boolean; cheer?:number; home?:string; away?:string };
 type Dimensions = { width:number; height:number; ambientTime:number; time:number };
 type ViewportProps = {
   label:string; cameraFocus?:string; light:CampusLight; world:Float32Array; revision:unknown; ambient?:boolean; clock?:React.RefObject<PitchPlayback|null>;
@@ -62,10 +60,17 @@ function VenueViewport(props:ViewportProps){
       try{
         const scene=p.frame({width,height,ambientTime:ambience,time:now/1000});
         const matrix=cameraMatrix(scene.eye,scene.target,width/height,scene.fov);
-        renderer.draw(matrix,p.world,scene.actors?.(matrix)??scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away);
+        renderer.draw(matrix,p.world,scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away);
         labels.setTransform(scaling,0,0,scaling,0,0);
         labels.clearRect(0,0,width,height);
-        if(scene.ball)drawMatchBall(labels,matrix,scene.ball,width,height,scene.fov,reduce.matches?undefined:scene.trail);
+        // A borda continua visível contra as luvas do goleiro.
+        const ball=scene.ball&&project(matrix,scene.ball,width,height);
+        const marker=ball&&ballMarker(height,ball.depth,scene.fov,!!scene.saving);
+        if(ball&&marker){
+          labels.beginPath();labels.arc(ball.x,ball.y,marker.radius,0,2*Math.PI);
+          labels.lineWidth=1.15;labels.strokeStyle='#102a29';labels.stroke();
+          if(marker.fill){labels.fillStyle='#fffef4';labels.fill();}
+        }
         const positions=scene.labels.flatMap(marker=>{
           const at=project(matrix,marker.at,width,height);
           return at?[{...at,...marker}]:[];
@@ -179,9 +184,10 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
   view:MatchView;selectedId:string;onSelect?:(id:string)=>void;onUnavailable:()=>void;
 }){
   const tracking=useRef<Tracking|null>(null);
+  const crowd=useRef({time:0,value:0});
   const score=useRef({home:match.homeGoals,away:match.awayGoals,start:-10,side:0});
   const attendance=match.matchConditions?.occupancy??Math.round((match.attendance??0)/Math.max(1,plan.capacity)*100);
-  const world=useMemo(()=>{try{return venueMesh(plan,light,attendance,true,match.awayColor);}catch{return null;}},[plan,light,attendance,match.awayColor]);
+  const world=useMemo(()=>{try{return venueMesh(plan,light,attendance,true);}catch{return null;}},[plan,light,attendance]);
   useEffect(()=>{if(!world)onUnavailable();},[world,onUnavailable]);
   const {homePlayers,awayPlayers}=match;
   const looks=useMemo(()=>matchLooks({homePlayers,awayPlayers}),[homePlayers,awayPlayers]);
@@ -196,35 +202,34 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
         last.start=ambientTime;
         last.home=match.homeGoals;last.away=match.awayGoals;
       }
-      const cheer=ambientTime>0?last.side*Math.max(0,Math.min(1,(last.start+6-ambientTime)/2)):0;
+      const scene=readMatchScene(match,playback.current);
+      const response=crowdResponse(crowd.current.value,scene.danger,ambientTime-crowd.current.time);
+      crowd.current={time:ambientTime,value:response};
+      const celebrationLevel=ambientTime>0?last.side*Math.max(0,Math.min(1,(last.start+6-ambientTime)/2)):0;
+      const cheer=Math.abs(celebrationLevel)>Math.abs(response)?celebrationLevel:response;
       const extras=new Mesh();
       flags(extras,ambientTime,cheer,plan.primary,match.awayColor,attendance);
-      const scene=readMatchScene(match,playback.current,looks);
       const run=celebration?.current;
       const shot=run&&celebrate(scene,run,width/height);
       if(shot||view!=='tv')tracking.current=null;
-      if(shot)return {...shot,labels:[],dynamic:actorMesh(scene,home,away,looks,extras,light),
+      if(shot)return {...shot,labels:[],dynamic:actorMesh(scene,home,away,looks,extras),
         cheer:run.goal.teamSide==='home'?1:-1,home:plan.primary,away:match.awayColor};
-      coaches(extras,scene.ball,scene.time,home,away);
       const key=scene.carrier||selectedId;
-      const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current):null;
+      const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current,scene.danger):null;
       tracking.current=tv?.state??null;
-      const opposite=view==='opposite';
-      const follow=view!=='arena', close=view==='close'||opposite;
-      const actionX=follow?scene.ball[0]*(close?1:.81):0;
-      const actionZ=follow?scene.ball[2]*(close?1:.60):0;
-      const target:V3=[actionX,close?Math.max(.85,scene.ball[1]*.65):0,actionZ];
+      const follow=view!=='arena', close=view==='close';
+      const actionX=follow?scene.ball[0]*(close?.96:.81):0;
+      const actionZ=follow?scene.ball[2]*(close?.86:.60):0;
+      const target:V3=[actionX,close?.7:0,actionZ];
       const narrow=Math.max(1,1.24/(width/height));
-      // A câmera próxima mantém o lado da transmissão ao cruzar a lateral.
-      const sideDistance=Math.min(13*narrow,40-(opposite?-actionZ:actionZ));
-      const eye:V3=close?[Math.min(55,actionX+6),Math.hypot(7.5*narrow,13*narrow-sideDistance),actionZ+(opposite?-sideDistance:sideDistance)]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
+      const side=close&&actionZ>11?-1:1;
+      const eye:V3=close?[Math.min(56,actionX+12),15*narrow,actionZ+side*23*narrow]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
       return {
-        target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,trail:scene.trail,fov:tv?.fov??(follow&&!close?48:49),
-        actors:matrix=>actorMesh(scene,home,away,looks,extras,light,matrix),
+        target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,saving:scene.people.some(p=>p.grip || p.action?.kind==='save'),fov:tv?.fov??(follow&&!close?48:49),dynamic:actorMesh(scene,home,away,looks,extras),
         cheer,home:plan.primary,away:match.awayColor,
         labels:[
           ...scene.people.map(p=>({
-            key:p.id, at:[p.x,(looks.get(p.id)?.stature??1.8)+.18+(p.jump??0),p.z] as V3,
+            key:p.id, at:[p.x,(looks.get(p.id)?.stature??1.8)+.18,p.z] as V3,
             shirt:true,text:p.id===key&&p.number?String(p.number):'',
             tone:p.team==='official'?'#edef77':p.id===scene.carrier?'#f9ce6a':'#a4dade',
             select:p.team!=='official',

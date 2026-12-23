@@ -1,0 +1,18 @@
+import assert from 'node:assert/strict';
+import {blasts,matchSignal} from '../src/engine/matchAudio';
+import {broadcastCue} from '../src/engine/matchTiming';
+const p={id:'6',name:'Rafael Costa',shirtNumber:6};
+const signal=(types:string[],penalty=false)=>matchSignal(types.map(type=>({type,playerId:'6',text:'Falta de Rafael Costa'})) as any,penalty,[p as any]);
+assert.equal(signal([]),undefined);
+assert.equal(signal(['buildup'])?.whistle,'short');
+assert.equal(signal(['buildup','yellow'])?.whistle,'short');
+assert.equal(signal(['buildup','yellow'],true)?.whistle,'long');
+assert.equal(signal(['buildup','red'])?.whistle,'long');
+const second=signal(['buildup','yellow','red'])!;
+assert.equal(second.whistle,'long');
+assert.deepEqual(second.card,{color:'second',name:p.name,number:6});
+for(const v of ['normal','rapido','ultra'] as const)assert.equal(broadcastCue([{}, {signal:second}] as any,1,v)?.length,1);
+assert.equal(blasts('short').length,1);
+assert.equal(blasts('long').length,1);
+assert.equal(blasts('end').length,2);
+console.log('OK falta, pênalti, amarelo, expulsão, dois apitos finais e 3 velocidades.');

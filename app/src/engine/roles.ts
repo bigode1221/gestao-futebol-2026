@@ -1,3 +1,4 @@
+import { matchAttributes } from './matchSkills';
 import type { MacroPosition, Player, PlayerAttributes, RoleId } from './types';
 
 export interface RoleDefinition {
@@ -209,40 +210,131 @@ export function getRolesForMacro(macro: MacroPosition): RoleDefinition[] {
   return ROLE_LIST.filter((r) => r.macroPosition === macro);
 }
 
-/**
- * Calcula a afinidade real (0..100%) de QUALQUER jogador para QUALQUER função,
- * refletindo o futebol moderno: sem travar em posições rígidas, mas recompensando
- * atributos adequados e setor compatível.
- */
-export function calculateRoleAffinity(player: Player, roleId: RoleId): number {
-  const role = ROLES[roleId];
-  let weighted = 0;
-  let totalWeight = 0;
+type Side = NonNullable<Player['preferredSide']>;
+type Wing = 'Esquerda' | 'Direita';
+const wideRoles: RoleId[] = ['fb_classic','wb_attack','ifb_inverted','wg_classic','wg_inverted'];
+const inverted = (id:RoleId) => id === 'ifb_inverted' || id === 'wg_inverted';
 
-  for (const [attr, weight] of Object.entries(role.weights)) {
-    const val = player.attributes[attr as keyof PlayerAttributes] ?? 10;
-    weighted += (val / 20) * (weight ?? 0);
-    totalWeight += weight ?? 0;
-  }
+function originWing(p:Player):Wing {
+  if (p.preferredSide === 'Esquerda' || p.preferredSide === 'Direita') return p.preferredSide;
+  const leftFoot = p.preferredFoot === 'Ambidestro' ? p.faceSeed % 2 === 0 : p.preferredFoot === 'Esquerdo';
+  return leftFoot !== inverted(p.naturalRole) ? 'Esquerda' : 'Direita';
+}
 
-  let score = totalWeight > 0 ? (weighted / totalWeight) * 100 : 50;
+export function validFootProfile(p:{preferredFoot?:unknown; weakFoot?:unknown; preferredSide?:unknown}) {
+  return (p.preferredFoot == null || ['Direito','Esquerdo','Ambidestro'].some(f=>f===p.preferredFoot))
+    && (p.weakFoot == null || (typeof p.weakFoot==='number' && Number.isInteger(p.weakFoot) && p.weakFoot>=1 && p.weakFoot<=20))
+    && (p.preferredSide == null || ['Centro','Ambos','Esquerda','Direita'].some(side=>side===p.preferredSide));
+}
 
-  // Compatibilidade de macro-posição (goleiro fora do gol ou linha no gol sofre penalidade real)
-  if (player.macroPosition === role.macroPosition) {
-    score = Math.min(100, score * 1.08 + (player.naturalRole === roleId ? 7 : 0));
-  } else if (player.macroPosition === 'GOL' || role.macroPosition === 'GOL') {
-    score *= 0.28;
+// No extra RNG draws when creating squads or opening an old career.
+export function ensureFootProfile(p:Player):Player {
+  const seed = Math.abs(p.faceSeed || 0);
+  p.preferredFoot ??= seed % 4 === 0 ? 'Esquerdo' : 'Direito';
+  p.weakFoot ??= p.preferredFoot === 'Ambidestro' ? 20 : 7 + seed % 9;
+  p.preferredSide ??= !wideRoles.includes(p.naturalRole) ? 'Centro'
+    : p.preferredFoot === 'Ambidestro' ? 'Ambos' : originWing(p);
+  return p;
+}
+
+export function positionLabel(p:Player):string {
+  const id = p.naturalRole;
+  if (p.macroPosition === 'GOL') return 'GOL';
+  if (p.preferredSide === 'Ambos' && wideRoles.includes(id)) return id.startsWith('wg_') ? 'ATA · PE/PD' : 'DEF · LE/LD';
+  const left = originWing(p) === 'Esquerda';
+  const pos = id.startsWith('cb_') ? 'ZAG' : id.startsWith('dm_') ? 'VOL'
+    : id.startsWith('cm_') ? 'MC' : id.startsWith('am_') ? 'MAT'
+    : id.startsWith('st_') ? 'CA' : id.startsWith('wg_') ? (left ? 'PE' : 'PD') : (left ? 'LE' : 'LD');
+  return p.macroPosition + ' · ' + pos;
+}
+
+export const footGap = (p:Player) => p.preferredFoot === 'Ambidestro' ? 0
+  : Math.max(0,Math.min(1,(20 - (p.weakFoot ?? 11))/19));
+
+export function footLabel(p: Player):string {
+  const side = p.preferredSide ?? (wideRoles.includes(p.naturalRole) ? originWing(p) : 'Centro');
+  const foot = p.preferredFoot === 'Ambidestro' ? 'Ambidestro' :
+    (p.preferredFoot === 'Direito' ? 'Destro · Pé esquerdo ' : 'Canhoto · Pé direito ') + (p.weakFoot ?? 11) + '/20';
+  return foot + ' · ' + (side === 'Ambos' ? 'Ambos os lados' : side);
+}
+
+function wingFor(p:Player, role:RoleId, x?:number):Wing | undefined {
+  if (!wideRoles.includes(role) || x === 50) return;
+  return x == null ? originWing(p) : x < 50 ? 'Esquerda' : 'Direita';
+}
+function sideFit(p:Player, role:RoleId, side:Wing) {
+  const habit:Side = p.preferredSide ?? (wideRoles.includes(p.naturalRole) ? originWing(p) : 'Centro');
+  const familiar = habit === 'Ambos' || habit === side;
+  const useLeft = (side === 'Esquerda') !== inverted(role);
+  const strong = (p.preferredFoot === 'Esquerdo') === useLeft;
+  const gap = footGap(p);
+  const change = (strong ? 2 : -11) * gap + (familiar ? 1 : habit === 'Centro' ? 0 : -3 * gap);
+  return {change, familiar, useLeft, strong};
+}
+
+function skill(p:Player, key:keyof PlayerAttributes) {
+  return key === 'primeiroToque' ? matchAttributes(p.attributes).primeiroToque : p.attributes[key] ?? 10;
+}
+
+// The ball-playing centre-back needs first touch in addition to passing.
+// Keep player generation weights unchanged for existing seeded competitions.
+const fitWeights = (role:RoleId):RoleDefinition['weights'] => role === 'cb_ball_playing'
+  ? {passe:.24,primeiroToque:.22,visao:.16,marcacao:.2,decisoes:.18} : ROLES[role].weights;
+
+function attributeFit(p:Player, role:RoleId) {
+  const weights=fitWeights(role);
+  let score=0;
+  for (const key of Object.keys(weights) as (keyof PlayerAttributes)[])
+    score += skill(p,key) * weights[key]! * 5;
+  return score;
+}
+const experience = (p:Player, role:RoleId) => Math.min(4,(p.roleExperience?.[role] ?? 0)*.04);
+
+export function calculateRoleAffinity(p:Player, role:RoleId, x?:number):number {
+  const macro=ROLES[role].macroPosition;
+  const ability=attributeFit(p,role);
+  let score:number;
+  if (macro === p.macroPosition) {
+    score=ability*1.08 + (p.naturalRole === role ? 7 : 0);
+    if (role !== p.naturalRole && role.slice(0,2) === p.naturalRole.slice(0,2)) {
+      // A classic centre-back shares the basic defensive work of both specialists.
+      const source=Math.min(99,attributeFit(p,p.naturalRole)*1.08+7+experience(p,p.naturalRole));
+      const transfer=role === 'cb_classic' ? .72 : role === 'cb_ball_playing' ? .08 : .26;
+      score += Math.max(0,source-score)*transfer;
+    }
+  } else if (macro === 'GOL' || p.macroPosition === 'GOL') {
+    score=ability*.28;
   } else {
-    // Improvisação entre setores vizinhos (ex.: Defensor <-> Meio, Meio <-> Atacante)
-    const distance =
-      Math.abs(
-        (['DEF', 'MEI', 'ATA'].indexOf(player.macroPosition) -
-          ['DEF', 'MEI', 'ATA'].indexOf(role.macroPosition))
-      );
-    score *= distance === 1 ? 0.86 : 0.65;
+    const neighbour=macro === 'MEI' || p.macroPosition === 'MEI';
+    const suitability=Math.max(0,Math.min(1,(ability-50)/30));
+    score=ability*((neighbour ? .86 : .65) + suitability*(neighbour ? .11 : .17));
   }
+  const side=wingFor(p,role,x);
+  return Math.max(15,Math.min(99,Math.round(Math.min(99,score+experience(p,role)) + (side ? sideFit(p,role,side).change : 0))));
+}
 
-  return Math.max(15, Math.min(99, Math.round(score+Math.min(4,(player.roleExperience?.[roleId]??0)*.04))));
+const skills:Partial<Record<keyof PlayerAttributes,string>> = {
+  marcacao:'marcação',resistencia:'resistência',decisoes:'decisões',primeiroToque:'domínio',
+  visao:'visão',jogoComPes:'jogo com os pés',impulsao:'impulsão',forca:'força',
+  antecipacao:'antecipação',finalizacao:'finalização',
+};
+export function roleReason(p:Player,role:RoleId,x?:number):string {
+  const notes:string[]=[];
+  const side=wingFor(p,role,x);
+  if (side) {
+    const {strong,useLeft,familiar}=sideFit(p,role,side);
+    const action=inverted(role)?'corta para dentro':'cruza';
+    const foot=footGap(p)===0 ? 'os dois pés' : 'o pé ' + (useLeft?'esquerdo':'direito') + (strong?' (forte)':' (fraco)');
+    notes.push(side + (familiar?' habitual':'') + ' · ' + action + ' com ' + foot);
+  }
+  if (p.macroPosition!==ROLES[role].macroPosition) notes.push('Improvisado em outro setor');
+  if (role==='cb_classic' && p.naturalRole.startsWith('cb_') && p.naturalRole!==role) notes.push('Aproveita a experiência na zaga');
+  const weights=fitWeights(role);
+  const keys=Object.keys(weights) as (keyof PlayerAttributes)[];
+  const need=(k:keyof PlayerAttributes)=>(20-skill(p,k))*weights[k]!;
+  const weakest=keys.sort((a,b)=>need(b)-need(a))[0];
+  if (skill(p,weakest)<20) notes.push('Melhorar ' + (skills[weakest]??weakest) + ' (' + skill(p,weakest) + '/20)');
+  return notes.join(' · ');
 }
 
 export function getMacroLabel(macro: MacroPosition): string {

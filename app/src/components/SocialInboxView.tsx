@@ -1,7 +1,9 @@
-import { MailboxView } from './MailboxView';
+import { getNextUserFixture } from '../engine/seasonEngine';
+import { importantFixture, bonusOptions } from '../engine/phase2Finance';
 import React, { useMemo, useState } from 'react';
 import {
   BadgeCheck,
+  CheckCircle2,
   Heart,
   MessageCircle,
   Mic,
@@ -9,6 +11,7 @@ import {
   Send,
   UserCheck,
   UserPlus,
+  Users,
 } from 'lucide-react';
 import { buildCutsceneConfig } from '../engine/cutscene/scenes';
 import {pressReply} from '../engine/pressReplies';
@@ -20,6 +23,7 @@ import {
 } from '../engine/careerEvents';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
 import { CutsceneStage } from './CutsceneStage';
+import { PlayerAvatar } from './PlayerAvatar';
 
 interface SocialInboxViewProps {
   save: GameSave;
@@ -32,8 +36,7 @@ interface SocialInboxViewProps {
     promise: NonNullable<PlayerInboxMessage['chosenPromise']>
   ) => void;
   onAnswerPress: (pressId: string, tone: PressTone, rude?:boolean) => void;
-  onUpdateSave: (next: GameSave) => void;
-  onNavigate:(section:string,subTab:string)=>void;
+  onUpdateSave?: (next: GameSave) => void;
 }
 
 export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
@@ -45,7 +48,6 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
   onRespondPlayerMessage,
   onAnswerPress,
   onUpdateSave,
-  onNavigate,
 }) => {
   const [onlyFollowing, setOnlyFollowing] = useState(true);
   const [draft, setDraft] = useState('');
@@ -111,8 +113,138 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
     setDraft('');
   };
 
-  if (subTab==='mensagens')return <MailboxView save={save} club={userClub} update={onUpdateSave}
-    respond={onRespondPlayerMessage} navigate={onNavigate}/>;
+  // SUB-ABA NOVA: MENSAGENS & PEDIDOS DO VESTIÁRIO (INTIMIDADE & PROMESSAS!)
+  if (subTab === 'mensagens') {
+    const nextFx=getNextUserFixture(save);
+    const sortedMsgs = [...save.playerMessages].sort((a, b) => Number(a.resolved) - Number(b.resolved));
+    return (
+      <div className="h-full bg-[#111929] border border-slate-800 rounded-xl p-3.5 flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between mb-2.5">
+          <div className="text-xs font-black uppercase text-emerald-400 flex items-center gap-1.5">
+            <Users className="w-4 h-4" />
+            Vestiário — Pedidos de Jogadores & Gestão de Intimidade
+          </div>
+          <span className="text-[10px] text-slate-400">
+            Cumprir promessas sobe a Intimidade; quebrar ou escalar quem pediu descanso derruba a confiança!
+          </span>
+        </div>
+
+        <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
+          {nextFx&&importantFixture(save,nextFx)&&<div className="border border-amber-700 rounded p-2 text-xs"><b>{userClub.presidentName}: Jogo importante!</b><p>O torcedor espera uma grande atuação. Bônus opcional, pago apenas se vencer ou avançar.</p><div className="flex flex-wrap gap-1">{bonusOptions(save).map((amount,i)=><button key={i} className={`rounded px-2 py-1 ${((save.bonuses?.[nextFx.id]??0)===amount)?'bg-emerald-700':'bg-slate-800'}`} onClick={()=>onUpdateSave?.({...save,bonuses:{...save.bonuses,[nextFx.id]:amount}})}>{['Sem bônus','Baixo','Médio','Alto'][i]} · R$ {amount} mi</button>)}</div></div>}
+          {(save.scoutAssignments??[]).filter(r=>r.ready).slice(-5).map(r=><div key={r.playerId+r.kind} className="text-xs p-2 bg-slate-900 rounded"><b>Relatório de olheiro concluído</b><p>{save.clubs.find(c=>c.id===r.clubId)?.players.find(p=>p.id===r.playerId)?.name??'Atleta'} · {r.kind==='full'?'Completa':'Simples'} · consulte em Mercado.</p></div>)}
+          {sortedMsgs.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center text-slate-400 text-xs gap-1">
+              <CheckCircle2 className="w-8 h-8 text-emerald-400/70" />
+              <div className="font-bold text-slate-200">Vestiário tranquilo no momento!</div>
+              <div className="text-[11px]">
+                Reservas em destaque e titulares desgastados podem pedir uma conversa aqui.
+              </div>
+            </div>
+          ) : (
+            sortedMsgs.map((msg) => {
+              const player = userClub.players.find((p) => p.id === msg.playerId);
+              const intim = player?.intimacy ?? 70;
+              return (
+                <div
+                  key={msg.id}
+                  className={`p-3 rounded-xl border ${
+                    msg.resolved
+                      ? 'bg-[#0B111E]/70 border-slate-800/80 opacity-80'
+                      : 'bg-[#0D1729] border-amber-500/50'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      {player && (
+                        <PlayerAvatar
+                          player={player}
+                          jerseyColor={userClub.primaryColor}
+                          size={40}
+                          facepackEnabled={save.facepackEnabled}
+                        />
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-xs font-black text-white">{msg.playerName}</span>
+                          {player && (
+                            <span className="text-[10px] text-slate-400">
+                              {player.macroPosition} • OVR {player.overall} • Fôlego {Math.round(player.stamina)}% •{' '}
+                              <strong className={intim >= 70 ? 'text-emerald-400' : intim >= 45 ? 'text-amber-300' : 'text-rose-400'}>
+                                Intimidade {intim}%
+                              </strong>
+                            </span>
+                          )}
+                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-slate-800 text-slate-400">
+                            Rodada {msg.roundCreated}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-200 mt-1 leading-relaxed italic">&ldquo;{msg.text}&rdquo;</p>
+                      </div>
+                    </div>
+
+                    {msg.resolved && (
+                      <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black shrink-0">
+                        {msg.outcome==='expired'?'Encerrado':msg.outcome==='kept'?'Promessa cumprida':msg.outcome==='broken'?'Promessa quebrada':
+                          msg.chosenPromise==='play_next'?'Titularidade combinada':msg.chosenPromise==='rest_next'?'Descanso combinado':'Respondido ✓'}
+                      </span>
+                    )}
+                  </div>
+
+                  {!msg.resolved && (
+                    <div className="mt-2.5 pt-2 border-t border-slate-800 flex flex-wrap gap-2">
+                      {msg.kind === 'play_time' ? (
+                        <>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'play_next')}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                          >
+                            ✅ Prometer Titularidade no Próx. Jogo (+14 intim. se cumprir / -22 se quebrar)
+                          </button>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'refused')}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            🗣️ Explicar decisão tática (-6 intim.)
+                          </button>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'list_transfer')}
+                            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/50 text-rose-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            💰 Liberar p/ Negociação (-10 intim.)
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'rest_next')}
+                            className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 text-[11px] font-black cursor-pointer"
+                          >
+                            🛌 Começar no banco (+10 intim. se poupar / -20 se escalar!)
+                          </button>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'refused')}
+                            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            🔥 Preciso de você em campo (-8 intim.)
+                          </button>
+                          <button
+                            onClick={() => onRespondPlayerMessage(msg.id, 'list_transfer')}
+                            className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/35 border border-rose-500/50 text-rose-200 text-[11px] font-bold cursor-pointer"
+                          >
+                            💰 Liberar para o Mercado
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    );
+  }
 
   // SUB-ABA NOVA: COLETIVAS DE IMPRENSA COM PALCO 3D & JORNALISTAS!
   if (subTab === 'coletivas') {
@@ -130,39 +262,36 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
     return (
       <div className="h-full grid grid-cols-12 gap-2 overflow-hidden">
         {pressCutscene && pendingPress && (
-          <CutsceneStage filmOptions={save.filmOptions} key={pendingPress.id} config={pressCutscene} coachAvatar={save.managerAvatar} coachName={save.managerName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={()=>onUpdateSave?.({...save,soundEnabled:!(save.soundEnabled??true)})} onDone={()=>{}} pressAction={pressDraft?.id===pendingPress.id?(pressDraft.rude?'rude':pressDraft.tone):undefined} conversationMood={pressDraft?.id===pendingPress.id?(pressDraft.tone==='provocar'?'pressured':pressDraft.tone==='confiante'?'confident':'neutral'):undefined} conversation={<div className="dialogue-press">
-            <div className="dialogue-by"><b>{pendingPress.journalistName}</b>
-              <span>{pendingPress.outletName??save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.name??'Imprensa'}</span>
-              <small>{pendingPress.contextLabel.replace(/^🎙️?\s*/,'')}</small>
-            </div>
-            <p className="dialogue-quote">{pendingPress.question}</p>
-            {pressDraft?.id===pendingPress.id?<div aria-live="polite">
-              <blockquote>“{pressReply(pendingPress,pressDraft.tone,pressDraft.rude)}”</blockquote>
-              <div className="dialogue-impact"><span>{getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').gain}</span>
-                <span>{pressDraft.rude?'Gesto obsceno ao vivo · Diretoria −8% · Rival motivado':getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').risk}</span>
-              </div>
-              <div className="dialogue-pair">
-                <button onClick={()=>setPressDraft(null)}>Trocar resposta</button>
-                <button className="dialogue-confirm" onClick={()=>{
+          <CutsceneStage key={pendingPress.id} config={pressCutscene} coachAvatar={save.managerAvatar} coachName={save.managerName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={()=>onUpdateSave?.({...save,soundEnabled:!(save.soundEnabled??true)})} onDone={()=>{}} pressAction={pressDraft?.id===pendingPress.id?(pressDraft.rude?'rude':pressDraft.tone):undefined} conversationMood={pressDraft?.id===pendingPress.id?(pressDraft.tone==='provocar'?'pressured':pressDraft.tone==='confiante'?'confident':'neutral'):undefined} conversation={<div className="phase3-press-content space-y-2 text-white">
+            <div className="flex items-center gap-2"><div className="phase3-reporter-icon">{save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.initials??'IM'}</div><div className="min-w-0"><b className="block text-sm">{pendingPress.journalistName}</b><span className="text-[11px] text-sky-300">{pendingPress.outletName??save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.name??'Imprensa'}</span></div></div><div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">{pendingPress.contextLabel}</div>
+            <div className="text-sm leading-snug font-medium">“{pendingPress.question}”</div>
+            {pressDraft?.id===pendingPress.id?<>
+              <blockquote className="rounded-lg bg-white/10 p-3 text-sm">
+                <b>{save.managerName} </b>“{pressReply(pendingPress,pressDraft.tone,pressDraft.rude)}”
+              </blockquote>
+              <div className="text-[11px] text-emerald-300">{getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').gain}</div>
+              <div className="text-[11px] text-rose-300">{pressDraft.rude?'Gesto obsceno ao vivo · Diretoria −8% · Rival motivado':getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').risk}</div>
+              <div className="flex gap-2">
+                <button className="flex-1 rounded bg-slate-700 p-2 text-xs" onClick={()=>setPressDraft(null)}>Escolher outra resposta</button>
+                <button className="flex-1 rounded bg-emerald-500 text-slate-950 font-bold p-2 text-xs" onClick={()=>{
                   setPlayedPressIds(prev=>[...prev,pendingPress.id]);
                   onAnswerPress(pendingPress.id,pressDraft.tone,pressDraft.rude);
                   setPressDraft(null);
-                }}>Confirmar e encerrar coletiva →</button>
+                }}>Confirmar e encerrar coletiva</button>
               </div>
-            </div>:<>
-              <div className="dialogue-options">
-                {(['confiante','humilde','provocar','blindar'] as const).map(tone=>{
-                  const info=getPressToneCardInfo(tone,pendingPress.contextKind??'equilibrado');
-                  return <button key={tone} onClick={()=>setPressDraft({id:pendingPress.id,tone})}>
-                    {info.title.replace(/^[^\p{L}]+/u,'')}{getPressRepeatLevel(save,tone)>0&&<em> · Repetido</em>}
-                    <small>{pressReply(pendingPress,tone)}</small>
-                  </button>;
-                })}
-              </div>
-              <button className="dialogue-risk" onClick={()=>setPressDraft({id:pendingPress.id,tone:'provocar',rude:true})}>
-                Sem filtro · Palavrão e gesto obsceno · Diretoria −8%
+            </>:<div className="grid grid-cols-2 gap-1.5">
+              {(['confiante','humilde','provocar','blindar'] as const).map(tone=>{
+                const info=getPressToneCardInfo(tone,pendingPress.contextKind??'equilibrado');
+                const reply=pressReply(pendingPress,tone);
+                return <button key={tone} className="rounded-lg border border-slate-500 bg-slate-900/85 p-2 text-left text-xs" onClick={()=>setPressDraft({id:pendingPress.id,tone})}>
+                  <b>{info.title}</b>{getPressRepeatLevel(save,tone)>0&&<span className="ml-2 text-amber-300">Repetido</span>}
+                  <span className="block text-[11px] text-slate-200">{reply}</span>
+                </button>;
+              })}
+              <button className="col-span-2 rounded-lg border border-rose-500/60 bg-rose-950/70 p-2 text-xs text-rose-100" onClick={()=>setPressDraft({id:pendingPress.id,tone:'provocar',rude:true})}>
+                <b>Sem filtro</b> · Palavrão e dedo do meio · Diretoria −8%
               </button>
-            </>}
+            </div>}
           </div>}/>
         )}
         {/* Bancada 3D da Sala de Imprensa */}

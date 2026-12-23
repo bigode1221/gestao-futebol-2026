@@ -17,7 +17,7 @@ let transientDevice='';
 function randomId(){const a=new Uint8Array(16);crypto.getRandomValues(a);a[6]=(a[6]&15)|64;a[8]=(a[8]&63)|128;const h=Array.from(a,b=>b.toString(16).padStart(2,'0')).join('');return `${h.slice(0,8)}-${h.slice(8,12)}-${h.slice(12,16)}-${h.slice(16,20)}-${h.slice(20)}`;}
 function deviceId(){if(transientDevice)return transientDevice;try{const old=localStorage.getItem('gf-workshop-device-v1');if(old&&/^[a-f0-9-]{36}$/.test(old))return transientDevice=old;transientDevice=randomId();localStorage.setItem('gf-workshop-device-v1',transientDevice);}catch{transientDevice ||= randomId();}return transientDevice;}
 
-export async function boundedJson(resp:Response,max=WORKSHOP_MAX_BYTES*1.5):Promise<unknown>{
+export async function boundedJson(resp:Response,max=WORKSHOP_MAX_BYTES*3):Promise<unknown>{
   const declared=Number(resp.headers.get('content-length')||0);if(declared>max)throw new Error('Arquivo maior que o limite permitido.');
   if(!resp.body){const s=await resp.text();if(new TextEncoder().encode(s).length>max)throw new Error('Arquivo muito grande.');return JSON.parse(s);}
   const reader=resp.body.getReader(),decoder=new TextDecoder();let total=0,s='';try{for(;;){const {done,value}=await reader.read();if(done)break;total+=value.byteLength;if(total>max){await reader.cancel();throw new Error('Arquivo muito grande.');}s+=decoder.decode(value,{stream:true});}s+=decoder.decode();return JSON.parse(s);}finally{reader.releaseLock();}
@@ -25,7 +25,7 @@ export async function boundedJson(resp:Response,max=WORKSHOP_MAX_BYTES*1.5):Prom
 async function request<T>(path:string,data:unknown,auth=false):Promise<T>{
   assertConfigured();
   if(auth&&!workshopEmail()){session=null;throw new Error('Entre novamente com seu e-mail para continuar.');}
-  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),path.includes('gf_mod_download')||path.includes('gf_mod_submit')?120000:20000);
+  const controller=new AbortController();const timer=setTimeout(()=>controller.abort(),20000);
   try{
     const headers:Record<string,string>={'apikey':key,'Content-Type':'application/json'};
     if(auth&&session)headers.Authorization=`Bearer ${session.access_token}`;

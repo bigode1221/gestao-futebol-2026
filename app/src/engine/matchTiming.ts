@@ -1,4 +1,6 @@
-export type SpeedMode = 'real' | 'normal' | 'rapido' | 'ultra';
+import type { MatchMicroStep } from './matchEngine';
+
+export type SpeedMode = 'normal' | 'rapido' | 'ultra';
 
 export const MATCH_TIMING: Record<
   SpeedMode,
@@ -10,24 +12,17 @@ export const MATCH_TIMING: Record<
     slowMoMultiplier: number;
   }
 > = {
-  real: {
-    label: 'Tempo real',
-    shortLabel: 'Real',
-    msPerMinute: 18000,
-    transitionMs: 120,
-    slowMoMultiplier: 1,
-  },
   normal: {
-    label: 'Cadenciado',
+    label: '0.5x Cadenciado',
     shortLabel: '0.5x',
-    msPerMinute: 10800, // 18 segundos ativos, com câmera mais lenta nos lances decisivos.
+    msPerMinute: 7200, // 18 segundos ativos condensados em 7,2 s de apresentação.
     transitionMs: 100,
     slowMoMultiplier: 1.5,
   },
   rapido: {
-    label: 'Dinâmico',
+    label: '1x Dinâmico',
     shortLabel: '1x',
-    msPerMinute: 5400,
+    msPerMinute: 3600,
     transitionMs: 50,
     slowMoMultiplier: 1.4,
   },
@@ -48,4 +43,44 @@ export function computeTickDelayMs(
   return isHighlightOrShot
     ? Math.round(cfg.msPerMinute * cfg.slowMoMultiplier)
     : cfg.msPerMinute;
+}
+
+
+// A save has one specific outcome. Drop its label as soon as play
+// resumes, even if the simulation's generic banner is still active.
+export function saveLabel(hit?:MatchMicroStep['impact']){
+  if(hit?.kind==='catch')return 'ENCAIXOU!';
+  if(hit?.kind==='corner')return 'ESPALMOU PARA ESCANTEIO!';
+  if(hit?.kind==='rebound')return 'REBOTE!';
+}
+
+// Pause presentation only. A minute of simulated play always has the same frames.
+export function broadcastCue(frames: MatchMicroStep[], index:number, speed:SpeedMode) {
+  const frame=frames[index], previous=frames[index-1];
+  if (!previous || !frame) return;
+  const banner=frame.banner;
+  if (banner?.review && previous.banner?.id!==banner.id) {
+    const [analysis,verdict]=speed==='ultra'?[650,950]:speed==='rapido'?[1200,1500]:[2000,1800];
+    // Preserve the previous score, events, ratings and log until the verdict.
+    const checking:MatchMicroStep={
+      ...previous, ballX:frame.ballX,ballY:frame.ballY,ballHeight:frame.ballHeight,
+      dots:frame.dots,phaseLabel:'VAR EM ANÁLISE',
+      banner:{id:banner.id,kind:'chance',title:'VAR EM ANÁLISE',subtitle:'Possível falta na origem da jogada',accentColor:'#fbbf24'},
+    };
+    return [{frame:checking,ms:analysis},{frame,ms:verdict}];
+  }
+  if(frame.signal?.card)return [{frame,ms:speed==='ultra'?1150:1550}];
+  if(frame.signal)return [{frame,ms:frame.signal.whistle==='long'?760:255}];
+  if(frame.impact) {
+    const kind=frame.impact.kind;
+    const ms=kind==='bar'||kind==='post'?1000:kind==='net'?760:kind==='out'?460:kind==='catch'?640:420;
+    return [{frame,ms}];
+  }
+  if(frame.strike && speed!=='ultra') return [{frame,ms:speed==='rapido'?125:165}];
+  if(frame.keeperHands && previous.keeperHands!==frame.keeperHands)return [{frame,ms:320}];
+  if (frame.throwMotion?.phase==='release') {
+    return [{frame,ms:speed==='ultra'?300:180}];
+  }
+  if (speed==='ultra' && frame.throwMotion?.phase==='ready' && previous.throwMotion?.phase!=='ready')
+    return [{frame,ms:160}];
 }

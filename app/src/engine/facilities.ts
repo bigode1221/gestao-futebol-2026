@@ -1,3 +1,4 @@
+import { ensureFootProfile } from './roles';
 import { stadiumCapacity, projectState } from './clubCampus';
 import { resolvePersonality } from './personalities';
 import type {
@@ -321,7 +322,7 @@ export function generateYouthIntakePlayers(club: Club, seasonYear: number): Play
     const personality = resolvePersonality(hidden, attributes.determinacao, attributes.lideranca, true);
     const region = regions[Math.floor(Math.random() * regions.length)];
 
-    return {
+    return ensureFootProfile({
       id: `${club.id}-ng-${seasonYear}-${idx + 1}-${Date.now().toString().slice(-3)}`,
       name: `${firstNames[Math.floor(Math.random() * firstNames.length)]} ${lastNames[Math.floor(Math.random() * lastNames.length)]}`,
       age: 16 + Math.floor(Math.random() * 3),
@@ -346,6 +347,6 @@ export function generateYouthIntakePlayers(club: Club, seasonYear: number): Play
       contract:{until:seasonYear+2,status:'promessa'},
       marketValue: Number((1.2 + lv * 0.6).toFixed(1)),
       stats: { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 },
-    };
+    });
   });
 }

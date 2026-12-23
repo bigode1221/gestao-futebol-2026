@@ -1,3 +1,4 @@
+import {tradingClubs} from './marketClubs';
 import type { Club, GameSave } from './types';
 
 const DAY = 86_400_000;
@@ -33,7 +34,7 @@ export function settlePayroll(save: GameSave, date = save.currentDateIso) {
   const state = save.payroll ??= { through: save.currentDateIso.slice(0, 10), accrued: {} };
   const end = date.slice(0, 10);
   if (!Number.isFinite(dayTime(end)) || state.through >= end) return;
-  const rates = payrollRates(save.clubs);
+  const rates = payrollRates(tradingClubs(save));
   while (state.through < end) {
     const start = monthBoundary(state.through, 0);
     const next = monthBoundary(state.through, 1);
@@ -67,7 +68,7 @@ export function payrollForecast(save: GameSave, club: Club) {
   const date = save.currentDateIso.slice(0, 10);
   const through = save.payroll?.through ?? date;
   const start = monthBoundary(through, 0), next = monthBoundary(through, 1);
-  const fullMonth = (payrollRates(save.clubs).get(club.id) ?? 0) * 52 / 12;
+  const fullMonth = (payrollRates(tradingClubs(save)).get(club.id) ?? 0) * 52 / 12;
   const monthDays = (dayTime(next) - dayTime(start)) / DAY;
   const accrued = save.payroll?.accrued[club.id] ?? 0;
   const bill = roundM(accrued + fullMonth * (dayTime(next) - dayTime(through)) / DAY / monthDays);

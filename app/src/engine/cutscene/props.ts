@@ -28,7 +28,7 @@ export function table(c: Ctx, press = false, b?: Brand) {
   rect(c, 0, 444, 960, 1, '#ffe9c6');
 }
 
-export function documentOnTable(c: Ctx, b: Brand, time=0) {
+export function documentOnTable(c: Ctx, b: Brand) {
   c.save();
   c.translate(480, 409);
   c.transform(1, -0.06, 0.35, 0.45, 0, 0);
@@ -46,13 +46,6 @@ export function documentOnTable(c: Ctx, b: Brand, time=0) {
   rect(c, 718, 367, 39, 34, gradient(c, 718, 0, 757, 0, '#96857c', '#fffcec', '#d0af94'), 7);
   spot(c, 737, 368, 20, '#fde5ca', 6);
   spot(c, 737, 368, 17, '#381c15', 4);
-  for(let i=0;i<3;i++){
-    const u=(time*.65+i/3)%1,x=727+i*9,y=363-53*u;
-    const swirl=Math.sin(time*4+i*2)*10;
-    c.save();c.globalAlpha=.38*Math.sin(Math.PI*u);
-    path(c,'M'+x+' '+y+' q'+swirl+' -9 0 -16 t1 -14','#fff5df',2.2);
-    c.restore();
-  }
   glow(c, 789, 386, 165, '#ffb468', 0.18, 52);
 }
 

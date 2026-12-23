@@ -320,7 +320,7 @@ export function resolveDuelAndAction(params: {
 
   const playerDuelPower = (p: Player, tactic: TeamTactic, stamMap: Record<string, number>, isAtk: boolean): number => {
     const slot = tactic.slots.find((s) => s.playerId === p.id);
-    const aff = slot ? calculateRoleAffinity(p, slot.roleId) / 100 : 0.85;
+    const aff = slot ? calculateRoleAffinity(p, slot.roleId, slot.x) / 100 : 0.85;
     const stam = (stamMap[p.id] ?? p.stamina) / 100;
     const stamMult = 0.75 + 0.25 * stam;
     const moraleMult = 0.92 + 0.16 * (p.morale / 100);

@@ -11,10 +11,9 @@ interface ModsAndAboutViewProps {
   save: GameSave;
   subTab: string;
   communityPacks: CommunityPackData[];
-  onImportPack: (pack: CommunityPackData) => void | boolean | Promise<boolean>;
+  onImportPack: (pack: CommunityPackData) => void | boolean;
   onToggleFacepack: (enabled: boolean) => void;
   onToggle3DAvatars: (enabled: boolean) => void;
-  onFilmChange?:(patch:import('../engine/moments').FilmOptions)=>void;
   onUpdateCutsceneMode?: (mode: 'completas' | 'reduzidas' | 'desligadas') => void;
   onToggleSound?: (enabled: boolean) => void;
   onToggleEngineAudit?: (enabled: boolean) => void;
@@ -30,7 +29,7 @@ export const ModsAndAboutView: React.FC<ModsAndAboutViewProps> = ({
   onImportPack,
   onToggleFacepack,
   onToggle3DAvatars: _onToggle3DAvatars,
-  onFilmChange,onUpdateCutsceneMode,
+  onUpdateCutsceneMode,
   onToggleSound,
   onToggleEngineAudit,
 }) => {
@@ -49,7 +48,7 @@ export const ModsAndAboutView: React.FC<ModsAndAboutViewProps> = ({
 
     return (
       <div className="h-full grid grid-cols-12 gap-3 overflow-hidden">
-        <div className="col-span-4 bg-[#111929] border border-slate-800 rounded-xl p-4 flex flex-col justify-between overflow-y-auto">
+        <div className="col-span-4 bg-[#111929] border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
           <div className="space-y-3">
             <div className="text-xs font-extrabold uppercase text-pink-400 flex items-center gap-1.5">
               <ImageIcon className="w-4 h-4" />
@@ -70,7 +69,6 @@ export const ModsAndAboutView: React.FC<ModsAndAboutViewProps> = ({
             </label>
             <div className="p-3 rounded-lg bg-[#090D16] border border-slate-800 space-y-2">
               <div className="text-xs font-bold text-emerald-300">Cenas Animadas 2D & Áudio</div>
-              <a className="block text-xs underline text-emerald-200" href="?cenas=viagem" target="_blank" rel="noreferrer">Assistir às 40 cenas da carreira</a>
               <div className="grid grid-cols-3 gap-1">
                 {(['completas', 'reduzidas', 'desligadas'] as const).map((m) => (
                   <button
@@ -95,12 +93,6 @@ export const ModsAndAboutView: React.FC<ModsAndAboutViewProps> = ({
                   className="accent-emerald-500 w-4 h-4"
                 />
               </label>
-              <label className="flex flex-wrap items-center justify-between text-xs">Volume · {Math.round((save.filmOptions?.volume??1)*100)}%
-                <input aria-label="Volume das cenas" className="w-full accent-emerald-400" type="range" min="0" max="100" step="5" value={Math.round((save.filmOptions?.volume??1)*100)} onChange={e=>onFilmChange?.({volume:+e.target.value/100})}/>
-              </label>
-              {([['captions','Legendas'],['softLight','Reduzir clarões'],['highlights','Evitar cenas repetidas']] as const).map(([key,title])=>
-                <label key={key} className="flex justify-between text-xs gap-2">{title}<input type="checkbox" checked={save.filmOptions?.[key]??key==='captions'} onChange={e=>onFilmChange?.({[key]:e.target.checked})}/></label>)}
-              <p className="text-[10px] text-slate-400">O diário guarda os bastidores. Decisões de viagem continuam disponíveis em todos os modos.</p>
             </div>
           </div>
           <div className="text-[10px] text-slate-400 bg-[#090D16] border border-slate-800 rounded-lg p-2.5">

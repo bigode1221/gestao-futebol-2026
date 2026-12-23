@@ -1,8 +1,9 @@
+import {careerKey} from './careerKeys';
 import type { GameSave } from './types';
 import { migrateSave } from './storage';
 import { calculateStandings } from './seasonEngine';
 export type Checkpoint={key:string;saveId:string;kind:'auto'|'manual'|'safety';label:string;at:number;season:number;round:number;date:string;club:string;cash:number;rank?:number;snapshot:GameSave};
-const DB='gestao_futebol_checkpoints_v1',STORE='snapshots';
+const DB=careerKey('gestao_futebol_checkpoints_v1'),STORE='snapshots';
 function open():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{if(typeof indexedDB==='undefined'){reject(new Error('IndexedDB indisponível. Exporte o save em JSON.'));return;}const req=indexedDB.open(DB,1);req.onupgradeneeded=()=>req.result.createObjectStore(STORE,{keyPath:'key'});req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);req.onblocked=()=>reject(new Error('Banco de saves ocupado.'));});}
 export function checkpointOf(save:GameSave,kind:Checkpoint['kind'],label:string,slot?:number):Checkpoint{const c=save.clubs.find(c=>c.id===save.userClubId)!;const pos=calculateStandings(save.clubs,save.fixtures).findIndex(r=>r.clubId===c.id)+1;return {key:kind==='manual'?`manual:${save.id}:${slot}`:kind==='safety'?`safety:${save.id}`:`auto:${save.id}:${save.seasonYear}:${save.currentRound}:${label}`,saveId:save.id,kind,label,at:Date.now(),season:save.seasonYear,round:save.currentRound,date:save.currentDateIso,club:c.name,cash:c.budgetMillions,rank:pos>0?pos:undefined,snapshot:structuredClone(save)};}
 export function autoRetention(rows:Checkpoint[],saveId:string){return rows.filter(r=>r.saveId===saveId&&r.kind==='auto').sort((a,b)=>b.at-a.at).slice(5);}

@@ -1,4 +1,3 @@
-import { showBadge } from '../engine/badgeLinks';
 import React from 'react';
 import type { Club } from '../engine/types';
 
@@ -9,13 +8,10 @@ interface ClubBadgeProps {
 }
 
 export const ClubBadge: React.FC<ClubBadgeProps> = ({ club, size = 32, className = '' }) => {
-  const [failed, setFailed] = React.useState<string>();
-  if (showBadge(club.customBadgeUrl) && failed !== club.customBadgeUrl) {
+  if (club.customBadgeUrl) {
     return (
       <img
         src={club.customBadgeUrl}
-        referrerPolicy="no-referrer"
-        onError={() => setFailed(club.customBadgeUrl)}
         alt={club.shortName}
         style={{ width: size, height: size }}
         className={`object-contain shrink-0 ${className}`}

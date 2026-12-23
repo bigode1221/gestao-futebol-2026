@@ -1,3 +1,7 @@
+import { Link2 } from 'lucide-react';
+import { describePair, nearbyPairs } from '../engine/partnerships';
+import { PartnershipInfo, PartnershipLines, pairId } from './Partnerships';
+import { MarkingControl, type MarkingOpponent } from './MarkingControl';
 import { LineupPresetBar, type LineupPresetHandler } from './LineupPresetBar';
 import { RatingBadge } from './RatingBadge';
 import type { RatingSnapshot } from '../engine/playerRatings';
@@ -13,12 +17,13 @@ import {
   getPhaseSlotCoords,
   swapLineupSlots,
 } from '../engine/formations';
-import { calculateRoleAffinity, getMacroColor, ROLE_LIST, ROLES } from '../engine/roles';
+import { calculateRoleAffinity, footLabel, positionLabel, roleReason, getMacroColor, ROLE_LIST, ROLES } from '../engine/roles';
 import type { Club, FormationId, IndividualInstruction, Mentality, Player, RoleId, TeamTactic } from '../engine/types';
 
 interface TacticsViewProps {
+  opponent?: MarkingOpponent;
   club: Club;
-  competition?: 'league'|'cup'|'continental';
+  competition?: 'league'|'cup';
   subTab: string;
   onUpdateTactic: (tactic: TeamTactic) => void;
   onSwitchTacticPreset?: (index: number) => void;
@@ -57,6 +62,7 @@ const FORMATIONS_LIST: FormationId[] = ['4-3-3', '4-2-3-1', '3-5-2', '4-4-2', '3
 
 export const TacticsView: React.FC<TacticsViewProps> = ({
   club,
+  opponent,
   competition='league',
   subTab,
   onUpdateTactic,
@@ -74,6 +80,10 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
   onLiveSubstitute,
 }) => {
   const [selectedSlotIdx, setSelectedSlotIdx] = useState<number>(2); // Começa no Zagueiro para já mostrar Caçador / de Terno!
+  const [showPairs,setShowPairs]=useState(true);
+  const [openPair,setOpenPair]=useState<string|null>(null);
+  const pairPanel=useRef<HTMLDivElement>(null);
+  const roleHeader = useRef<HTMLDivElement>(null);
   const [sourceSlot, setSourceSlot] = useState<number | null>(null);
   const [dragTarget, setDragTarget] = useState<number | null>(null);
   const [keeperSwap, setKeeperSwap] = useState<[number, number] | null>(null);
@@ -129,12 +139,14 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
     }
     onUpdateTactic(swapLineupSlots(tactic, from, to, confirmed));
     setSelectedSlotIdx(to);
+    if (!openPair?.split('-').includes(String(b.slotIndex))) setOpenPair(null);
     setSourceSlot(null);
   };
 
   const tapSlot = (idx: number) => {
     if (suppressClick.current) { suppressClick.current = false; return; }
     setSelectedSlotIdx(idx);
+    if (!openPair?.split('-').includes(String(tactic.slots[idx].slotIndex))) setOpenPair(null);
     const id = tactic.slots[idx]?.playerId;
     const hasActive = Boolean(id && playerMap.has(id));
     if (sourceSlot === null) {
@@ -178,6 +190,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
   };
 
   const handleChangeRole = (roleId: RoleId) => {
+    roleHeader.current?.scrollIntoView({block:'nearest'});
     const nextSlots = tactic.slots.map((s, idx) => (idx === selectedSlotIdx ? { ...s, roleId } : s));
     onUpdateTactic({ ...tactic, slots: nextSlots });
   };
@@ -289,6 +302,11 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
   const unavailable=club.players.filter(p=>blocked(p)&&tactic.slots.some(s=>s.playerId===p.id));
   // ABA 1: CAMPINHO & FUNÇÕES DINÂMICAS
   if (subTab === 'campinho') {
+    const pairs=showPairs ? nearbyPairs(tactic,[...sentOffIds]).flatMap(([a,b])=>{
+      const first=playerMap.get(a.playerId!),second=playerMap.get(b.playerId!);
+      return first && second ? [describePair(club,a,b,first,second)] : [];
+    }) : [];
+    const selectedPair=pairs.find(p=>pairId(p)===openPair);
     const allowedRoles =
       selectedSlot.macroHint === 'GOL'
         ? ROLE_LIST.filter((r) => r.macroPosition === 'GOL')
@@ -303,7 +321,11 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
           {/* Esquerda (5 cols): Campinho Interativo 2D com Toggle Com Bola / Sem Bola + Sinergias */}
           <div className="tactics-pitch-column col-span-5 flex flex-col gap-1.5 overflow-hidden">
             <div className="flex items-center justify-between bg-[#111929] border border-slate-800 rounded-lg px-2 py-1 shrink-0">
-              <span className="text-[10px] font-extrabold uppercase text-slate-400">Visão de Fase</span>
+              <button type="button" aria-label="Mostrar linhas de entrosamento" aria-pressed={showPairs}
+                className={`flex items-center gap-1 text-[10px] font-bold px-1 py-1 rounded ${showPairs?'text-emerald-300 bg-emerald-400/10':'text-slate-400'}`}
+                onClick={()=>{setShowPairs(v=>!v);setOpenPair(null);}}>
+                <Link2 size={14}/> Duplas
+              </button>
               <div className="flex gap-1">
                 {([
                   ['base', 'Base'],
@@ -333,11 +355,21 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               <div className="absolute left-1/2 top-3 -translate-x-1/2 w-32 h-11 border-b border-x border-white/25 pointer-events-none" />
               <div className="absolute left-1/2 bottom-3 -translate-x-1/2 w-32 h-11 border-t border-x border-white/25 pointer-events-none" />
 
+              {showPairs && <PartnershipLines pairs={pairs} phase={pitchPhase} tactic={tactic} live={live}
+                selected={selectedPair} focus={sourceSlot===null?null:tactic.slots[sourceSlot]?.slotIndex??null}
+                onSelect={pair=>{
+                  setSourceSlot(null);
+                  if(selectedPair===pair){setOpenPair(null);return;}
+                  const target=selectedSlot===pair.b ? pair.b : pair.a;
+                  setSelectedSlotIdx(tactic.slots.indexOf(target));
+                  setOpenPair(pairId(pair));
+                  requestAnimationFrame(()=>pairPanel.current?.scrollIntoView({block:'nearest'}));
+                }}/>}
               {tactic.slots.map((slot, idx) => {
                 const p = slot.playerId ? playerMap.get(slot.playerId) : null;
                 const expelledPlayer = getSentOffPlayer(slot);
                 const expelled = isSlotExpelled(slot);
-                const aff = p ? calculateRoleAffinity(p, slot.roleId) : 0;
+                const aff = p ? calculateRoleAffinity(p, slot.roleId, slot.x) : 0;
                 const isSelected = idx === selectedSlotIdx;
                 const role = ROLES[slot.roleId];
                 const coords = getPhaseSlotCoords(slot, pitchPhase, tactic);
@@ -355,7 +387,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                     type="button"
                     aria-label={
                       p
-                        ? `${slot.label} · camisa ${p.shirtNumber ?? '—'} · ${p.name}`
+                        ? `${slot.label} · camisa ${p.shirtNumber ?? '—'} · ${p.name} · ${positionLabel(p)} · ${aff}%`
                         : expelled
                         ? `${slot.label} · expulso${expelledPlayer ? ` · ${expelledPlayer.name}` : ''}`
                         : `${slot.label} · vazio`
@@ -409,7 +441,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                     <div className={`mt-0.5 px-1 py-0.5 rounded border text-center max-w-[82px] ${expelled ? 'bg-rose-950/95 border-rose-500/80' : 'bg-[#090D16]/90 border-slate-700/80'}`}>
                       <div className={`text-[8.5px] font-extrabold truncate leading-none ${expelled ? 'text-rose-200' : 'text-white'}`}>
                         {p
-                          ? p.name.split(' ').slice(-1)[0]+(disciplinary(p,competition).suspended?' 🟥':disciplinary(p,competition).yellow===2?' 🟨':'')
+                          ? positionLabel(p).split(' · ').at(-1)+' '+p.name.split(' ').slice(-1)[0]+(disciplinary(p,competition).suspended?' 🟥':disciplinary(p,competition).yellow===2?' 🟨':'')
                           : expelled
                           ? (expelledPlayer ? `🟥 ${expelledPlayer.name.split(' ').slice(-1)[0]}` : '🟥 Expulso')
                           : 'Vazio'}
@@ -426,7 +458,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               <button className="rounded bg-amber-800 px-2 py-1" onClick={() => { swap(...keeperSwap, true); setKeeperSwap(null); }}>Confirmar</button>
               <button className="rounded bg-slate-800 px-2 py-1" onClick={() => { setKeeperSwap(null); setSourceSlot(null); }}>Cancelar</button>
             </div> : <div role="status" className="text-[10px] text-amber-200 shrink-0">
-              {sourceSlot !== null ? 'Toque em outro titular para inverter posição' : 'Toque ou arraste para trocar posições'}
+              {sourceSlot !== null ? 'Toque em outro titular para inverter posição' : showPairs?'Toque na linha para ver a dupla · Arraste para trocar':'Toque ou arraste para trocar posições'}
             </div>}
             {/* Alertas de Sinergia em Tempo Real */}
             <div className="bg-[#111929] border border-slate-800 rounded-lg px-2 py-1.5 space-y-1 shrink-0">
@@ -450,7 +482,10 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
 
           {/* Centro (4 cols): Seletor de Função Dinâmica + Instrução Individual */}
           <div className="tactics-choice-column col-span-4 bg-[#111929] border border-slate-800 rounded-xl p-3 flex flex-col overflow-hidden">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-800">
+            {selectedPair && <div ref={pairPanel}>
+              <PartnershipInfo pair={selectedPair} close={()=>setOpenPair(null)}/>
+            </div>}
+            <div ref={roleHeader} className="flex items-center justify-between pb-2 border-b border-slate-800">
               <div>
                 <div className="text-[10px] uppercase font-bold text-emerald-400 flex items-center gap-1">
                   <Sparkles className="w-3 h-3" />
@@ -458,13 +493,13 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                 </div>
                 <div className="text-xs font-extrabold text-white mt-0.5">
                   {selectedPlayer
-                    ? selectedPlayer.name
+                    ? `#${selectedPlayer.shirtNumber ?? '—'} ${selectedPlayer.name}`
                     : selectedSlotExpelled
                     ? `🟥 ${selectedExpelledPlayer ? `${selectedExpelledPlayer.name} (Expulso)` : 'Vaga aberta por expulsão'}`
                     : 'Sem atleta escalado'}
                   {selectedPlayer && (
                     <span className="ml-1.5 text-[10px] font-semibold text-slate-400">
-                      ({selectedPlayer.macroPosition} • OVR {selectedPlayer.overall}{live ? ` • ⚡ ${staminaOf(selectedPlayer)}%` : ''})
+                      ({positionLabel(selectedPlayer)} • OVR {selectedPlayer.overall}{live ? ` • ⚡ ${staminaOf(selectedPlayer)}%` : ''})
                     </span>
                   )}
                 </div>
@@ -478,12 +513,17 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                 <div className="text-right">
                   <div className="text-[9px] text-slate-400">Afinidade</div>
                   <div className="text-sm font-black text-emerald-400">
-                    {calculateRoleAffinity(selectedPlayer, selectedSlot.roleId)}%
+                    {calculateRoleAffinity(selectedPlayer, selectedSlot.roleId, selectedSlot.x)}%
                   </div>
                 </div>
               )}
             </div>
 
+            {selectedPlayer && <div className="mt-1 text-[10px] leading-snug" data-role-preview>
+              <div className="text-slate-300">{footLabel(selectedPlayer)}</div>
+              <div className="font-bold text-emerald-300">{ROLES[selectedSlot.roleId].name}</div>
+              <div className="text-slate-300">{roleReason(selectedPlayer, selectedSlot.roleId, selectedSlot.x)}</div>
+            </div>}
             {/* Instrução Individual (Prancheta v2) */}
             {selectedSlot.macroHint !== 'GOL' && (
               <div className="mt-2 pb-2 border-b border-slate-800/80 flex items-center justify-between gap-2">
@@ -502,13 +542,19 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               </div>
             )}
 
+            {selectedPlayer && !selectedSlotExpelled && selectedSlot.macroHint !== 'GOL' && (
+              <MarkingControl marker={selectedPlayer} tactic={tactic} live={live}
+                opponent={opponent} sentOff={sentOffIds} onUpdate={onUpdateTactic} />
+            )}
             <div className="mt-2 flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
               {allowedRoles.map((role) => {
                 const isCurrent = selectedSlot.roleId === role.id;
-                const aff = selectedPlayer ? calculateRoleAffinity(selectedPlayer, role.id) : 0;
+                const aff = selectedPlayer ? calculateRoleAffinity(selectedPlayer, role.id, selectedSlot.x) : 0;
                 return (
                   <button
                     key={role.id}
+                    data-role={role.id}
+                    aria-pressed={isCurrent}
                     onClick={() => handleChangeRole(role.id)}
                     className={`w-full text-left p-2 rounded-lg border transition cursor-pointer ${
                       isCurrent
@@ -588,13 +634,14 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                           : `Preencher vaga ${selectedSlot.label}:`}
                       </div>
                       {[...liveBench]
-                        .sort((a, b) => calculateRoleAffinity(b, selectedSlot.roleId) - calculateRoleAffinity(a, selectedSlot.roleId))
+                        .sort((a, b) => calculateRoleAffinity(b, selectedSlot.roleId, selectedSlot.x) - calculateRoleAffinity(a, selectedSlot.roleId, selectedSlot.x))
                         .map((p) => {
-                          const aff = calculateRoleAffinity(p, selectedSlot.roleId);
+                          const aff = calculateRoleAffinity(p, selectedSlot.roleId, selectedSlot.x);
                           const stam = staminaOf(p);
                           return (
                             <button
                               key={p.id}
+                              data-candidate={p.id}
                               type="button"
                               onClick={() => onLiveSubstitute(selectedSlotIdx, p.id)}
                               className="w-full px-2 py-1.5 rounded-lg border border-emerald-500/35 bg-emerald-950/25 hover:bg-emerald-500/20 hover:border-emerald-400 text-left flex items-center justify-between gap-1.5 cursor-pointer transition"
@@ -604,9 +651,9 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                                   <span className="truncate">#{p.shirtNumber ?? '—'} {p.name}</span>
                                   <span className="text-[8px] px-1 rounded bg-emerald-500/25 text-emerald-300 font-extrabold shrink-0">BANCO</span>
                                 </div>
-                                <div className="flex items-center gap-1 mt-0.5">
-                                  <span className={`text-[8.5px] px-1 rounded border font-bold ${getMacroColor(p.macroPosition)}`}>
-                                    {p.macroPosition}
+                                <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                                  <span className={`whitespace-nowrap text-[8.5px] px-1 rounded border font-bold ${getMacroColor(p.macroPosition)}`}>
+                                    {positionLabel(p)}
                                   </span>
                                   <span className="text-[9.5px] text-slate-300">OVR {p.overall}</span>
                                   <span className="text-[9.5px] text-emerald-300 font-bold">⚡{stam}%</span>
@@ -633,15 +680,16 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                   </div>
                 )}
                 {[...club.players]
-                  .sort((a, b) => calculateRoleAffinity(b, selectedSlot.roleId) - calculateRoleAffinity(a, selectedSlot.roleId))
+                  .sort((a, b) => calculateRoleAffinity(b, selectedSlot.roleId, selectedSlot.x) - calculateRoleAffinity(a, selectedSlot.roleId, selectedSlot.x))
                   .map((p) => {
-                    const aff = calculateRoleAffinity(p, selectedSlot.roleId);
+                    const aff = calculateRoleAffinity(p, selectedSlot.roleId, selectedSlot.x);
                     const isInSlot = selectedSlot.playerId === p.id;
                     const isStarterElsewhere = !isInSlot && tactic.slots.some((s) => s.playerId === p.id);
                     const stam = staminaOf(p);
                     return (
                       <button
                         key={p.id}
+                        data-candidate={p.id}
                         type="button"
                         onClick={() => handleAssignPlayerToSlot(p.id)}
                         className={`w-full px-2 py-1.5 rounded-lg border text-left flex items-center justify-between gap-1.5 cursor-pointer transition ${
@@ -652,15 +700,15 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                       >
                         <div className="min-w-0 flex-1 overflow-hidden">
                           <div className="text-[10.5px] font-bold text-white flex items-center gap-1 min-w-0">
-                            <span className="truncate">{p.name}</span>
+                            <span className="truncate">#{p.shirtNumber ?? '—'} {p.name}</span>
                             {blocked(p)&&<b className="text-rose-300">{blocked(p)}</b>}
                             {isStarterElsewhere && (
                               <span className="text-[8px] px-1 rounded bg-slate-700 text-slate-300 shrink-0">TIT</span>
                             )}
                           </div>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <span className={`text-[8.5px] px-1 rounded border font-bold ${getMacroColor(p.macroPosition)}`}>
-                              {p.macroPosition}
+                          <div className="flex flex-wrap items-center gap-1 mt-0.5">
+                            <span className={`whitespace-nowrap text-[8.5px] px-1 rounded border font-bold ${getMacroColor(p.macroPosition)}`}>
+                              {positionLabel(p)}
                             </span>
                             <span className="text-[9.5px] text-slate-400">OVR {p.overall}</span>
                             <span className={`text-[9.5px] ${live && stam < 65 ? 'text-rose-400 font-bold' : 'text-slate-500'}`}>
@@ -1190,43 +1238,12 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               >
                 {[...club.players].sort((a,b)=>setPieceScore(b,item.key)-setPieceScore(a,item.key)).map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.name} · {p.macroPosition} · {p.age}a · {setPieceSkills(p,item.key).map((v,i)=>i%2===0?`${v} `:`${v} · `).join('')}
+                    #{p.shirtNumber ?? '—'} {p.name} · {positionLabel(p)} · {p.age}a · {setPieceSkills(p,item.key).map((v,i)=>i%2===0?`${v} `:`${v} · `).join('')}
                   </option>
                 ))}
               </select>
             </div>
           ))}
-          <div className="border-t border-slate-800 pt-2.5 space-y-2">
-            <div className="text-[10px] font-bold uppercase text-sky-400">Ordem da Braçadeira (2º e 3º Capitães)</div>
-            {[0, 1].map((idx) => {
-              const currentOrder = sp.captainOrder ?? [];
-              const val = currentOrder[idx] ?? '';
-              return (
-                <div key={idx} className="flex items-center justify-between gap-3">
-                  <span className="text-[11px] text-slate-400">{idx + 2}º Capitão (assume se o titular sair)</span>
-                  <select
-                    value={val}
-                    onChange={(e) => {
-                      const nextOrder = [currentOrder[0] ?? '', currentOrder[1] ?? ''];
-                      nextOrder[idx] = e.target.value;
-                      updateSetPieces({ captainOrder: nextOrder.filter(Boolean) });
-                    }}
-                    className="bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-xs text-white w-52"
-                  >
-                    <option value="">Automático (maior liderança)</option>
-                    {[...club.players]
-                      .filter(p => p.id !== sp.captainId)
-                      .sort((a, b) => setPieceScore(b, 'captainId') - setPieceScore(a, 'captainId'))
-                      .map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} ({p.macroPosition} · Lid {p.attributes.lideranca})
-                        </option>
-                      ))}
-                  </select>
-                </div>
-              );
-            })}
-          </div>
         </div>
 
         <section className="bg-[#111929] border border-slate-800 rounded-xl p-4 space-y-2 text-xs">

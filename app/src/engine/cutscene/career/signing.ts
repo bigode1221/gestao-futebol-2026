@@ -1,4 +1,3 @@
-import {playerCutout} from './cast';
 import type {CareerScene} from '../../careerScenes';
 import type {Club} from '../../types';
 import {badge,clamp,ease,glow,gradient,label,layer,path,random,rect,spot,zoom,type Ctx} from './art';
@@ -75,12 +74,6 @@ function autograph(c:Ctx,t:number,seed:number){
   path(c,'M0 0 L38 -9 H47 V9 H38Z',gradient(c,0,-8,0,8,'#885320','#ffecac','#9f692d'));
   rect(c,32,-10,223,20,gradient(c,0,-10,0,10,'#060915','#444856','#111325','#01020a'),8);
   for(const dx of [39,44,138,142,237])rect(c,dx,-10,3,20,gradient(c,0,-10,0,10,'#9f6827','#ffeba9','#895822'));
-  path(c,'M80 11 Q68 -5 77 -32 L108 -64 Q125 -84 151 -71 L180 -45 L351 -26 L340 82 L191 43 L156 20 L134 23Z','#351f24',6);
-  path(c,'M80 11 Q68 -5 77 -32 L108 -64 Q125 -84 151 -71 L180 -45 L351 -26 L340 82 L191 43 L156 20 L134 23Z','#cd865b');
-  for(let i=0;i<3;i++)rect(c,68+i*22,-21-i*7,26,43+i*6,'#e0a071',12);
-  path(c,'M162 -40 Q118 -74 67 -18 Q52 9 85 8 L128 -16','#f5bd84');
-  path(c,'M204 -54 L180 57 L374 103 L373 -33Z','#1c3146');
-  path(c,'M217 -50 L194 59','#fef3d6',9);
   rect(c,159,-6,79,3,'#dca760',2);c.restore();
 }
 export function signing(c:Ctx,club:Club,buyer:Club,p:NonNullable<CareerScene['player']>,date:string){
@@ -94,10 +87,7 @@ export function signing(c:Ctx,club:Club,buyer:Club,p:NonNullable<CareerScene['pl
       glow(c,852,56,392,'#ffdb96',.17);
       c.translate(559,243);c.rotate(-.068);autograph(c,t,p.faceSeed);
     }else{
-      const u=t-4.8;
-      zoom(c,1.12-.029*u,480,222);kit();
-      playerCutout(c,club,p,u,12+264*ease(u/.72),207,1.71,'speak',
-        {x:319+94*ease(u/1.1),y:354-100*ease(u/1.2)+6*Math.sin(6*u)});
+      zoom(c,1.16-.055*(t-4.8),480,222);kit();
     }
   };
 }

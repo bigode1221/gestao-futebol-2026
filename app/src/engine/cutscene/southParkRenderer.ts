@@ -386,7 +386,7 @@ function drawFace(
 
     ctx.beginPath();
     ctx.ellipse(0, 0, eyeRx, eyeRy, 0, 0, Math.PI * 2);
-    if(!blink)fillStroke(ctx, '#ffffff', INK, 1.6);
+    fillStroke(ctx, '#ffffff', INK, 1.6);
 
     // Pupila redonda preta sólida (marca registrada do desenho)
     ctx.save();
@@ -399,11 +399,7 @@ function drawFace(
       const py = mood === 'tenso' ? 2.5 : mood === 'serio' ? 1.5 : 0;
       ctx.fillStyle = INK;
       ctx.beginPath();
-      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle='#fff';
-      ctx.beginPath();
-      ctx.arc(px-1.35,py-1.45,1.24,0,Math.PI*2);
+      ctx.arc(px, py, 3.8, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -415,7 +411,7 @@ function drawFace(
       ctx.lineWidth = 2.2;
       ctx.beginPath();
       ctx.moveTo(-eyeRx, 2);
-      ctx.quadraticCurveTo(0, 8, eyeRx, 2);
+      ctx.lineTo(eyeRx, 2);
       ctx.stroke();
     } else if (mood === 'tenso') {
       // Corte inclinado bravo (estilo Cartman / técnico furioso)

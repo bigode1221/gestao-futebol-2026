@@ -1,9 +1,7 @@
-import {shortTraining,trainingGain} from './moments';
 import type { Club, Player, PlayerAttributes, TeamTactic } from './types';
 import { matchAttributes, matchReadiness } from './matchSkills';
 import { injuryRiskFor, recoveryFor } from './fitness';
 import { ROLES } from './roles';
-import { MATCH_PREP_DRILLS } from './tacticalIntel';
 
 const DAY = 86_400_000;
 const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
@@ -36,8 +34,7 @@ export function medicalRisk(player: Player): Player['injuryRisk'] {
 }
 
 export function diagnose(player: Player, date: string, hospital: number, contact: boolean, roll: number) {
-  const length=contact?2+roll**2*11:roll<.4?2+roll*10:6+(roll-.4)**2*54;
-  const days=Math.max(2,Math.round(length*(1-hospital*.035)));
+  const days = Math.max(3, Math.round((contact ? 4 + roll * 10 : 9 + roll * 12) * (1 - hospital * .055)));
   player.medical = { type: contact ? 'contato' : 'muscular', started: date.slice(0, 10), expected: addDays(date, days), limitedUntil: addDays(date, days + 5) };
   player.injuryDays = days;
   player.injuryName = contact ? 'Contusão' : 'Estiramento muscular';
@@ -82,9 +79,7 @@ function progressPlayer(p:Player,club:Club,days:number,workload:number,academy=f
 }
 
 export function plannedIntensity(club: Club, date: string): WeekIntensity {
-  if (shortTraining(club,date)) return 'leve';
   if (club.easeShortWeeks && club.recoveryUntil && date <= club.recoveryUntil) return 'leve';
-  if(club.delegation?.daily?.[date])return club.delegation.daily[date];
   return club.weekIntensity ?? 'equilibrada';
 }
 
@@ -108,8 +103,7 @@ function prepareInterval(club: Club, date: string) {
   const days = calendarDays(previous, through);
   club.preparationThrough = through;
   const intensity = plannedIntensity(club, through);
-  const drillLoad = MATCH_PREP_DRILLS[club.matchPrepDrill ?? 'nenhum'].extraLoad;
-  const workload = (intensity === 'intensa' ? 1.35 : intensity === 'leve' ? .63 : 1) + drillLoad * 0.025;
+  const workload = intensity === 'intensa' ? 1.35 : intensity === 'leve' ? .63 : 1;
   const medical = club.facilities.hospital.level;
   for (const p of club.players) {
     p.attributes = { ...matchAttributes(p.attributes), ...p.attributes };
@@ -120,8 +114,8 @@ function prepareInterval(club: Club, date: string) {
     if (!p.injuryDays) delete p.injuryName;
     // Arredondar a recuperação acumulada, não cada dia isolado.
     const elapsed = days === 1 && club.lastMatchIso ? calendarDays(club.lastMatchIso, previous) % 14 : 0;
-    const recovered = days ? recoveryFor(club, elapsed + days, !!p.recentMinutes,p)
-      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes,p) : 0) - days * workload * .72 : 0;
+    const recovered = days ? recoveryFor(club, elapsed + days, !!p.recentMinutes)
+      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes) : 0) - days * workload * .72 : 0;
     p.stamina = clamp(p.stamina + recovered, 0, 100);
     p.trainingLoad = clamp((p.trainingLoad ?? 28) * Math.pow(.83, days) + workload * 19 * (1 - Math.pow(.83, days)), 0, 100);
     p.matchSharpness = clamp((p.matchSharpness ?? 83) + days * (p.injuryDays ? -1.05 : .57 * workload - .93), 18, 100);
@@ -132,7 +126,7 @@ function prepareInterval(club: Club, date: string) {
   }
   if (days) {
     for(const p of [...club.youthSub18??[],...club.youthSub20??[]])progressPlayer(p,club,Math.min(days,21),1,true);
-    const gain = days * trainingGain(club,through);
+    const gain = days * (club.trainingFocus === 'tatico' ? .86 : .34) * (.7 + club.facilities.training.level * .11);
     const plans = new Set([club.tactic, ...club.savedTactics ?? []]);
     for (const plan of plans) plan.familiarity = Math.min(99, plan.familiarity + gain);
   }
@@ -151,7 +145,7 @@ export function playedMinutes(player: Player, minutes: number, remainingEnergy: 
   player.stamina = clamp(remainingEnergy, 0, 100);
   player.recentMinutes = (player.recentMinutes ?? 0) + minutes;
   player.matchSharpness = clamp((player.matchSharpness ?? 83) + minutes / 18, 18, 100);
-  player.trainingLoad = clamp((player.trainingLoad ?? 28) + minutes * .18 + Math.max(0, 70 - remainingEnergy) * .21, 0, 100);
+  player.trainingLoad = clamp((player.trainingLoad ?? 28) + minutes * .22 + Math.max(0, 75 - remainingEnergy) * .38, 0, 100);
   player.injuryRisk = medicalRisk(player);
 }
 

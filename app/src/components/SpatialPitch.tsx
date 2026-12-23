@@ -1,3 +1,5 @@
+import { throwPose } from '../engine/restarts';
+import { interventionPose } from '../engine/boxPlay';
 import { kitStyle } from '../engine/kitContrast';
 import React, { useEffect, useRef } from 'react';
 import type { LiveMatchState, MatchMicroStep } from '../engine/matchEngine';
@@ -57,8 +59,9 @@ export function SpatialPitch(props: Props) {
                 raf = requestAnimationFrame(draw);
                 return;
             }
+            const throwing=throwPose(a?.throwMotion,b?.throwMotion,f);
             const perspective = camera === 'isometrica';
-            const fieldH = Math.max(1, Math.min(H - (perspective ? 42 : 14), (W - 16) / (perspective ? 2.6 : 1.55)));
+            const fieldH = Math.max(1, Math.min(H - (perspective ? 58 : 30), (W - 16) / (perspective ? 2.6 : 1.55)));
             const fieldW = Math.max(1, Math.min(W - 28, fieldH * (perspective ? 2.67 : 1.86)));
             const padY = (H - fieldH) / 2;
             const X = (x: number, y = 50) => W / 2 + fieldW * (x / 100 - .5) * (perspective ? .68 + .32 * y / 100 : 1);
@@ -185,6 +188,9 @@ export function SpatialPitch(props: Props) {
             const carrier = a?.ballCarrierId ?? (!a ? match.ballCarrierId : null);
             for (const dot of perspective ? pos.slice().sort((u, v) => u.y - v.y) : pos) {
                 const x = X(dot.x, dot.y), y = Y(dot.y), kit=dot.team==='home'?homeKit:awayKit,col=kit.fill;
+                const action = interventionPose(dot.intervention, byId.get(dot.playerId)?.intervention, f);
+                const slide = action?.kind==='slide' ? action.strength : 0;
+                const sign = action && action.at.x < dot.x*1.05 ? -1 : 1;
                 ctx.fillStyle = 'rgba(0,0,0,.30)';
                 ctx.beginPath();
                 ctx.ellipse(x + 1, y + 2, r + 1, r * .7, 0, 0, Math.PI * 2);
@@ -199,6 +205,8 @@ export function SpatialPitch(props: Props) {
                     ctx.save();
                     ctx.translate(x, y);
                     ctx.scale(scale, scale);
+                    ctx.rotate(-sign*slide*1.05);
+                    if (action?.kind==='smother'||action?.kind==='save') ctx.rotate(sign*action.strength*.86);
                     ctx.lineCap = 'round';
                     ctx.strokeStyle = '#dbe7e6';
                     ctx.lineWidth = r * .29;
@@ -206,7 +214,7 @@ export function SpatialPitch(props: Props) {
                     ctx.moveTo(-r * .23, -r * .74);
                     ctx.lineTo(-r * .28 + stride, -.25);
                     ctx.moveTo(r * .23, -r * .74);
-                    ctx.lineTo(r * .28 - stride, -.25);
+                    ctx.lineTo(r * .28 - stride + sign*(action?.strength??0)*r, -.25);
                     ctx.stroke();
                     ctx.fillStyle = col;
                     ctx.strokeStyle = kit.stroke;
@@ -228,6 +236,22 @@ export function SpatialPitch(props: Props) {
                     ctx.arc(x, y, r, 0, Math.PI * 2);
                     ctx.fill();
                     ctx.stroke();
+                }
+                if (action) {
+                    const tx=X(action.at.x/1.05,action.at.y/.68), ty=Y(action.at.y/.68);
+                    const angle=Math.atan2(ty-y,tx-x);
+                    const extension=Math.min(Math.hypot(tx-x,ty-y),r*2)*action.strength
+                        *(action.result==='miss'?.60:1);
+                    ctx.save();
+                    ctx.globalAlpha=action.strength;
+                    ctx.lineCap='round';
+                    ctx.strokeStyle=action.result==='foul'?'#fb7185':'#e2e8f0';
+                    ctx.lineWidth=slide ? 3 : 2;
+                    ctx.beginPath();
+                    ctx.moveTo(x-Math.cos(angle)*slide*r*1.45,y-Math.sin(angle)*slide*r*1.45);
+                    ctx.lineTo(x+Math.cos(angle)*extension,y+Math.sin(angle)*extension);
+                    ctx.stroke();
+                    ctx.restore();
                 }
                 if (a?.activeDuel?.defenderIds.includes(dot.playerId)) {
                     ctx.strokeStyle = a.activeDuel.doubleTeam ? '#fb7185' : '#7dd3fc';
@@ -270,6 +294,27 @@ export function SpatialPitch(props: Props) {
             const cut = !!b?.ballRestart && Math.hypot((x1 - x0) * 1.05, (y1 - y0) * .68) > 12;
             const bf = cut ? 0 : f;
             const x = X(mix(x0, x1, bf), mix(y0, y1, bf)), y = Y(mix(y0, y1, bf)), height = mix(a?.ballHeight ?? 0, b?.ballHeight ?? 0, bf);
+            const thrower=throwing && pos.find(v=>v.playerId===throwing.id);
+            const ballY=thrower && throwing
+                ? y - Math.min(15,height*3.2)*(1-throwing.strength)
+                    + throwing.strength*(perspective ? -height*r*1.37*(.72+thrower.y*.004) : throwing.inward*r*.95)
+                : y - Math.min(15,height*3.2);
+            if (thrower && throwing) {
+                const px=X(thrower.x,thrower.y), py=Y(thrower.y);
+                ctx.save();
+                ctx.lineCap='round';
+                ctx.strokeStyle='#e5b790';
+                ctx.globalAlpha=throwing.strength;
+                ctx.lineWidth=r*.31;
+                for (const side of [-1,1]) {
+                    ctx.beginPath();
+                    ctx.moveTo(px+side*r*.62,py-(perspective?r*1.22:0));
+                    ctx.lineTo(px+side*r*.94,(py+ballY)/2-(perspective?r*.64:0));
+                    ctx.lineTo(x+side*r*.40,ballY);
+                    ctx.stroke();
+                }
+                ctx.restore();
+            }
             if (a?.ballFlight && a.passTrailKind !== 'none') {
                 ctx.beginPath();
                 ctx.moveTo(X(a.ballFromX, a.ballFromY), Y(a.ballFromY));
@@ -282,13 +327,13 @@ export function SpatialPitch(props: Props) {
             if(ref){ctx.fillStyle='#111827';ctx.strokeStyle='#fef08a';ctx.lineWidth=2;ctx.beginPath();ctx.arc(X(ref.x, ref.y),Y(ref.y),5,0,Math.PI*2);ctx.fill();ctx.stroke();}
             ctx.fillStyle = 'rgba(0,0,0,.38)';
             ctx.beginPath();
-            ctx.ellipse(x, y + 1, Math.max(2,r*.31), Math.max(1.4,r*.22), 0, 0, Math.PI * 2);
+            ctx.ellipse(x, y + 1, 3.5, 2.5, 0, 0, Math.PI * 2);
             ctx.fill();
             ctx.fillStyle = '#fff';
             ctx.strokeStyle = '#111a17';
             ctx.lineWidth = 1;
             ctx.beginPath();
-            ctx.arc(x, y - Math.min(15, height * 3.2), Math.max(2, r * .30), 0, Math.PI * 2);
+            ctx.arc(x, ballY, Math.max(3, r * .42), 0, Math.PI * 2);
             ctx.fill();
             ctx.stroke();
             raf = requestAnimationFrame(draw);

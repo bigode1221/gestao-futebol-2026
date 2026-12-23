@@ -4,62 +4,17 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
-  {version:'0.29.0',date:'2026-12-20',title:'Bola de pé em pé',changes:[
-    'O time solta a bola mais cedo e busca apoios curtos. No ataque, o domínio e a pressão influenciam o passe rápido.',
-    'Os atacantes começam a diagonal mais cedo e podem errar o tempo da arrancada.',
-    'A distância pesa na mira do chute. A defesa do goleiro leva em conta o ângulo, o posicionamento e o tempo de reação.',
-    'Desarmes e finalizações foram ajustados com base nas médias do Brasileirão de 2026.'
+  {version:'0.22.0',date:'2026-12-23',title:'Finalizações e transmissão 3D',changes:[
+    'A defesa busca saídas seguras sob pressão. O goleiro tem espaço para repor e desvia rebotes para os lados.',
+    'Bola mais visível, defesas em etapas, reação às chances perdidas e rede que balança com a força do chute.',
+    'Pedidos de passe, protestos e aproximação do árbitro para mostrar o cartão.',
+    'Nas chances claras, a torcida reage, a câmera de TV aproxima e os controles de campo se recolhem. A pausa continua disponível.',
   ]},
-  {version:'0.28.0',date:'2026-12-20',title:'Entre as linhas',changes:[
-    'A defesa sobe com a bola. Quando um zagueiro sai para pressionar, o companheiro cobre o centro.',
-    'O pivô disputa espaço com o marcador, o falso 9 recua e os mais rápidos atacam as costas da zaga em diagonal.',
-    'Na área, o jogador procura o chute ou o passe para quem chega livre. Sem ângulo, pode rolar para trás.',
-    'Os atacantes ajustam a corrida pela linha de impedimento. Vale a posição no toque, inclusive em rebotes de defesa.'
-  ]},
-  {version:'0.27.0',date:'2026-12-20',title:'Da saída de bola à final',changes:[
-    'Menos desarmes seguidos, passes mais seguros no campo de defesa e rivais à distância nas cobranças.',
-    'Ritmo mais natural, bola em escala no 3D e goleiros com as duas luvas na bola.',
-    'A Copa Nacional reúne 126 times em nove fases. A Série A entra na quinta fase. A final é em jogo único.',
-    'Coletivas e reuniões com diálogo sobre a cena. Propostas no mercado com rolagem em telas menores.'
-  ]},
-  {version:'0.26.0',date:'2026-12-20',title:'Da redação ao gramado',changes:[
-    'O Jornal da Bola ganhou uma capa com escudos, placares, calendário, mercado e as tabelas das divisões.',
-    'Em Social, a Caixa de entrada guarda pedidos, respostas, relatórios, propostas e coletivas por data. Busque por assunto ou remetente.',
-    'No campo 2D, toque nas camisas da sua equipe para acompanhar notas, fôlego, cartões e desempenho dos atletas.',
-    'Os jogadores recuperam mais energia entre jogos. Minutos, descanso, idade e resistência agora pesam na recuperação e no risco de lesão.'
-  ]},
-  {version:'0.25.0',date:'2026-12-20',title:'Bola no alto',changes:[
-    'A bola mantém o tamanho de forma contínua na transmissão 3D. A sombra e o rastro ajudam a acompanhar cruzamentos e escanteios.',
-    'Os atletas saltam para cabecear e os goleiros podem repor com a mão após segurar a bola. Os replays preservam os movimentos.',
-    'Novos detalhes nos uniformes, luvas e arquibancadas. Técnicos, repórteres e fotógrafos acompanham o jogo de perto.'
-  ]},
-  {version:'0.24.0',date:'2026-12-20',title:'Da rua à arquibancada',changes:[
-    'A cidade reage à campanha. No reencontro com o antigo dono da camisa, a torcida lembra a despedida e responde ao sucessor.',
-    'Em Mais na partida ao vivo, ajuste o som do estádio. No relatório, toque nas perdas, inversões e finalizações para rever os lances.',
-    'O capitão pode ajudar a resolver disputas. Repórteres retomam declarações públicas e cada diretoria valoriza uma tradição.',
-    'Compras para a próxima janela, teto único de viagem e obras no Diário. Novos critérios para a base, setor popular e finais no Museu.',
-    'Partidas de outros clubes agora consideram impedimentos e a qualidade dos chutes de longe. Defensores têm mais cautela dentro da área.'
-  ]},
-  {version:'0.23.0',date:'2026-12-20',title:'A vida do clube',changes:[
-    'Em Início, abra Bastidores para combinar minutos, mediar conflitos, receber a torcida, acompanhar gerações e rever o filme da temporada.',
-    'O Jornal da Bola cobre disputas, outras divisões, transferências e coletivas. O histórico registra os encontros entre jogadores e técnicos.',
-    'Propostas com valor por data, preço mínimo, proteção de atletas e parceria entre clubes para empréstimos. O auxiliar pode cuidar do rodízio e das viagens.',
-    'O relatório ao vivo permite rever lances táticos e acionar o olheiro. Quatro cenas novas mostram a premiação, a aposentadoria, o vestiário e os reencontros.'
-  ]},
-  {version:'0.22.0',date:'2026-12-19',title:'Diário da carreira e bastidores do clube',changes:[
-    'O Diário reúne partidas, promessas e cenas por clube e data. Marque favoritas e reveja escolhas sem repetir seus efeitos.',
-    'A página inicial aponta propostas, riscos e pendências do elenco. A agenda mostra saídas e visitas ao CT, e a preparação relembra promessas antes de escalar.',
-    'Galeria com 40 cenas, busca e sequência opcional. Controles de pausa, reinício, legendas, volume e redução de clarões.',
-    'A despedida leva em conta partidas continentais. A comemoração da Copa usa o resultado da final e o hotel respeita o caixa livre.'
-  ]},
-  {version:'0.21.0',date:'2026-12-19',title:'Consequências no campo e Mundo ampliado (Etapas 4 e 5)',changes:[
-    'Análise inteligente de adversários (observações vs hipóteses, leitura rival de padrões repetidos, estudo de pênaltis pelo goleiro) e ensaios pré-jogo com tradeoffs ligados diretamente ao motor da partida.',
-    'Ordens táticas ao vivo de 10 minutos com comparativo antes/depois no relatório pós-jogo e sessões extras de especialistas no CT com controle de carga.',
-    'Mentoria expandida para até 3 grupos simultâneos, papel de Mentor Veterano, linhagens de gerações, ordem de capitães em campo e mentoria ativa nos clubes da IA.',
-    'Torcida por setor ligada às arquibancadas, cálculo real de retorno (ROI) de obras, setor ocioso para popular, mosaico incompleto e financiamento de obra via treino de portões abertos.',
-    'Memória completa da carreira: passagens, tags de reputação, Museu de Taças e Finais com destino dos elencos, rivalidades dinâmicas, projetos pessoais, Rever uma Escolha e Histórias Fixadas.',
-    'Mundo ampliado: pirâmide nacional com Série A, B e C (60 clubes com acesso e rebaixamento 4×4), Libertadores Continental e Sul-Continental integradas ao calendário, mercado internacional com 35 clubes estrangeiros e cláusulas de mais-valia na revenda.',
-    'Equilíbrio financeiro de longo prazo com premiação por mérito, diretrizes financeiras da IA, gerações da base, Centro de Excelência, ex-atletas virando comissão técnica e compactação de saves para celulares.',
+  {version:'0.21.0',date:'2026-12-23',title:'Partida 3D, transferências e orçamentos',changes:[
+    'Mano a mano, pênaltis e posse do goleiro revisados. Defesas, traves, cartões e escanteios ficaram mais fáceis de acompanhar.',
+    'Som da torcida da casa e apitos com volumes separados durante a partida.',
+    'Transferências entre divisões e países, até três ofertas por atleta e observação com favoritos e prioridades.',
+    'Orçamentos no menu lateral com previsão mensal e da temporada, compromissos e alertas de saldo negativo.',
   ]},
   {version:'0.20.1',date:'2026-12-19',title:'Cenas da carreira',changes:[
     'Novas cenas de hotel, assinatura e despedida. Cenários, personagens e legendas renovados nas cenas do técnico.',

@@ -187,11 +187,12 @@ export function fitLineup(slots: TacticSlot[], players: Player[], preference: (p
   choices[0] = Array(slots.length).fill(-1);
   pool.forEach((p, index) => {
     const weights = slots.map(slot => {
+      // Prefer the specialist in close selections, alongside fitness and overall.
+      // The role percentage itself is the same one shown on the tactics screen.
+      const specialist = p.naturalRole === slot.roleId ? 2 : 0;
       const keeper = slot.macroHint === 'GOL';
-      return 1000 + (keeper ? (p.macroPosition === 'GOL' ? 650 : 350) : p.macroPosition === 'GOL' ? -450 : 0) + calculateRoleAffinity(p, slot.roleId)
-        + (p.macroPosition === slot.macroHint ? 160 : 0) + (p.naturalRole === slot.roleId ? 54 : 0)
-        + (/^(fb|wb|ifb)/.test(slot.roleId)&&/^(fb|wb|ifb)/.test(p.naturalRole)?80:0)
-        + (Math.abs(slot.x-50)>25 && p.preferredFoot===(slot.x<50?'Esquerdo':'Direito')?24:0) + preference(p);
+      return 1000 + (keeper ? (p.macroPosition === 'GOL' ? 650 : 350) : p.macroPosition === 'GOL' ? -450 : 0) + calculateRoleAffinity(p, slot.roleId, slot.x)
+        + specialist + preference(p);
     });
     for (let mask = size - 1; mask >= 0; mask--) {
       const previous = choices[mask];
@@ -292,7 +293,7 @@ export function analyzeTacticSynergy(tactic: TeamTactic): SynergyAlert[] {
   if (hasStopperCb >= 2) {
     alerts.push({
       level: 'warn',
-      text: 'Com dois Zagueiros Caçadores, a linha avança mais. Um deles cobre o centro quando o outro sai para pressionar.',
+      text: 'Dois Zagueiros Caçadores podem sair da linha ao mesmo tempo e abrir buraco na entrada da área.',
     });
   }
   if (hasBallPlayingCb > 0 && tactic.inPossession.playOutFromBack) {
@@ -304,7 +305,7 @@ export function analyzeTacticSynergy(tactic: TeamTactic): SynergyAlert[] {
   if (hasFalse9 && invertedWingers >= 1) {
     alerts.push({
       level: 'good',
-      text: 'O Falso 9 recua para receber e abre espaço para a diagonal do Ponta Invertido.',
+      text: 'Sinergia letal: Falso 9 puxa a zaga e abre diagonais perfeitas para o Ponta Invertido!',
     });
   }
   if (invertedFullbacks > 0 && attackWbs > 0) {

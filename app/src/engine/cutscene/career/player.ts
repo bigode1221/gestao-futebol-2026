@@ -1,4 +1,3 @@
-import {playerCutout,terrace} from './cast';
 import type {ClubBrandInfo} from '../../characterTextures';
 import type {VenuePlan} from '../../venue/model';
 import type {Club} from '../../types';
@@ -41,7 +40,7 @@ function shirt(c:Ctx,club:Club,p:Athlete,wave:number){
   c.restore();
   path(c,body,'#ffe6a85c',1.7);
 }
-export function athlete(c:Ctx,club:Club,p:Athlete,t:number){
+function athlete(c:Ctx,club:Club,p:Athlete,t:number){
   const look=playerLook(p);
   const skin=gradient(c,-41,0,43,0,'#ffcf92',look.skin,'#41212a','#271923',look.skin);
   c.save();c.translate(464+Math.sin(t*1.7)*3,255+Math.sin(t*2)*2);
@@ -148,8 +147,6 @@ export function stadium(c:Ctx,club:ClubBrandInfo,venue?:VenuePlan){
   glow(c,480,226,420,'#ffc48a',.38,199);
 }
 export function wavingStands(c:Ctx,club:ClubBrandInfo,t:number){
-    terrace(c,club,t,0,960,290,17,.39,4);
-    terrace(c,club,t,0,960,332,13,.49,7);
     for(const [x,y,w] of [[22,222,117],[169,270,80],[315,296,44],[695,274,63],[851,198,114],[772,307,41]])
       flag(c,club,x,y,w,x<480?-.25:.22,t,343-y);
     const rand=random(91);
@@ -165,18 +162,7 @@ export function farewell(c:Ctx,club:Club,p:Athlete){
     stands();
     wavingStands(c,club,t);
     c.save();zoom(c,.78+.22*ease(t/2.5),470,440);
-    if(t<3.45)athlete(c,club,p,t);
-    else{
-      const u=t-3.45;
-      zoom(c,1.01+ease(u/3.5)*.10,480,168);
-      playerCutout(c,club,p,u,480,212,1.75,'wave');
-      if(u>2.15){
-        c.globalAlpha=ease((u-2.15)/.6);
-        terrace(c,club,t,-35,283,427,2,1.18,1,true);
-        terrace(c,club,t,721,270,411,2,1.2,6,true);
-      }
-    }
-    c.restore();
+    athlete(c,club,p,t);c.restore();
     const open=ease(t/2.38);
     if(open<1){
       c.save();zoom(c,1+open*1.92);

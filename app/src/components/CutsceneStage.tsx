@@ -17,7 +17,7 @@ import { normalizeAvatarConfig, type NormalizedCharacterDNA } from '../engine/ch
 import { getLoadedBadgeImage, type ClubBrandInfo } from '../engine/characterTextures';
 import type { AvatarConfig } from '../engine/types';
 import { clearCutsceneActorSprites } from '../engine/cutscene/actorAppearance';
-import { playCutsceneSound } from '../engine/cutscene/audio';
+import { playCutsceneSound,stopCutsceneAudio } from '../engine/cutscene/audio';
 import { shotAt, greetingAt, gripAt, type CutsceneStageConfig } from '../engine/cutscene/scenes';
 import {
   drawPaperActor,
@@ -43,7 +43,6 @@ export interface CutsceneStageProps {
   presidentAvatar?: AvatarConfig;
   presidentName?: string;
   brand: ClubBrandInfo;
-  filmOptions?:import('../engine/moments').FilmOptions;
   soundEnabled: boolean;
   onToggleSound: () => void;
   onDone: () => void;
@@ -104,7 +103,7 @@ function camera(c: CanvasRenderingContext2D, x: number, y: number, s: number) {
 }
 
 function flashAt(f: Frame, reduced: boolean) {
-  return reduced||f.softLight
+  return reduced
     ? 0
     : Math.max(
         0,
@@ -168,10 +167,8 @@ function pressGlass(c: CanvasRenderingContext2D, x: number, y: number, tilt: num
   c.translate(x, y);
   c.rotate(tilt);
   path(c, 'M -21 -23 L -17 20 Q 0 26 17 20 L 21 -23 Z', '#c6eff8cc', INK, 3);
-  const rise=16*Math.tan(tilt);
-  path(c, 'M-17 '+(-6+rise)+' L-14 15 Q0 20 14 15 L17 '+(-6-rise)+'Z','#50b9e7','#2982ab',1.2);
-  c.save();c.translate(0,-6);c.rotate(-tilt);
-  oval(c,0,0,17/Math.cos(tilt),3,'#baf3ff');c.restore();
+  path(c, 'M -17 -4 L -14 15 Q 0 20 14 15 L 17 -4 Z', '#b45309', '#78350f', 1.5);
+  oval(c, 0, -4, 17, 4, '#fbbf24');
   box(c, -10, -10, 12, 12, 3, '#fff9d7bb', '#fef3c7', 1);
   box(c, 3, -7, 10, 10, 2, '#fff9d799');
   oval(c, 0, -23, 21, 5, '#e0f2fe88', INK, 2);
@@ -207,13 +204,6 @@ function heldProp(
   const { coachDNA: d, brand: b } = f;
   const p = pose(t, smile, kind === 'box' ? 0.07 : 0, false, walk);
   if (walk) py += p.hipOffsetY * s;
-  else {
-    const cheer=kind==='trophy'||kind==='scarf';
-    const pulse=Math.sin(t*(cheer?5.8:3.4));
-    px+=Math.sin(t*2.9)*(cheer?13:5);
-    py+=pulse*(cheer?12:4);
-    if(cheer)p.mouthOpen=pulse<.2?1:.45;
-  }
   const grip = propSockets(kind, px, py, ps);
   actor(c, d, b, x, y, s, t, smile, 1, {
     pose: p,
@@ -316,7 +306,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
           pose: pose(t, agreement ? 0.55 : -0.75, 0.06 * ease(ms / 550), true),
         });
         table(c);
-        documentOnTable(c, b, t);
+        documentOnTable(c, b);
         return;
       }
       if (agreement) {
@@ -347,7 +337,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       });
       if (p) actor(c, p, b, 715, 180, 1.2, t + 0.8, -0.4, -1);
       table(c);
-      documentOnTable(c, b, t);
+      documentOnTable(c, b);
       mitten(c, hand, d.skinColor, 1, ms >= hit ? 0 : 0.2);
       return;
     }
@@ -381,7 +371,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         backdrop(c, 'office', b, t);
         actor(c, d, b, 480, 198, 2.0, t, sad, 1, { pose: pose(t, sad, 0.09 * ease(ms / 800), true), gaze: 1 });
         table(c);
-        documentOnTable(c, b, t);
+        documentOnTable(c, b);
       } else {
         const walk = shot === 'exit';
         if (walk) backdrop(c, 'passage', b, t);
@@ -406,7 +396,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         const y = kind === 'trophy' ? mix(386, 269, lift * lift) : mix(380, 326, lift);
         const x = kind === 'trophy' ? mix(480, 563, lift) : 480;
         const ax = kind === 'trophy' ? mix(480, 402, lift) : 480;
-        const ay = kind === 'trophy' ? mix(188, 197, lift) : 199;
+        const ay = kind === 'trophy' ? mix(171, 180, lift) : 185;
         const s = kind === 'trophy' ? 1.73 : 1.85;
         if (shot === 'reverse' && p) actor(c, p, b, 155, 195, 1.45, t + 0.55, 0.9, 1, { gesture: 0.5 });
         heldProp(c, f, kind, ax, ay, s, x, y, kind === 'trophy' ? 1.04 : 1.53, 1, t);
@@ -422,11 +412,10 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       chair(c, 480, 322, 1.7);
       actor(c, d, b, 480, 190, 1.95, t, -0.88, rev ? -1 : 1, {
         pose: pose(t, -0.88, mix(0, 0.14, ease(u)), true),
-        handTarget:{x:611-21*ease(t),y:366-130*ease((t-.54)/.74)+9*Math.sin(4*t)},
         gaze: rev ? 5 : 0,
       });
       table(c);
-      documentOnTable(c, b, t);
+      documentOnTable(c, b);
       rect(c, -1000, -1000, 2960, 2540, 'rgba(32,53,77,.18)');
       return;
     }
@@ -437,7 +426,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       const a2 = supporterDNAs[1];
       const firm = k.context?.supportersTone !== 'dialogue';
       const m = firm ? -0.55 : -0.15;
-      const talking = !reduced && (f.dialogueTime !== undefined || shot==='meeting');
+      const talking = !reduced && f.dialogueTime !== undefined;
 
       if (shot === 'entry') {
         actor(c, d, b, 480, 148, 1.28, t, -0.2, 1, { pose: pose(t, -0.2, 0.02, false, !reduced) });
@@ -473,7 +462,7 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
         actor(c, a2, b, 845, 213, 1.05, t + 0.55, -0.3, -1);
       } else {
         table(c);
-        documentOnTable(c, b, t);
+        documentOnTable(c, b);
       }
       return;
     }
@@ -484,7 +473,6 @@ function renderEvent(c: CanvasRenderingContext2D, f: Frame, reduced: boolean) {
       actor(c, d, b, 480, 205, 1.98, t, v === 'sigh' ? -0.55 : 0.35, 1, {
         blink: v === 'blink' && u > 0.36 && u < 0.53,
         gaze: v === 'glance' ? mix(4, -4, e) : 4,
-        handTarget:v==='wave'?{x:605+27*Math.sin(u*17),y:376-214*e}:undefined,
         gesture: v === 'wave' ? 0.6 * e : 0,
         pose: pose(t, v === 'sigh' ? -0.55 : 0.35, v === 'sigh' ? 0.1 * e : 0),
       });
@@ -500,7 +488,6 @@ export function renderCutsceneFrame(params: {
   w: number;
   h: number;
   config: CutsceneStageConfig;
-  softLight?:boolean;
   clampedMs: number;
   coachDNA: NormalizedCharacterDNA;
   coachName: string;
@@ -532,7 +519,7 @@ export function renderCutsceneFrame(params: {
   const z = dialogue ? Math.min(cover, w / (sidePress ? 410 : 550)) : cover;
   if (z < cover) rect(c, 0, 0, w, h, '#070d19');
   c.save();
-  c.translate(w / 2, dialogue ? Math.max(h/2,h*.27+80*z) : h/2);
+  c.translate(w / 2, h / 2);
   c.scale(z, z);
   c.translate(-480, -270);
   c.lineCap = 'round';
@@ -593,7 +580,7 @@ export function renderCutsceneFrame(params: {
     const y = mix(162, 180, t);
     const s = has ? 1.54 : 1.9;
     const x = has ? 325 : 480;
-    const talkingPres = !reduced && (params.dialogueTime !== undefined || ms>3200);
+    const talkingPres = !reduced && params.dialogueTime !== undefined;
     chair(c, x, y + 133, 1.4);
     if (has) chair(c, 635, y + 133, 1.4);
     drawPaperActor({
@@ -624,12 +611,12 @@ export function renderCutsceneFrame(params: {
         ),
         timeSec: sec + 0.6,
         lookDir: -1,
-        gesture: .38+.31*Math.sin(sec*4),
+        gesture: 0.18,
         mouthOpen: talkFrame(sec, talkingPres),
       });
     }
     table(c);
-    documentOnTable(c, b, sec);
+    documentOnTable(c, b);
   } else {
     backdrop(c, 'press', b, sec);
     const t = ease((ms - (short ? 0 : 1180)) / 340);
@@ -640,13 +627,13 @@ export function renderCutsceneFrame(params: {
     const action = params.pressAction;
     const elapsed = params.actionSeconds ?? 0;
     const speaking = !!action && elapsed < 4.6;
-    const cycle = sidePress ? elapsed % 11 : (ms-1320)/1000;
-    const sip = !action&&!reduced&&!short ? ease((cycle-.22)/.64)*(1-ease((cycle-1.44)/.65)):0;
-    const tilt = !action&&!reduced&&!short ? ease((cycle-.78)/.27)*(1-ease((cycle-1.26)/.26)):0;
+    const cycle = elapsed % 16;
+    const sip = sidePress && !action && !reduced ? ease((cycle - 3.6) / 0.95) * (1 - ease((cycle - 5.35) / 0.95)) : 0;
+    const tilt = sidePress && !action && !reduced ? ease((cycle - 4.4) / 0.46) * (1 - ease((cycle - 5.1) / 0.42)) : 0;
     const rude = action === 'rude' ? (reduced ? 1 : ease(elapsed / 0.42) * (1 - ease((elapsed - 2.4) / 0.55))) : 0;
     const emphasis = speaking && !reduced ? Math.max(0, Math.sin(beat * 5)) : 0;
     const lean = (0.036 * Math.sin(beat * 1.8) + 0.018 * Math.sin(beat * 3.1)) * (1 - sip);
-    const glass = { x: mix(342, 459, sip), y: mix(375, 262, sip) - 20 * Math.sin(Math.PI * sip) };
+    const glass = { x: mix(342, 470, sip), y: mix(375, 290, sip) - 20 * Math.sin(Math.PI * sip) };
     const hand = {
       x: mix(613 + emphasis * 18, 636, rude),
       y: mix(368 - 39 * emphasis + 4 * Math.sin(beat * 2), 228, rude),
@@ -672,7 +659,7 @@ export function renderCutsceneFrame(params: {
       omitHand: rude > 0,
       backHandTarget: { x: glass.x - 21, y: glass.y + 3 },
       omitBackHand: true,
-      mouthOpen: talkFrame(sec, !reduced && sip<.5 && (sidePress ? speaking : ms > 1500)),
+      mouthOpen: talkFrame(sec, !reduced && (sidePress ? speaking : ms > 1500)),
     });
     table(c, true, b);
     pressGlass(c, glass.x, glass.y, 0.66 * tilt);
@@ -772,7 +759,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
   presidentAvatar,
   presidentName,
   brand,
-  soundEnabled,filmOptions,
+  soundEnabled,
   onToggleSound,
   onDone,
   conversation,
@@ -789,14 +776,16 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
   const [ready, setReady] = useState(false);
   const [secondBeat, setSecondBeat] = useState(false);
   const hold = useRef(false);
-  const paused=useRef(false);
-  const [isPaused,setPaused]=useState(false);
-  const [captions,setCaptions]=useState(filmOptions?.captions!==false);
   const action = useRef(pressAction);
   action.current = pressAction;
   const mood = useRef(conversationMood);
   const latest = useRef(config);
   sound.current = soundEnabled;
+  useEffect(()=>{
+    if(!soundEnabled)stopCutsceneAudio();
+    document.addEventListener('visibilitychange',stopCutsceneAudio);
+    return ()=>{document.removeEventListener('visibilitychange',stopCutsceneAudio);stopCutsceneAudio();};
+  },[soundEnabled]);
   onDoneRef.current = onDone;
   mood.current = conversationMood;
   latest.current = config;
@@ -866,7 +855,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
 
     const tick = (now: number) => {
       if (done.current) return;
-      if (document.hidden||paused.current&&!hold.current) {
+      if (document.hidden) {
         last = now;
         raf = requestAnimationFrame(tick);
         return;
@@ -882,7 +871,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
           if (ms >= cue.at && !fired.has(i)) {
             fired.add(i);
             if (!reducedMotion.matches && ms - cue.at < 150 && (cue.sound !== 'handshake' || presDNA)) {
-              playCutsceneSound(cue.sound, sound.current,filmOptions?.volume);
+              playCutsceneSound(cue.sound, sound.current);
             }
           }
         }
@@ -895,7 +884,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
       if (previousAction !== action.current) {
         previousAction = action.current;
         actionStart = idle;
-        if (previousAction === 'rude') playCutsceneSound('flash', sound.current,filmOptions?.volume);
+        if (previousAction === 'rude') playCutsceneSound('flash', sound.current);
       }
       const scene = held
         ? {
@@ -920,7 +909,7 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
           ctx,
           w,
           h,
-          config: scene,softLight:filmOptions?.softLight,
+          config: scene,
           clampedMs: at,
           coachDNA,
           coachName,
@@ -971,31 +960,36 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
     venue,
   ]);
 
-  const dialogueHud = ready && hasConversation;
-  const lowerTag=config.id==='press_arrival'?'Ao vivo':config.id==='board_arrival'?'Diretoria':'Reunião';
+  const lateralHud = ready && hasConversation;
+  const lowerTag = config.id === 'press_arrival' ? '● AO VIVO' : '● REUNIÃO';
+  const lowerLabel =
+    config.id === 'press_arrival'
+      ? `SALA DE IMPRENSA · ${coachName}`
+      : config.id === 'board_arrival'
+        ? `SALA DA PRESIDÊNCIA · ${presidentName ? `${presidentName} & ${coachName}` : coachName}`
+        : `${config.title.toUpperCase()} · ${coachName}`;
+
   const [speaker, caption] = sceneCaption(config, coachName, brand.name ?? brand.shortName, secondBeat, presidentName);
   return (
     <div
-      className={`fixed inset-0 z-[120] overflow-hidden select-none bg-black text-white grid place-items-center ${dialogueHud ? 'phase3-press-layout' : ''}`}
+      className={`fixed inset-0 z-[120] overflow-hidden select-none bg-black text-white grid place-items-center ${lateralHud ? 'phase3-press-layout' : ''}`}
       style={{ touchAction: 'manipulation' }}
       role="region"
       aria-label={config.title}
     >
       <div
-        className={dialogueHud ? 'phase3-press-canvas absolute' : 'relative overflow-hidden'}
-        style={dialogueHud ? undefined : { width: 'min(100vw, 177.77dvh)', containerType: 'inline-size' }}
+        className={lateralHud ? 'phase3-press-canvas absolute' : 'relative overflow-hidden'}
+        style={lateralHud ? undefined : { width: 'min(100vw, 177.77dvh)', containerType: 'inline-size' }}
       >
         <canvas
           ref={ref}
           width={960}
           height={540}
-          className={`block w-full ${dialogueHud ? 'h-full' : 'aspect-video h-auto'}`}
+          className={`block w-full ${lateralHud ? 'h-full' : 'aspect-video h-auto'}`}
           aria-hidden
         />
         {!ready && (
           <FilmOverlay
-            captions={captions} onCaptions={()=>setCaptions(!captions)}
-            paused={isPaused} onPause={()=>{paused.current=!paused.current;setPaused(paused.current)}}
             location={config.title}
             speaker={speaker}
             caption={caption}
@@ -1009,8 +1003,15 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
       </div>
       {ready && hasConversation && (
         <>
-          <div className="dialogue-bar">
-            <span><b data-live={config.id==='press_arrival'}>{lowerTag}</b>{config.title}</span>
+          <div className="phase3-press-lower">
+            <b>{lowerTag}</b>
+            <span>{lowerLabel}</span>
+          </div>
+          <div
+            className="phase3-press-header absolute top-0 flex justify-between items-center gap-2 px-3 py-1.5"
+            style={{ paddingTop: 'max(6px,env(safe-area-inset-top))' }}
+          >
+            <b className="text-xs tracking-wide truncate">{config.title}</b>
             <button
               type="button"
               onClick={onToggleSound}
@@ -1020,7 +1021,10 @@ export const CutsceneStage: React.FC<CutsceneStageProps> = ({
               {soundEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
             </button>
           </div>
-          <div className="dialogue-panel" key={pressAction??'question'} role="group" aria-label="Diálogo">
+          <div
+            className="phase3-press-panel absolute overflow-y-auto overscroll-contain px-3 pt-2"
+            style={{ paddingBottom: 'max(8px,env(safe-area-inset-bottom))' }}
+          >
             {conversation}
           </div>
         </>

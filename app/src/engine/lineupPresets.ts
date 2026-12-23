@@ -30,10 +30,12 @@ export function updateLineupPreset(club: Club, preset: LineupPreset, action: 'ap
       if (!player || used.has(player.id)) return { ...slot, playerId: null };
       used.add(player.id); return { ...slot, playerId: player.id };
     });
-    const vacancies = mapped.filter((slot, i) => !slot.playerId && saved[i]);
-    if (vacancies.length) {
-      const replacements = fitLineup(vacancies, eligible.filter(p => !used.has(p.id)), p => p.stamina * .15 + p.overall * .25);
-      mapped = mapped.map(slot => replacements.find(r => r.slotIndex === slot.slotIndex) ?? slot);
+    // Preserve the saved assignments. Replace only players who left or cannot play today.
+    const vacancies=mapped.filter((slot,index)=>!slot.playerId&&saved[index]);
+    if(vacancies.length){
+      const available=eligible.filter(p=>!used.has(p.id));
+      const fill=fitLineup(vacancies,available,p=>p.overall*.4+p.stamina*.06);
+      mapped=mapped.map(slot=>fill.find(s=>s.slotIndex===slot.slotIndex)??slot);
     }
   } else if (preset === 'reserva') {
     mapped = fitLineup(slots, eligible, reserve);

@@ -29,3 +29,9 @@ export function matchReadiness(p: Player) {
   const fitness = p.stamina * .64 + sharpness * .36;
   return Math.round(Math.max(0, Math.min(100, fitness - Math.max(0, load - 48) * .3)));
 }
+
+// Preparation affects execution in familiar roles, never the score or the division.
+export function preparedRoleFit(fit:number, familiarity:number, stars:number) {
+  const preparation = Math.min(1,Math.max(0,familiarity/100));
+  return Math.min(100,fit*(1+(stars-3)*.024*preparation));
+}

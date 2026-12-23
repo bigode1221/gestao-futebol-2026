@@ -1,3 +1,4 @@
+import {careerKey} from './careerKeys';
 import type { LiveMatchState } from './matchEngine';
 import type { Fixture, GameSave } from './types';
 export const BETA_ENGINE_AUDIT_ENABLED = true;
@@ -24,7 +25,7 @@ export function createAuditArchive(save:GameSave, fixture:Fixture, state:LiveMat
   if (!state.finished || !state.auditEntries?.length || fixture.played) return null;
   return {key:JSON.stringify([save.id,save.seasonYear,fixture.id]),saveId:save.id,fixtureId:fixture.id,year:save.seasonYear,dateIso:fixture.dateIso,homeName:state.homeName,awayName:state.awayName,userSide:state.homeClubId===save.userClubId?'home':'away',score:`${state.homeGoals} × ${state.awayGoals}${state.penaltyHome!==undefined?` (pên. ${state.penaltyHome} × ${state.penaltyAway})`:''}`,entries:state.auditEntries,archivedAt:Date.now()};
 }
-const DB_NAME='gestao_futebol_match_audits_v1', STORE='matches';
+const DB_NAME=careerKey('gestao_futebol_match_audits_v1'), STORE='matches';
 export const AUDIT_RETENTION=15;
 function openDB():Promise<IDBDatabase>{return new Promise((resolve,reject)=>{
   if(typeof indexedDB==='undefined'){reject(new Error('IndexedDB indisponível'));return;}

@@ -1,11 +1,6 @@
-import {StadiumSound} from './StadiumSound';
-import {compactScene,shouldPlay} from '../engine/moments';
-import {CareerScenes} from './CareerScenes';
-import {pitchDirector,cornerStory} from '../engine/pitchStories';
-import type {CareerScene} from '../engine/careerScenes';
-import type {GameSave} from '../engine/types';
-import { cameraModes, type MatchView } from '../engine/venue/broadcast';
-import { LiveLineup } from './LiveLineup';
+import { calculateRoleAffinity, positionLabel, ROLES } from '../engine/roles';
+import { changeMarker } from '../engine/marking';
+import { chanceLevel, focusPlay, type MatchView } from '../engine/venue/broadcast';
 import { MatchVenue3D } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import { LiveTacticsHud } from './LiveTacticsHud';
@@ -14,7 +9,7 @@ import { RatingBadge } from './RatingBadge';
 import { GoalReplayArchive } from '../engine/goalReplay';
 import { GoalReplayPlayer } from './GoalReplayPlayer';
 import { PostMatchSummary } from './PostMatchSummary';
-import { benchAvailability, orient, orientTimedOrder, SHOUTS, ORDERS, TIMED_ORDERS } from '../engine/phase2Match';
+import { benchAvailability, orient, SHOUTS, ORDERS } from '../engine/phase2Match';
 import { MatchRatingsView } from './MatchRatingsView';
 import React, { useEffect, useRef, useState } from 'react';
 import {
@@ -33,12 +28,13 @@ import {
   Zap,
 } from 'lucide-react';
 import {
-  penaltyGroup, shootoutDecided, resolvePenaltyKick,
+  resolvePenaltyKick,
   stepMatchMinute,
   type LiveMatchState,
   type MatchMicroStep,
 } from '../engine/matchEngine';
-import { MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
+import { MatchAudio,savedVolume } from '../engine/matchAudio';
+import { broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
 import type { Club, Mentality, Player } from '../engine/types';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
 import { ClubBadge } from './ClubBadge';
@@ -52,17 +48,15 @@ import { TacticsView } from './TacticsView';
 import type { TeamTactic } from '../engine/types';
 
 interface LiveMatchViewProps {
-  save: GameSave;
   initialState: LiveMatchState;
   homeClub: Club;
   awayClub: Club;
   userClubId: string;
   onFinishMatch: (finalState: LiveMatchState) => void;
   seasonYear: number;
+  soundEnabled?:boolean;
   autoGoalReplay: boolean;
   onAutoGoalReplayChange: (enabled:boolean)=>void;
-  onScout?:(s:GameSave)=>void;
-  onSaveVariation?: (finalState: LiveMatchState, applyNow: boolean) => void;
 }
 
 interface PenaltyAttempt {
@@ -71,18 +65,34 @@ interface PenaltyAttempt {
 }
 
 export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
-  save,initialState,
+  initialState,soundEnabled=true,
   homeClub,
   awayClub,
   userClubId,
-  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,onSaveVariation,onScout,
+  onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,
 }) => {
+  const [mix,setMix]=useState(()=>savedVolume(soundEnabled));
+  const [audio]=useState(()=>new MatchAudio(homeClub.id,mix));
+  const [showAudio,setShowAudio]=useState(false);
+  useEffect(()=>{
+    audio.unlock();
+    window.addEventListener('pointerdown',audio.unlock);
+    window.addEventListener('keydown',audio.unlock);
+    document.addEventListener('visibilitychange',audio.silence);
+    return ()=>{
+      window.removeEventListener('pointerdown',audio.unlock);
+      window.removeEventListener('keydown',audio.unlock);
+      document.removeEventListener('visibilitychange',audio.silence);
+      audio.close();
+    };
+  },[audio]);
   const [initialCopy]=useState(()=>structuredClone(initialState));
   const matchRef = useRef<LiveMatchState>(initialCopy);
   const [, setTick] = useState(0);
   const pendingRef=useRef<{state:LiveMatchState;cursor:number;edits:LiveEdit[];goals:ReturnType<GoalReplayArchive['preview']>}|null>(null);
   const playback=useRef<PitchPlayback|null>(null);
   const [frame,setFrame]=useState<MatchMicroStep|null>(null);
+  const saveTitle=saveLabel(frame?.impact);
   const [tacticOpen,setTacticOpen]=useState(false);
   const [tacticTab,setTacticTab]=useState('campinho');
   const [analysis,setAnalysis]=useState(false);
@@ -96,15 +106,13 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const [showDice,setShowDice]=useState(false);
   const [auditOpen,setAuditOpen]=useState(false);
   const [orientOpen,setOrientOpen]=useState(false),[ratingsOpen,setRatingsOpen]=useState(false);
-  const varSeen=useRef(new Set<number>());
+  const shownThrows=useRef(0);
+  const cue=useRef<{remaining:number; duration:number; queue:{frame:MatchMicroStep;ms:number}[]} | null>(null);
   const [selectedId,setSelectedId]=useState('');
+  const [markingSub, setMarkingSub] = useState<{ slot: number; id: string } | null>(null);
   const [subSlot, setSubSlot] = useState<number | null>(null);
-  const [varChecking,setVarChecking]=useState(false);
-  const varTimer=useRef<number|null>(null);
-  useEffect(()=>()=>{if(varTimer.current!==null)window.clearTimeout(varTimer.current);},[]);
   const [replayOpen,setReplayOpen]=useState(false);
   const [goalArchive]=useState(()=>new GoalReplayArchive());
-  const goalReplays=pendingRef.current?.goals ?? goalArchive.goals;
   const celebration=useRef<import('../engine/venue/actors').GoalRun|null>(null);
   const autoSeen=useRef(new Set<string>());
   const [goalReplayIndex,setGoalReplayIndex]=useState<number|null>(null);
@@ -121,9 +129,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const base=matchRef.current;
   const future=pendingRef.current?.state;
   const visibleEvents = frame && future ? future.events.slice(0, frame.eventCount ?? base.events.length) : base.events;
+  const goalReplays=(pendingRef.current?.goals ?? goalArchive.goals).filter(g=>g.eventIndex<visibleEvents.length);
   const sentForTeam = (teamId: string, baseSent: string[]) => [...new Set([...baseSent, ...visibleEvents.filter(e => e.type === 'red' && e.teamId === teamId && e.playerId).map(e => e.playerId!)])];
   const match:LiveMatchState=frame&&future?{...base,homeTactic:frame.homeTactic??base.homeTactic,awayTactic:frame.awayTactic??base.awayTactic,homeSentOff:sentForTeam(base.homeClubId,base.homeSentOff),awaySentOff:sentForTeam(base.awayClubId,base.awaySentOff),liveDisplayedRatings:frame.liveDisplayedRatings??base.liveDisplayedRatings,bench:future.bench,minute:future.minute,homeGoals:frame.homeGoals??base.homeGoals,awayGoals:frame.awayGoals??base.awayGoals,homeStats:frame.homeStats??base.homeStats,awayStats:frame.awayStats??base.awayStats,phaseLabel:frame.phaseLabel,ballX:frame.ballX,ballY:frame.ballY,ballCarrierId:frame.ballCarrierId,ballOwnerTeamId:frame.ownerTeamId??base.ballOwnerTeamId,attackStage:frame.attackStage??base.attackStage,dots:frame.dots,activeBanner:frame.banner??null,activeDuel:frame.activeDuel??null,duelSummary:frame.duelSummary??base.duelSummary,events:visibleEvents,diceLogs:future.diceLogs.filter(v=>v.id<=(frame.logSeq??0)),isHalftime:false}:base;
   const [paused, setPaused] = useState<boolean>(false);
+  useEffect(()=>{
+    if(paused||replayOpen||goalReplayIndex!==null||match.finished)audio.silence();
+    if(match.finished)audio.whistle('end');
+  },[audio,paused,replayOpen,goalReplayIndex,match.finished]);
   const [speedMode, setSpeedMode] = useState<SpeedMode>('normal');
   const [showSubs, setShowSubs] = useState<boolean>(false);
   const [showBaseGhosts, setShowBaseGhosts] = useState<boolean>(false);
@@ -161,40 +174,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   );
   const canFillEmptyFromBench = activeUserPlayers.length + userSentOff.size < 11;
 
+  useEffect(()=>{if(!paused){setDrawer(null);setShowSubs(false);}},[paused]);
   useEffect(()=>{if(match.isHalftime&&match.assistantTip){setDrawer('events');setShowSubs(false);}},[match.isHalftime]);
-  const shownMoments=useRef<CareerScene[]>([]);
-  const [director]=useState(()=>pitchDirector(initialState,userClubRef,save));
-  const [scene,setScene]=useState<CareerScene>();
-  const [radioChoice,setRadioChoice]=useState<string>();
-  const [received,setReceived]=useState<{text:string;until:number}>();
-  const [filmSound,setFilmSound]=useState(save.soundEnabled);
-  const cornerReplay=useRef<number|null>(null);
-  const filmsOn=save.cutsceneMode!=='desligadas';
-  const recordFilm=(film:CareerScene,index=0)=>{
-    const id=match.fixtureId+'/'+film.kind+'/'+index;
-    if(!shownMoments.current.some(e=>e.id===id))shownMoments.current.push({...compactScene(film),id});
-  };
-  const finishFilm=(s:GameSave)=>{
-    setFilmSound(s.soundEnabled);
-    if(scene)recordFilm(scene,cornerReplay.current??0);
-    if(scene?.kind==='radio'){
-      setPaused(true);
-      setRadioChoice(scene.detail);
-    }
-    if(cornerReplay.current!==null&&autoGoalReplay)openGoalReplay(cornerReplay.current,true);
-    cornerReplay.current=null;
-    setScene(undefined);
-  };
-  useEffect(()=>{
-    if(!filmsOn||scene||radioChoice||goalReplayIndex!==null||replayOpen||tacticOpen||orientOpen||varChecking||
-      (match.finished&&!match.needsPenalties)||(speedMode==='ultra'&&!match.needsPenalties))return;
-    const film=director.next(match,!!frame?.ballRestart);
-    if(film){if(shouldPlay(save,film))setScene(film);else recordFilm(film);return;}
-    const text=director.reception(match);
-    if(text)setReceived({text,until:match.minute+1});
-  });
   const speedCfg = MATCH_TIMING[speedMode];
-  const flushPending=()=>{celebration.current=null;if(pendingRef.current){goalArchive.ingest(pendingRef.current.state);matchRef.current=pendingRef.current.state;pendingRef.current=null;}playback.current=null;setFrame(null);};
+  const flushPending=()=>{cue.current=null;celebration.current=null;if(pendingRef.current){goalArchive.ingest(pendingRef.current.state);matchRef.current=pendingRef.current.state;pendingRef.current=null;}playback.current=null;setFrame(null);};
   const simulateMinute = (start: LiveMatchState, edits: readonly LiveEdit[] = []) => {
     const next: LiveMatchState = structuredClone({ ...start, microSteps: [], auditEntries: undefined });
     if (start.auditEntries) next.auditEntries = start.auditEntries.slice();
@@ -214,7 +197,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       const goals = goalArchive.preview(state);
       pendingRef.current = { state, cursor: Math.max(0, cursor), edits, goals };
       playback.current = { frames: state.microSteps, cursor: Math.max(0, cursor) };
-      setFrame(state.microSteps[Math.max(0, cursor)] ?? null);
+      if (!cue.current) setFrame(state.microSteps[Math.max(0, cursor)] ?? null);
     } else {
       matchRef.current = apply(current);
     }
@@ -245,7 +228,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
 
   // Simulation and playback are separate. A precomputed minute is committed only after its last frame.
   useEffect(()=>{
-    if(scene||paused||tacticOpen||replayOpen||orientOpen||goalReplayIndex!==null)return;let id=0,last=performance.now(),lastUi=0,shown=-1;
+    if(paused||tacticOpen||replayOpen||orientOpen||goalReplayIndex!==null)return;let id=0,last=performance.now(),lastUi=0,shown=-1;
     const tick=(now:number)=>{
       if(document.hidden){last=now;id=requestAnimationFrame(tick);return;}
       const m=matchRef.current;if(m.finished||m.needsPenalties)return;
@@ -270,20 +253,64 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         else {playback.current=null;setFrame(null);}
       }
       const p=pendingRef.current;
-      if (speedMode === 'ultra') { markSeen(); playback.current=null; setFrame(null); }
-      const frames=speedMode==='ultra' ? [] : p.state.microSteps;
-      const count=Math.max(1,frames.length-1);const at=frames[Math.min(count,Math.floor(p.cursor))];
-      const holdVar=(f:MatchMicroStep|undefined)=>{if(!f?.banner?.title.startsWith('VAR')||varSeen.current.has(f.banner.id)||speedMode==='ultra')return false;varSeen.current.add(f.banner.id);const hold=speedMode==='normal'?2000:1000;last=now+hold;setVarChecking(true);if(varTimer.current!==null)window.clearTimeout(varTimer.current);varTimer.current=window.setTimeout(()=>setVarChecking(false),hold);setFrame(f);return true;};
-      holdVar(at);
-      if(now<last){id=requestAnimationFrame(tick);return;}
-      const msPerFrame=speedCfg.msPerMinute/count*(at?.isHighlight&&speedMode!=='ultra'?speedCfg.slowMoMultiplier:1);
+      const frames=p.state.microSteps;
+      const count=Math.max(1,frames.length-1);
+      const at=frames[Math.floor(p.cursor)];
+      audio.chant(chanceLevel(at));
+      // Keep the selected pace on devices rendering below 12 fps. Scanning
+      // every crossed step still stops the clock at important contacts.
+      let elapsed=Math.min(350,Math.max(0,now-last));
+      last=now;
+      if (cue.current) {
+        const hold=cue.current;
+        hold.remaining-=elapsed;
+        const presenting=at?.impact||at?.keeperHands||at?.signal||at?.strike;
+        const verdict=!at?.banner?.review || hold.queue.length===0;
+        if(presenting && playback.current && verdict){
+          playback.current.cursor=Math.floor(p.cursor)+Math.min(.98,1-hold.remaining/hold.duration);
+        }
+        if (hold.remaining>0) { id=requestAnimationFrame(tick); return; }
+        const next=hold.queue.shift();
+        if (next) {
+          hold.remaining=hold.duration=next.ms;
+          setFrame(next.frame);
+          id=requestAnimationFrame(tick);
+          return;
+        }
+        // Resume after the fraction already drawn while holding the outcome.
+        if(presenting&&playback.current&&verdict)p.cursor=Math.min(count,playback.current.cursor);
+        // Only carry over the part of this refresh after the pause ended.
+        elapsed=-hold.remaining;
+        cue.current=null;
+      }
+      const ultra=speedMode==='ultra';
+      const msPerFrame=speedCfg.msPerMinute/count*(at?.isHighlight&&!ultra?speedCfg.slowMoMultiplier:1);
       const previousIndex=Math.floor(p.cursor);
-      p.cursor+=Math.min(80,Math.max(0,now-last))/msPerFrame;last=now;
-      if(playback.current)playback.current.cursor=Math.min(count,p.cursor);
-      const index=Math.min(count,Math.floor(p.cursor));
-      const reviewIndex=frames.findIndex((f,i)=>i>previousIndex&&i<=index&&f.banner?.title.startsWith('VAR')&&!varSeen.current.has(f.banner.id));
-      if(reviewIndex>=0&&holdVar(frames[reviewIndex])){p.cursor=reviewIndex;if(playback.current)playback.current.cursor=reviewIndex;id=requestAnimationFrame(tick);return;}
-      if(frames.length&&index!==shown&&(now-lastUi>80||frames[index]?.homeGoals!==frames[shown]?.homeGoals||frames[index]?.awayGoals!==frames[shown]?.awayGoals||frames[index]?.eventCount!==frames[shown]?.eventCount)){shown=index;lastUi=now;setFrame(frames[index]);}
+      p.cursor=Math.min(count,p.cursor+elapsed/msPerFrame);
+      const index=Math.floor(p.cursor);
+      // Scan every crossed frame, including when Ultra skips most of a minute.
+      for(let i=previousIndex+1;i<=index;i++){
+        const signal=frames[i]?.signal;
+        if(signal)audio.whistle(signal.whistle);
+        const moments=broadcastCue(frames,i,speedMode);
+        if (!moments) continue;
+        const [first,...queue]=moments;
+        if (first.frame.throwMotion?.phase==='release') shownThrows.current++;
+        p.cursor=i;
+        playback.current={frames,cursor:i};
+        cue.current={remaining:first.ms,duration:first.ms,queue};
+        setFrame(first.frame);
+        id=requestAnimationFrame(tick);
+        return;
+      }
+      if(ultra) {
+        markSeen();
+        playback.current=null;
+        // Never roll the scoreboard back to the start of the minute after a verdict.
+        setFrame(current=>current ? {...frames[index],banner:null} : null);
+      }
+      else playback.current={frames,cursor:p.cursor};
+      if(!ultra&&frames.length&&index!==shown&&(now-lastUi>80||frames[index]?.homeGoals!==frames[shown]?.homeGoals||frames[index]?.awayGoals!==frames[shown]?.awayGoals||frames[index]?.eventCount!==frames[shown]?.eventCount)){shown=index;lastUi=now;setFrame(frames[index]);}
       // O motor pré-calcula o minuto; só apresenta replay quando o gol realmente chegou à HUD.
       if(frames.length&&speedMode!=='ultra'){
         const visibleEvents=frames[index]?.eventCount??0;
@@ -291,20 +318,6 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         if(goalIndex>=0){
           const goal=p.goals[goalIndex];
           autoSeen.current.add(goal.id);
-          const corner=cornerStory(p.state.events[goal.eventIndex],userClubRef,save.currentDateIso);
-          if(corner){
-            const defenders=isUserHome?awayClub:homeClub;
-            const defending=isUserHome?frames[index].awayTactic:frames[index].homeTactic;
-            const keeper=defending?.slots.find(s=>s.macroHint==='GOL')?.playerId;
-            const clip={...corner,keeper:defenders.players.find(p=>p.id===keeper)};
-            if(shouldPlay(save,clip)){
-              setFrame(frames[index]);
-              cornerReplay.current=goalIndex;
-              setScene(clip);
-              return;
-            }
-            recordFilm(clip,goalIndex);
-          }
           if(camera==='3d'&&!window.matchMedia('(prefers-reduced-motion: reduce)').matches){
             setFrame(frames[index]);
             celebration.current={goal,elapsed:0};
@@ -320,7 +333,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       }
       id=requestAnimationFrame(tick);
     };id=requestAnimationFrame(tick);return()=>cancelAnimationFrame(id);
-  },[scene,filmsOn,paused,tacticOpen,replayOpen,orientOpen,speedMode,speedCfg.msPerMinute,speedCfg.slowMoMultiplier,userClubId,goalReplayIndex,autoGoalReplay,camera]);
+  },[paused,tacticOpen,replayOpen,orientOpen,speedMode,speedCfg.msPerMinute,speedCfg.slowMoMultiplier,userClubId,goalReplayIndex,autoGoalReplay,camera]);
   useEffect(()=>{if(!replayOpen||!replayPlaying||!lastReplay.current.length)return;let id=0,last=performance.now();const tick=(now:number)=>{replayCursor.current=Math.min(lastReplay.current.length-1,replayCursor.current+(now-last)/100);last=now;playback.current={frames:lastReplay.current,cursor:replayCursor.current};setReplayPct(replayCursor.current/Math.max(1,lastReplay.current.length-1)*100);if(replayCursor.current>=lastReplay.current.length-1){setReplayPlaying(false);return;}id=requestAnimationFrame(tick);};id=requestAnimationFrame(tick);return()=>cancelAnimationFrame(id);},[replayOpen,replayPlaying]);
   const openReplay=()=>{if(!lastReplay.current.length)return;setPaused(true);setReplayOpen(true);replayCursor.current=0;setReplayPct(0);playback.current={frames:lastReplay.current,cursor:0};setReplayPlaying(true);};
   const closeReplay=()=>{setReplayOpen(false);setReplayPlaying(false);const p=pendingRef.current;playback.current=p&&p.state.microSteps.length?{frames:p.state.microSteps,cursor:p.cursor}:null;};
@@ -409,8 +422,15 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     });
   };
 
-  const handleLiveSub = (slotIdx: number, subInId: string) => {
+  const handleLiveSub = (slotIdx: number, subInId: string, transferOrder?: boolean) => {
     if (userSubsUsed >= 5) return;
+    const currentId = userTactic.slots[slotIdx]?.playerId;
+    if (currentId && userTactic.markingOrders?.[currentId] && transferOrder === undefined) {
+      setPaused(true);
+      setMarkingSub({ slot: slotIdx, id: subInId });
+      return;
+    }
+    setMarkingSub(null);
     editMatch((prev) => {
       const copy = structuredClone(prev);
       const tactic = isUserHome ? copy.homeTactic : copy.awayTactic;
@@ -426,6 +446,9 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
 
       recordTacticChange(copy, isUserHome ? 'home' : 'away');
       if (outId && copy.spatial && !copy.spatial.removed.includes(outId)) copy.spatial.removed.push(outId);
+      if (outId && tactic.markingOrders?.[outId]) {
+        tactic.markingOrders = changeMarker(tactic, outId, transferOrder ? subInId : undefined).markingOrders;
+      }
       slot.playerId = subInId;
       tactic.benchIds = tactic.benchIds.filter((id) => id !== subInId);
       if (isUserHome) copy.homeSubsUsed++;
@@ -453,10 +476,49 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   };
 
   // Helpers para Disputa de Pênaltis
-  const getOnPitchOrdered = (side:'home'|'away') =>
-    penaltyGroup(match,side,(side==='home')===isUserHome?selectedTakerIds:[]);
-  const checkPenaltyWinner = (home:PenaltyAttempt[],away:PenaltyAttempt[]) =>
-    shootoutDecided(home.length,away.length,home.filter(k=>k.scored).length,away.filter(k=>k.scored).length);
+  const getOnPitchOrdered = (side: 'home' | 'away'): { takers: Player[]; gk: Player } => {
+    const tactic = side === 'home' ? match.homeTactic : match.awayTactic;
+    const players = side === 'home' ? match.homePlayers : match.awayPlayers;
+    const sentOff = side === 'home' ? match.homeSentOff : match.awaySentOff;
+    const onIds = new Set(
+      tactic.slots.map((s) => s.playerId).filter((id): id is string => Boolean(id && !sentOff.includes(id)))
+    );
+    const active = players.filter((p) => onIds.has(p.id));
+    const keeper = tactic.slots.find(s => s.macroHint === 'GOL')?.playerId;
+    const gk = active.find(p => p.id === keeper) ?? active.find(p => p.macroPosition === 'GOL') ?? active[0] ?? players[0];
+
+    const isUsersSide = (side === 'home' && isUserHome) || (side === 'away' && !isUserHome);
+    if (isUsersSide && selectedTakerIds.length > 0) {
+      const chosen = selectedTakerIds
+        .map((id) => active.find((p) => p.id === id))
+        .filter((p): p is Player => Boolean(p));
+      const rest = active
+        .filter((p) => !selectedTakerIds.includes(p.id))
+        .sort((a, b) => b.attributes.finalizacao - a.attributes.finalizacao);
+      return { takers: [...chosen, ...rest], gk };
+    }
+
+    const sorted = [...active].sort(
+      (a, b) => b.attributes.finalizacao + b.attributes.decisoes - (a.attributes.finalizacao + a.attributes.decisoes)
+    );
+    const first=sorted.find(p=>p.id===tactic.setPieces.penaltyTakerId);return { takers: first?[first,...sorted.filter(p=>p.id!==first.id)]:sorted, gk };
+  };
+
+  const checkPenaltyWinner = (hList: PenaltyAttempt[], aList: PenaltyAttempt[]): boolean => {
+    const hScore = hList.filter((x) => x.scored).length;
+    const aScore = aList.filter((x) => x.scored).length;
+    const hTaken = hList.length;
+    const aTaken = aList.length;
+
+    if (hTaken <= 5 && aTaken <= 5) {
+      const hRem = 5 - hTaken;
+      const aRem = 5 - aTaken;
+      if (hScore > aScore + aRem || aScore > hScore + hRem) return true;
+      if (hTaken === 5 && aTaken === 5 && hScore !== aScore) return true;
+      return false;
+    }
+    return hTaken === aTaken && hScore !== aScore;
+  };
 
   const finalizePenalties = (hList: PenaltyAttempt[], aList: PenaltyAttempt[]) => {
     const pH = hList.filter((x) => x.scored).length;
@@ -473,7 +535,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         id: 999,
         kind: 'fulltime',
         title: `PÊNALTIS: ${copy.homeShort} ${pH} x ${pA} ${copy.awayShort}`,
-        subtitle: `${winner} vence a disputa!`,
+        subtitle: `${winner} avança na Copa Nacional!`,
         accentColor: '#10B981',
       };
       copy.events.push({
@@ -495,27 +557,25 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     const hTaker = homeGroup.takers[roundIdx % homeGroup.takers.length];
     const aTaker = awayGroup.takers[roundIdx % awayGroup.takers.length];
 
-    const hStudied = Boolean(match.matchPrep?.awayStudiedTakers.includes(hTaker.id));
-    const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+roundIdx*31),{state:match,side:'home',studiedByKeeper:hStudied});
+    const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+roundIdx*31),{state:match,side:'home'});
     const nextH = [...penHomeList, { takerName: hTaker.name.split(' ').slice(-1)[0], scored: hScored }];
 
     if (checkPenaltyWinner(nextH, penAwayList)) {
       setPenHomeList(nextH);
       setPenLog(
-        `${match.homeShort}: ${hTaker.name} ${hScored ? 'CONVERTEU! ⚽' : 'PERDEU! 🧤'}${hStudied ? ' (goleiro estudou)' : ''} — Disputa encerrada!`
+        `${match.homeShort}: ${hTaker.name} ${hScored ? 'CONVERTEU! ⚽' : 'PERDEU! 🧤'} — Disputa encerrada!`
       );
       finalizePenalties(nextH, penAwayList);
       return;
     }
 
-    const aStudied = Boolean(match.matchPrep?.homeStudiedTakers.includes(aTaker.id));
-    const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+roundIdx*31),{state:match,side:'away',studiedByKeeper:aStudied});
+    const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+roundIdx*31),{state:match,side:'away'});
     const nextA = [...penAwayList, { takerName: aTaker.name.split(' ').slice(-1)[0], scored: aScored }];
 
     setPenHomeList(nextH);
     setPenAwayList(nextA);
     setPenLog(
-      `Rodada ${roundIdx + 1}: ${hTaker.name} (${match.homeShort}) ${hScored ? '⚽ GOL' : '❌ ERROU'}${hStudied ? ' 📋' : ''} • ${aTaker.name} (${match.awayShort}) ${aScored ? '⚽ GOL' : '❌ ERROU'}${aStudied ? ' 📋' : ''}`
+      `Rodada ${roundIdx + 1}: ${hTaker.name} (${match.homeShort}) ${hScored ? '⚽ GOL' : '❌ ERROU'} • ${aTaker.name} (${match.awayShort}) ${aScored ? '⚽ GOL' : '❌ ERROU'}`
     );
 
     if (checkPenaltyWinner(nextH, nextA)) {
@@ -533,12 +593,12 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     while (!checkPenaltyWinner(nextH, nextA) && guard < 18) {
       const idx = nextH.length;
       const hTaker = homeGroup.takers[idx % homeGroup.takers.length];
-      const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+idx*31),{state:match,side:'home',studiedByKeeper:Boolean(match.matchPrep?.awayStudiedTakers.includes(hTaker.id))});
+      const hScored = resolvePenaltyKick(hTaker, awayGroup.gk, match.homeStamina[hTaker.id] ?? 75,createSeededRng(match.rngSeed+100003+idx*31),{state:match,side:'home'});
       nextH.push({ takerName: hTaker.name.split(' ').slice(-1)[0], scored: hScored });
       if (checkPenaltyWinner(nextH, nextA)) break;
 
       const aTaker = awayGroup.takers[idx % awayGroup.takers.length];
-      const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+idx*31),{state:match,side:'away',studiedByKeeper:Boolean(match.matchPrep?.homeStudiedTakers.includes(aTaker.id))});
+      const aScored = resolvePenaltyKick(aTaker, homeGroup.gk, match.awayStamina[aTaker.id] ?? 75,createSeededRng(match.rngSeed+200003+idx*31),{state:match,side:'away'});
       nextA.push({ takerName: aTaker.name.split(' ').slice(-1)[0], scored: aScored });
       guard++;
     }
@@ -569,18 +629,20 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const skipLabel = match.minute < 45 ? "Pular p/ 45'" : match.minute < 75 ? "Pular p/ 75'" : "Pular p/ 90'";
 
   const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
-  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary clips={[...goalArchive.analysis,...goalArchive.tactical.filter(x=>x.teamSide===(match.homeClubId===userClubId?'home':'away'))]} save={save} onScout={onScout} match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[],matchMoments:shownMoments.current})}/>{goalOverlay}</div>;}
+  if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onFinish={()=>onFinishMatch({...base,microSteps:[]})}/>{goalOverlay}</div>;}
   return (
     <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 flex flex-col overflow-hidden relative">
-      {scene&&<CareerScenes key={scene.id} preview club={userClubRef} save={{...save,soundEnabled:filmSound,stories:[scene]}} commit={finishFilm}/>}
-      {radioChoice&&<div role="dialog" aria-label="Rádio do banco" className="fixed inset-0 z-[120] grid place-items-center bg-black/70">
-        <div className="bg-slate-900 p-5 rounded-xl text-center space-y-4">
-          <p>Classificação ao vivo · {radioChoice}</p>
-          <button className="p-3 bg-emerald-700 rounded-lg" onClick={()=>{setRadioChoice(undefined);setFullPitch(true);setShowSubs(true);setDrawer('subs')}}>Ver substituições</button>
-          <button className="p-3 ml-2" onClick={()=>{setRadioChoice(undefined);setPaused(false)}}>Manter o time</button>
+      {markingSub && <div className="absolute inset-0 z-[100] bg-black/70 grid place-items-center p-3"
+        role="dialog" aria-modal="true" aria-label="Marcação do substituto">
+        <div className="rounded-xl bg-slate-900 p-4 text-xs max-w-sm border border-slate-600">
+          <p className="font-bold">Manter a marcação individual com {playerMap.get(markingSub.id)?.name}?</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button className="rounded bg-emerald-700 px-3 py-2" onClick={() => handleLiveSub(markingSub.slot, markingSub.id, true)}>Manter marcação</button>
+            <button className="rounded bg-slate-700 px-3 py-2" onClick={() => handleLiveSub(markingSub.slot, markingSub.id, false)}>Seguir o plano</button>
+            <button className="px-2 py-2" onClick={() => setMarkingSub(null)}>Cancelar</button>
+          </div>
         </div>
       </div>}
-      {received&&match.minute<=received.until&&!match.needsPenalties&&<div className="absolute top-16 z-30 self-center bg-slate-950/90 text-amber-200 rounded-lg text-xs px-3 py-2 pointer-events-none">{received.text}</div>}
       {/* Placar TV Superior */}
       <header className="live-scoreboard px-3 bg-[#0F172A] border-b border-slate-800 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -615,7 +677,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           {match.competition === 'cup' && (
             <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[10px] font-black inline-flex items-center gap-1 whitespace-nowrap">
               <Trophy className="w-3 h-3" />
-              COPA • {match.cupStage}{match.cupLeg===1?' · Ida':match.cupLeg===2?' · Volta · Ag. '+(match.homeGoals+(match.priorHome??0))+'–'+(match.awayGoals+(match.priorAway??0)):''}
+              COPA • {match.cupStage}
             </span>
           )}
           <div className="text-xl font-black text-white bg-[#090D16] border border-slate-700 px-3.5 py-0.5 rounded-xl tracking-wider whitespace-nowrap">
@@ -679,7 +741,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
             {camera==='3d'?<>
               <MatchVenue3D celebration={replayOpen?undefined:celebration} match={match} plan={venue} light={match.venueLight??'day'} playback={playback} view={venueView}
                 selectedId={selectedId} onSelect={setSelectedId} onUnavailable={onCameraFailure}/>
-              <div className="live-venue-chip" title={venue.name}>{venue.name} · {venue.capacity.toLocaleString('pt-BR')} lugares</div>
+              {!focusPlay(frame)&&<div className="live-venue-chip" title={venue.name}>{venue.name} · {venue.capacity.toLocaleString('pt-BR')} lugares</div>}
             </>:<SpatialPitch match={match} playback={playback} homeColor={match.homeColor} awayColor={match.awayColor} userClubId={userClubId} ghosts={showBaseGhosts} analysis={analysis} selectedId={selectedId} onSelect={setSelectedId}/>}
             {cameraFailed&&<div role="status" className="venue3d-fallback">3D indisponível neste aparelho · campo 2D ativo</div>}
             {selectedPlayer && selectedDot && <div className="live-player-detail">
@@ -691,7 +753,17 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               <button aria-label="Fechar detalhes do atleta" onClick={() => setSelectedId('')}>×</button>
             </div>}
             {/* Botão Formação Base (ver lateral subindo / falso 9 recuando) + Público */}
-            <div className="live-field-tools absolute top-1.5 right-2 z-20 flex items-center gap-1.5">
+            <div className="live-field-tools absolute top-1.5 right-2 z-20 flex items-center gap-1.5"
+              data-quiet={camera==='3d' && !paused && !showAudio && !replayOpen && focusPlay(frame)}>
+              <button aria-expanded={showAudio} className="rounded bg-slate-900 px-2" onClick={()=>setShowAudio(!showAudio)}>Som</button>
+              {showAudio&&<section className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-slate-950 p-3 text-xs text-white">
+                {(['crowd','whistle'] as const).map(key=><label key={key} className="block">{key==='crowd'?'Torcida da casa':'Apitos'} · {mix[key]}%
+                  <input className="block w-full" type="range" min={0} max={100} value={mix[key]} onChange={e=>{
+                    const next={...mix,[key]:Number(e.target.value)};setMix(next);audio.change(next);
+                  }}/>
+                </label>)}
+                <button className="mt-1 rounded bg-slate-700 px-2" onClick={()=>{const next={crowd:0,whistle:0};setMix(next);audio.change(next);}}>Silenciar tudo</button>
+              </section>}
               <button
                 onClick={() => setShowBaseGhosts((v) => !v)}
                 className={`px-2 py-0.5 rounded border text-[9px] font-bold flex items-center gap-1 cursor-pointer transition ${
@@ -707,7 +779,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               <button onClick={()=>{setFullPitch(v=>!v);setDrawer(null)}} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">{fullPitch?'Dividir tela':'Campo inteiro'}</button>
               {camera==='3d'&&<select className="venue3d-camera" aria-label="Câmera do Ao Vivo 3D" value={venueView}
                 onChange={e=>setVenueView(e.target.value as MatchView)}>
-                {Object.entries(cameraModes).map(([id,label])=><option key={id} value={id}>{label}</option>)}
+                <option value="tv">TV automática</option>
+                <option value="arena">Vista geral</option>
+                <option value="follow">Seguir bola</option>
+                <option value="close">Vista próxima</option>
               </select>}
               <button onClick={()=>setAnalysis(v=>!v)} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">Análise</button>
               <button onClick={openReplay} disabled={!lastReplay.current.length||match.needsPenalties} className="px-2 py-0.5 rounded bg-slate-800 text-[9px] disabled:opacity-40">Replay</button>
@@ -717,13 +792,27 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               </div>
             </div>
 
-            {match.activeBanner && !replayOpen && (
+            {!replayOpen && (frame?.impact?.kind==='post'||frame?.impact?.kind==='bar') &&
+              <div role="status" className="absolute inset-0 z-30 pointer-events-none grid place-items-center">
+                <strong className="rounded-lg bg-slate-950/90 px-5 py-2 text-lg text-amber-300">{frame.impact.kind==='post'?'NA TRAVEEE!':'NO TRAVESSÃO!'}</strong>
+              </div>}
+            {!replayOpen&&frame?.signal?.card&&<aside role="status" className="absolute z-40 top-3 left-3 max-w-[45%] rounded-xl bg-slate-950/95 px-3 py-2 text-center text-xs text-white pointer-events-none">
+              <div className="mb-2 flex justify-center gap-1">
+                {frame.signal.card.color!=='red'&&<div className="h-10 w-7 rounded bg-yellow-400"/>}
+                {frame.signal.card.color!=='yellow'&&<div className="h-10 w-7 rounded bg-red-600"/>}
+              </div>
+              <strong>{frame.signal.card.color==='second'?'Segundo amarelo · Expulso':frame.signal.card.color==='red'?'Vermelho direto':'Cartão amarelo'}</strong>
+              <div>{frame.signal.card.name} · Nº {frame.signal.card.number??'–'}</div>
+            </aside>}
+            {frame?.impact?.kind==='out'&&!replayOpen&&<div role="status" className="absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-slate-950/95 border border-slate-400 px-4 py-2 text-xs font-bold">PARA FORA!</div>}
+            {match.activeBanner && (match.activeBanner.kind!=='save'||saveTitle) && frame?.impact?.kind!=='out' && match.activeBanner.kind!=='red' && !replayOpen && (
               <div
-                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-xl bg-[#090D16]/95 border-2 shadow-2xl text-center max-w-[85%]"
+                role="status" aria-live="polite"
+                className="absolute top-2.5 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-xl bg-[#090D16]/95 border-2 shadow-2xl text-center max-w-[94%] w-max"
                 style={{ borderColor: match.activeBanner.accentColor }}
               >
-                <div className="text-xs font-black tracking-wide text-white">{varChecking&&match.activeBanner.title.startsWith('VAR')?'📺 CHECAGEM DO VAR...':match.activeBanner.title}</div>
-                <div className="text-[10px] text-slate-200 truncate">{varChecking&&match.activeBanner.title.startsWith('VAR')?'Analisando impedimento e origem da jogada...':match.activeBanner.subtitle}</div>
+                <div className="text-xs font-black tracking-wide" style={{color:match.activeBanner.title.startsWith('VAR')?match.activeBanner.accentColor:'white'}}>{saveTitle??match.activeBanner.title}</div>
+                <div className="text-[10px] text-slate-200 truncate">{match.activeBanner.subtitle}</div>
               </div>
             )}
 
@@ -810,8 +899,8 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         {/* Direita (5 cols): Dica do Auxiliar Técnico no Intervalo + Narração + Substituições */}
         <div className={`${fullPitch?(drawer?'live-drawer flex':'hidden'):'col-span-4 flex'} live-side bg-[#111929] border border-slate-800 rounded-xl p-2.5 flex-col overflow-hidden gap-2`}>
           <div className="live-drawer-head"><strong>{showSubs?'Substituições':drawer==='stats'?'Estatísticas da partida':'Narração e análise'}</strong>{fullPitch&&<button onClick={()=>setDrawer(null)}>Fechar</button>}</div>
-          {!showSubs&&drawer==='stats'&&<div className="live-stats-list">{[
-            ['Posse',`${match.homeStats.possession}%`,`${match.awayStats.possession}%`],['Finalizações',match.homeStats.shots,match.awayStats.shots],['No alvo',match.homeStats.shotsOnTarget,match.awayStats.shotsOnTarget],['xG',match.homeStats.xg.toFixed(2),match.awayStats.xg.toFixed(2)],['Passes certos',`${homePassPct}%`,`${awayPassPct}%`],['Desarmes',match.homeStats.tacklesWon,match.awayStats.tacklesWon],['Faltas',match.homeStats.fouls,match.awayStats.fouls],['Escanteios',match.homeStats.corners,match.awayStats.corners],['Amarelos',match.homeStats.yellowCards,match.awayStats.yellowCards],['Vermelhos',match.homeStats.redCards,match.awayStats.redCards]
+          {!showSubs&&drawer==='stats'&&<div className="live-stats-list" data-throws-shown={shownThrows.current}>{[
+            ['Posse',`${match.homeStats.possession}%`,`${match.awayStats.possession}%`],['Finalizações',match.homeStats.shots,match.awayStats.shots],['No alvo',match.homeStats.shotsOnTarget,match.awayStats.shotsOnTarget],['xG',match.homeStats.xg.toFixed(2),match.awayStats.xg.toFixed(2)],['Passes certos',`${homePassPct}%`,`${awayPassPct}%`],['Desarmes',match.homeStats.tacklesWon,match.awayStats.tacklesWon],['Faltas',match.homeStats.fouls,match.awayStats.fouls],['Escanteios',match.homeStats.corners,match.awayStats.corners],['Laterais cobrados',match.homeStats.throwIns??0,match.awayStats.throwIns??0],['Amarelos',match.homeStats.yellowCards,match.awayStats.yellowCards],['Vermelhos',match.homeStats.redCards,match.awayStats.redCards]
           ].map(([label,h,a])=><div key={label}><b>{h}</b><span>{label}</span><b>{a}</b></div>)}</div>}
           {/* Painel do Auxiliar Técnico no Intervalo (1★–5★ + Retrato 3D Único!) */}
           {drawer!=='stats' && match.isHalftime && match.assistantTip && (
@@ -913,14 +1002,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                       </div>
                       {subSlot === idx && userSubsUsed < 5 && liveBenchPlayers.length > 0 && (
                         <div className="flex flex-wrap gap-1 mt-1.5">
-                          {[...liveBenchPlayers].sort((a, b) => Number(b.macroPosition === slot.macroHint) - Number(a.macroPosition === slot.macroHint)).map((b) => (
+                          {[...liveBenchPlayers].sort((a, b) => calculateRoleAffinity(b, slot.roleId, slot.x) - calculateRoleAffinity(a, slot.roleId, slot.x)).map((b) => (
                             <button
                               key={b.id}
                               disabled={replayOpen||match.finished||match.needsPenalties}
                               onClick={() => { handleLiveSub(idx, b.id); setSubSlot(null); }}
                               className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-[10px] font-semibold text-slate-200 cursor-pointer"
                             >
-                              + #{b.shirtNumber} {b.name.split(' ').slice(-1)[0]} ({b.macroPosition} · ⚡{liveStaminaMap[b.id] ?? Math.round(b.stamina)}%)
+                              + #{b.shirtNumber} {b.name.split(' ').slice(-1)[0]} ({positionLabel(b)} · {calculateRoleAffinity(b, slot.roleId, slot.x)}% · ⚡{liveStaminaMap[b.id] ?? Math.round(b.stamina)}%)
                             </button>
                           ))}
                         </div>
@@ -933,7 +1022,8 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                   <div key={slot.slotIndex} className="bg-[#0B111E] border border-slate-800 rounded-lg p-2">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-white">
-                        {p.medical && p.medical.plan !== 'liberado' && <span className="text-amber-300" title="Retorno gradual">✚ </span>}{slot.label} · #{p.shirtNumber ?? '—'} {p.name}
+                        {p.medical && p.medical.plan !== 'liberado' && <span className="text-amber-300" title="Retorno gradual">✚ </span>}#{p.shirtNumber ?? '—'} {p.name} · {positionLabel(p)}
+                        <span className="block text-[10px] text-emerald-300">{slot.label} · {ROLES[slot.roleId].shortName} · {calculateRoleAffinity(p,slot.roleId,slot.x)}%</span>
                       </span>
                       <span className="flex gap-1.5 items-center">
                         <RatingBadge ratings={match.liveDisplayedRatings} playerId={p.id} trend/>
@@ -944,14 +1034,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                     </div>
                     {subSlot === idx && userSubsUsed < 5 && liveBenchPlayers.length > 0 && (
                       <div className="flex flex-wrap gap-1 mt-1.5">
-                        {[...liveBenchPlayers].sort((a, b) => Number(b.macroPosition === slot.macroHint) - Number(a.macroPosition === slot.macroHint)).map((b) => (
+                        {[...liveBenchPlayers].sort((a, b) => calculateRoleAffinity(b, slot.roleId, slot.x) - calculateRoleAffinity(a, slot.roleId, slot.x)).map((b) => (
                           <button
                             key={b.id}
                             disabled={replayOpen||match.finished||match.needsPenalties}
                             onClick={() => { handleLiveSub(idx, b.id); setSubSlot(null); }}
                             className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-emerald-500 hover:text-slate-950 text-[10px] font-semibold text-slate-200 cursor-pointer"
                           >
-                            + #{b.shirtNumber} {b.name.split(' ').slice(-1)[0]} ({b.macroPosition} · ⚡{liveStaminaMap[b.id] ?? Math.round(b.stamina)}%)
+                            + #{b.shirtNumber} {b.name.split(' ').slice(-1)[0]} ({positionLabel(b)} · {calculateRoleAffinity(b, slot.roleId, slot.x)}% · ⚡{liveStaminaMap[b.id] ?? Math.round(b.stamina)}%)
                           </button>
                         ))}
                       </div>
@@ -1123,6 +1213,12 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         <div className="flex gap-2 shrink-0 overflow-x-auto">{[['campinho','Formação & Trocas'],['posse','Com posse'],['transicao','Transição'],['sem_posse','Sem posse'],['bolas_paradas','Bolas paradas']].map(([id,label])=><button key={id} className={`px-3 py-1 rounded text-xs whitespace-nowrap ${tacticTab===id?'bg-emerald-600 font-bold':'bg-slate-800'}`} onClick={()=>setTacticTab(id)}>{label}</button>)}</div>
         <div className="flex-1 min-h-0 overflow-auto">
           <TacticsView
+            opponent={{
+              fixtureKey: match.fixtureId,
+              tactic: isUserHome ? match.awayTactic : match.homeTactic,
+              players: isUserHome ? match.awayPlayers : match.homePlayers,
+              unavailable: isUserHome ? match.awaySentOff : match.homeSentOff,
+            }}
             club={{...userClubRef,tactic:userTactic,savedTactics:[],activeTacticIndex:0,players:activeUserPlayers}}
             competition={match.competition}
             subTab={tacticTab}
@@ -1168,24 +1264,11 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
             <b>{name}</b><span className="block text-slate-300">{['Recua o bloco e protege a área.', 'Reduz o ritmo. Use com vantagem após 60′.', 'Busca profundidade com lançamentos.', 'Abre o jogo para cruzar mais cedo.'][i]}</span>
           </button>;
         })}</div>
-        <h3 className="font-bold text-sky-300">Ajuste temporário (10 min · comparado no pós-jogo)</h3>
-        {match.timedOrder?.[userSide] && (
-          <p className="rounded bg-sky-950/60 border border-sky-700 px-2 py-1 text-sky-200">
-            Ativo agora: <b>{match.timedOrder[userSide]!.label}</b> até os {match.timedOrder[userSide]!.expiresMinute}&apos;.
-          </p>
-        )}
-        <div className="grid grid-cols-3 gap-2">{TIMED_ORDERS.map(item => {
-          const active = match.timedOrder?.[userSide]?.kind === item.kind;
-          return <button key={item.kind} aria-pressed={active} className={`rounded border border-slate-700 px-2 py-1.5 text-left ${active ? 'bg-sky-800 border-sky-400' : 'bg-[#111929]'}`}
-            onClick={() => editMatch(s => orientTimedOrder(s, userSide, item.kind))}>
-            <b>{item.label}</b><span className="block text-slate-300">{item.desc}</span>
-          </button>;
-        })}</div>
       </div>}
       {ratingsOpen&&<MatchRatingsView match={match} onClose={()=>setRatingsOpen(false)}/>}
       {goalOverlay}
       {!match.needsPenalties && <LiveTacticsHud match={match} frame={frame} side={userSide} onOpen={() => {setPaused(true);setDrawer(null);setTacticOpen(true);}}/>}
-      <footer className={camera==='2d'&&!match.needsPenalties?'live-controlbar has-lineup':'live-controlbar'}>
+      <footer className="live-controlbar">
         <div className="live-command-group live-primary-commands">
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setPaused(true);setDrawer(null);setTacticOpen(true)}}><Compass size={13} aria-hidden="true"/>Tática</button>
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setFullPitch(true);setShowSubs(true);setDrawer('subs');setPaused(true)}}><ArrowLeftRight size={12} aria-hidden="true"/>Trocas {userSubsUsed}/5</button>
@@ -1194,15 +1277,13 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           <button disabled={match.finished||match.needsPenalties||replayOpen} onClick={()=>{setPaused(true);setOrientOpen(true);}}><Users size={12} aria-hidden="true"/>Orientar</button>
           <button aria-pressed={drawer==='events'} onClick={()=>{setFullPitch(true);setShowSubs(false);setDrawer(d=>d==='events'?null:'events')}}>Narração{match.isHalftime&&match.assistantTip&&!match.assistantTip.applied?' •':''}</button>
         </div>
-        {camera==='2d'&&!match.needsPenalties&&<LiveLineup match={match} tactic={userTactic} players={playerMap} stamina={liveStaminaMap}
-          sent={userSentOff} selected={selectedId} pick={setSelectedId} color={isUserHome?match.homeColor:match.awayColor}/>}
         <div className="live-command-group">
           {!match.finished?<>
             <button className="live-play" disabled={match.needsPenalties||replayOpen} onClick={()=>setPaused(p=>!p)}>{paused?(match.isHalftime?'2º tempo':'Retomar'):'Pausar'}</button>
-            <select aria-label="Velocidade de reprodução" value={speedMode} onChange={e=>setSpeedMode(e.target.value as SpeedMode)}>{(['real','normal','rapido','ultra'] as SpeedMode[]).map(mode=><option key={mode} value={mode}>{MATCH_TIMING[mode].label}</option>)}</select>
+            <select aria-label="Velocidade de reprodução" value={speedMode} onChange={e=>setSpeedMode(e.target.value as SpeedMode)}>{(['normal','rapido','ultra'] as SpeedMode[]).map(mode=><option key={mode} value={mode}>{MATCH_TIMING[mode].label}</option>)}</select>
             <button type="button" aria-label="Alternar câmera do campo" aria-pressed={camera==='3d'} disabled={cameraFailed} onClick={()=>setCamera(camera==='2d'?'3d':'2d')}>{camera==='2d'?'Ver em 3D':'Voltar ao 2D'}</button>
-            <details className="live-more"><summary>Mais</summary><div className="live-more-menu"><StadiumSound m={match} muted={!filmSound||paused||!!scene||replayOpen||match.isHalftime||match.finished}/><label className="flex gap-2 items-center"><input type="checkbox" checked={autoGoalReplay} onChange={e=>onAutoGoalReplayChange(e.target.checked)}/> Replay automático de gols</label><label>Postura<select disabled={match.needsPenalties||replayOpen} value={userTactic.mentality} onChange={e=>handleLiveMentality(e.target.value as Mentality)}>{(['muito_defensiva','defensiva','equilibrada','positiva','ofensiva','muito_ofensiva'] as Mentality[]).map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</select></label><button disabled={match.needsPenalties||replayOpen} onClick={handleSkipChunk}>{skipLabel}</button><button disabled={match.needsPenalties||replayOpen} onClick={()=>{if(window.confirm('Simular o restante da partida sem acompanhar os lances?'))handleSimulateRest()}}>Simular restante</button></div></details>
-          </>:<><button onClick={()=>setRatingsOpen(true)}>Notas / MVP</button><button className="live-play" onClick={()=>onFinishMatch({...match,matchMoments:shownMoments.current})}>Concluir partida</button></>}
+            <details className="live-more"><summary>Mais</summary><div className="live-more-menu"><label className="flex gap-2 items-center"><input type="checkbox" checked={autoGoalReplay} onChange={e=>onAutoGoalReplayChange(e.target.checked)}/> Replay automático de gols</label><label>Postura<select disabled={match.needsPenalties||replayOpen} value={userTactic.mentality} onChange={e=>handleLiveMentality(e.target.value as Mentality)}>{(['muito_defensiva','defensiva','equilibrada','positiva','ofensiva','muito_ofensiva'] as Mentality[]).map(m=><option key={m} value={m}>{m.replaceAll('_',' ')}</option>)}</select></label><button disabled={match.needsPenalties||replayOpen} onClick={handleSkipChunk}>{skipLabel}</button><button disabled={match.needsPenalties||replayOpen} onClick={()=>{if(window.confirm('Simular o restante da partida sem acompanhar os lances?'))handleSimulateRest()}}>Simular restante</button></div></details>
+          </>:<><button onClick={()=>setRatingsOpen(true)}>Notas / MVP</button><button className="live-play" onClick={()=>onFinishMatch(match)}>Concluir partida</button></>}
         </div>
       </footer>
     </div>

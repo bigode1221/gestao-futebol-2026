@@ -1,7 +1,4 @@
-import {MatchdayStreet} from './MatchdayStreet';
-import {tradition} from '../engine/tradition';
-import {CareerDiary,Desk} from './CareerDiary';
-import {drawFinalPhoto} from '../engine/cutscene/career/legacy';
+import {marketClub} from '../engine/marketClubs';
 import { CareerWeek } from './CareerWeek';
 import {fixtureKickoff} from '../engine/fixtureTime';
 import React, {useState} from 'react';
@@ -25,17 +22,7 @@ import {
 } from 'lucide-react';
 import { getBargainingPower } from '../engine/careerEvents';
 import { getRivalScoutReport } from '../engine/facilities';
-import { advanceBreak,calculateStandings, formatBrDate } from '../engine/seasonEngine';
-import { resolveContinentalClub } from '../engine/continentalEngine';
-import { buildOpponentDossier } from '../engine/tacticalIntel';
-import {
-  CAREER_PROJECT_PRESETS,
-  evaluatePinnedStoryFacts,
-  initCareerMemory,
-  resolvePlayerCurrentStatus,
-  reviewCareerDecision,
-  togglePinnedStory,
-} from '../engine/careerMemory';
+import { calculateStandings, formatBrDate } from '../engine/seasonEngine';
 import type { Club, Fixture, GameSave } from '../engine/types';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
 import { ClubBadge } from './ClubBadge';
@@ -67,17 +54,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenClubOffers,
 }) => {
   const [auditFixture,setAuditFixture]=useState<string|null>(null);
-  const [profileTab,setProfileTab]=useState<'diretoria'|'museu'|'decisoes'|'rivalidades'>('diretoria');
-  const [selectedTrophyId,setSelectedTrophyId]=useState<string|null>(null);
-  const [selectedDecisionId,setSelectedDecisionId]=useState<string|null>(null);
   const standings = calculateStandings(save.clubs, save.fixtures);
   const clubMap = new Map(save.clubs.map((c) => [c.id, c]));
 
-  const oppId = nextFixture
-    ? (nextFixture.homeClubId === userClub.id ? nextFixture.awayClubId : nextFixture.homeClubId)
+  const oppClub = nextFixture
+    ? clubMap.get(nextFixture.homeClubId === userClub.id ? nextFixture.awayClubId : nextFixture.homeClubId) ?? null
     : null;
-  const oppClub = oppId ? (clubMap.get(oppId) ?? resolveContinentalClub(save, oppId) ?? null) : null;
-  const oppDossier = oppClub ? buildOpponentDossier(save, userClub, oppClub, nextFixture) : null;
   const isHome = nextFixture?.homeClubId === userClub.id;
 
   const userRank = standings.findIndex((r) => r.clubId === userClub.id) + 1;
@@ -97,7 +79,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return rB - rA;
   })[0];
 
-  if(subTab==='diario')return <CareerDiary s={save} go={onNavigate} update={onUpdate}/>;
   if (subTab === 'perfil') {
     const userRow = standings.find((r) => r.clubId === userClub.id);
     const power = getBargainingPower(save.managerLevel);
@@ -185,290 +166,89 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="col-span-7 bg-[#111929] border border-slate-800 rounded-xl p-4 flex flex-col overflow-hidden gap-2.5">
-          <div className="flex flex-wrap gap-1.5 border-b border-slate-800 pb-2 shrink-0">
-            {([
-              ['diretoria', 'Diretoria & Projeto'],
-              ['museu', 'Carreira & Museu'],
-              ['decisoes', 'Decisões & Histórias'],
-              ['rivalidades', 'Rivalidades'],
-            ] as const).map(([id, label]) => (
-              <button
-                key={id}
-                onClick={() => setProfileTab(id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-extrabold cursor-pointer ${profileTab === id ? 'bg-emerald-500 text-slate-950' : 'bg-[#090D16] text-slate-300 border border-slate-800'}`}
-              >
-                {label}
-              </button>
-            ))}
+        <div className="col-span-7 bg-[#111929] border border-slate-800 rounded-xl p-4 overflow-y-auto space-y-2.5">
+          <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
+            Visão da Diretoria & Acordo da Temporada {save.seasonYear}
           </div>
-
-          <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-            {profileTab === 'diretoria' && (() => {
-              const mem = save.careerMemory;
-              return <>
-                <div className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-                  Visão da Diretoria & Acordo da Temporada {save.seasonYear}
-                </div>
-                <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 flex items-center justify-between">
-                  <div>
-                    <div className="font-bold text-white text-xs">Objetivo Acordado na {save.leagueName}</div>
-                    <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">{save.seasonObjective.label}</div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Presidente: {userClub.presidentName} • Meta máxima: Top {save.seasonObjective.targetMaxRank}
-                    </div>
-                  </div>
-                  <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${userRank <= save.seasonObjective.targetMaxRank ? 'bg-emerald-500/20 text-emerald-300' : 'bg-amber-500/20 text-amber-300'}`}>
-                    {userRank <= save.seasonObjective.targetMaxRank ? 'Dentro da Meta ✓' : 'Abaixo da Meta'}
-                  </span>
-                </div>
-                {save.boardProbation?.active && (
-                  <div className="bg-amber-950/45 border border-amber-500/60 rounded-lg p-3 text-xs text-amber-100">
-                    <div className="font-black uppercase text-amber-300 flex items-center gap-1.5"><Lock className="w-4 h-4" />Período de Provação Ativo</div>
-                    <div className="mt-1 text-[11px]">Progresso: <strong className="text-amber-300">{save.boardProbation.pointsEarned}/{save.boardProbation.targetPoints} pts</strong> em {save.boardProbation.matchesPlayed}/{save.boardProbation.matchesTotal} jogos.</div>
-                  </div>
-                )}
-                {save.emergencyChallenge?.active && (
-                  <div className="bg-rose-950/50 border border-rose-500/60 rounded-lg p-3 text-xs text-rose-200">
-                    <div className="font-black uppercase text-rose-300 flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" />Desafio de Emergência ({save.emergencyChallenge.source})</div>
-                    <div className="mt-1">{save.emergencyChallenge.description} ({save.emergencyChallenge.pointsEarned}/{save.emergencyChallenge.targetPoints} pts)</div>
-                  </div>
-                )}
-
-                {/* Reputação conquistada em campo */}
-                <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
-                  <b className="text-amber-300 uppercase text-[10px]">Referência no Mercado (Tags de Carreira)</b>
-                  {(mem?.reputationTags.length ?? 0) === 0 ? (
-                    <p className="text-[11px] text-slate-400">Suas marcas (Formador de Base, Reconstrução Financeira, Vencedor, Acesso Histórico) são gravadas conforme os resultados reais.</p>
-                  ) : (
-                    <div className="flex flex-wrap gap-1.5">
-                      {mem!.reputationTags.map(tag => (
-                        <span key={tag} className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-amber-200 text-[10px] font-black">★ {tag}</span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <section className="p-3 text-xs bg-emerald-950/60 rounded-lg"><b className="text-emerald-200">{tradition(userClub).title}</b> · {tradition(userClub).goal}
-                  {save.life?.local?.club===userClub.id&&<p className="mt-1">{save.life.local.result}</p>}</section>
-                {/* Projeto de Carreira Pessoal (PDF p.14) */}
-                <div className="bg-[#090D16] border border-sky-500/30 rounded-lg p-3 space-y-2 text-xs">
-                  <div className="flex items-center justify-between">
-                    <b className="text-sky-300 uppercase text-[10px]">Projeto Pessoal de Carreira (Opcional)</b>
-                    {mem?.project?.completed && <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-black">✓ Concluído em {mem.project.completedYear}</span>}
-                  </div>
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {CAREER_PROJECT_PRESETS.map(pr => {
-                      const active = mem?.project?.kind === pr.kind;
-                      return (
-                        <button
-                          key={pr.kind}
-                          type="button"
-                          onClick={() => {
-                            const next = structuredClone(save);
-                            const nextMem = initCareerMemory(next);
-                            nextMem.project = { kind: pr.kind, title: pr.title, description: pr.description, startedYear: next.seasonYear, targetNote: pr.targetNote };
-                            onUpdate(next);
-                          }}
-                          className={`text-left p-2 rounded border cursor-pointer ${active ? 'bg-sky-500/15 border-sky-400' : 'bg-[#111929] border-slate-800 hover:border-slate-600'}`}
-                        >
-                          <b className="text-white block text-[11px]">{pr.title}</b>
-                          <p className="text-[10px] text-slate-400 mt-0.5 leading-snug">{pr.targetNote}</p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>;
-            })()}
-
-            {profileTab === 'museu' && (() => {
-              const mem = save.careerMemory;
-              const selectedTrophy = mem?.museum.find(m => m.id === selectedTrophyId) ?? mem?.museum[0];
-              return <>
-                <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 space-y-1.5 text-xs">
-                  <b className="text-emerald-300 uppercase text-[10px]">Passagens da Carreira ({mem?.stints.length ?? 1})</b>
-                  {(mem?.stints ?? []).map((st, idx) => (
-                    <div key={idx} className="rounded bg-[#111929] border border-slate-800 p-2 flex items-center justify-between gap-2 text-[11px]">
-                      <div>
-                        <b className="text-white">{st.clubName}</b> <span className="text-slate-400">(Série {st.division} · {st.startYear}{st.endYear ? `–${st.endYear}` : '–atual'})</span>
-                        <span className="block text-[10px] text-slate-400">{st.games}j ({st.wins}V {st.draws}E {st.losses}D) · Base prom.: {st.youthPromoted} · Caixa: R$ {st.startingCashM}M → R$ {st.endingCashM}M</span>
-                      </div>
-                      <span className="text-amber-300 font-bold shrink-0">{st.trophies.length ? `🏆 ${st.trophies.length}` : st.exitReason === 'active' ? 'Ativo' : st.exitReason}</span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="bg-[#090D16] border border-amber-500/30 rounded-lg p-3 space-y-2 text-xs">
-                  <b className="text-amber-300 uppercase text-[10px]">🏛️ Museu de Taças e Finais ({mem?.museum.length ?? 0})</b>
-                  {!(mem?.museum.length) ? (
-                    <p className="text-[11px] text-slate-400">Conquiste títulos ou dispute finais de Liga, Copa e Continentais para eternizar elencos, lances decisivos e o destino de cada jogador.</p>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap gap-1.5">
-                        {mem.museum.map(tr => (
-                          <button
-                            key={tr.id}
-                            onClick={() => setSelectedTrophyId(tr.id)}
-                            className={`px-2 py-1 rounded border text-[10.5px] font-bold cursor-pointer ${selectedTrophy?.id === tr.id ? 'bg-amber-400 text-slate-950 border-amber-300' : tr.won ? 'bg-amber-950/30 border-amber-600/40 text-amber-200' : 'bg-slate-900 border-slate-700 text-slate-300'}`}
-                          >
-                            {tr.won ? '🏆' : '🥈'} {tr.competition} {tr.year}
-                          </button>
-                        ))}
-                      </div>
-                      {selectedTrophy && (
-                        <div className="rounded bg-[#111929] border border-slate-800 p-2.5 space-y-1.5 text-[11px]">
-                          <div className="flex justify-between">
-                            <b className="text-white">{selectedTrophy.won ? 'Campeão' : 'Finalista'}: {selectedTrophy.clubName} ({selectedTrophy.year})</b>
-                            <span className="text-emerald-300 font-bold">{selectedTrophy.score ?? ''}</span>
-                          </div>
-                          {selectedTrophy.opponentName && <p className="text-slate-400">Adversário: {selectedTrophy.opponentName} · Capitão: {selectedTrophy.captainName ?? '—'}{selectedTrophy.captainWasAcademy ? ' (Base)' : ''}</p>}
-                          {selectedTrophy.photo&&<canvas className="w-full max-w-md mx-auto rounded-lg" width={960} height={540}
-                            aria-label={'Foto de '+selectedTrophy.clubName+' na final de '+selectedTrophy.year}
-                            ref={el=>{if(el&&selectedTrophy.photo)drawFinalPhoto(el,selectedTrophy.photo,resolveContinentalClub(save,selectedTrophy.clubId)??userClub)}}/>}
-                          {selectedTrophy.returnees&&<p className="text-emerald-200">Da foto de {selectedTrophy.photoYear} ainda no clube · {selectedTrophy.returnees.join(', ')||'Nenhum jogador'}</p>}
-                          {selectedTrophy.decisiveGoal && <p className="text-amber-200">⚽ Lance decisivo: {selectedTrophy.decisiveGoal}</p>}
-                          <div className="pt-1 border-t border-slate-800 space-y-0.5 text-[10px]">
-                            <b className="text-sky-300 block">Escalação & Por onde andam hoje:</b>
-                            {selectedTrophy.lineup.map(m => (
-                              <div key={m.playerId} className="flex justify-between text-slate-300">
-                                <span>#{m.shirtNumber ?? '—'} <b>{m.name}</b> ({m.macroPosition}){m.wasAcademy ? ' 🌱' : ''}</span>
-                                <span className="text-slate-400">{resolvePlayerCurrentStatus(save, m.playerId)}</span>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                {(mem?.seasonArchives.length ?? 0) > 0 && (
-                  <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 space-y-1 text-[10.5px]">
-                    <b className="text-sky-300 uppercase text-[10px]">Retrospectiva por Temporada</b>
-                    {mem!.seasonArchives.map(a => (
-                      <div key={`${a.year}-${a.clubId}`} className="border-t border-slate-800/80 pt-1 flex flex-wrap justify-between gap-2 text-slate-300">
-                        <span><b>{a.year}</b> · {a.clubName} (Série {a.division} · {a.rank}º, {a.points}pts) · Copa: {a.cupStageReached}</span>
-                        <span className="text-emerald-300">Caixa R$ {a.cashEndM}M · Artilheiro: {a.topScorer}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>;
-            })()}
-
-            {profileTab === 'decisoes' && (() => {
-              const mem = save.careerMemory;
-              const selectedDec = mem?.decisions.find(d => d.id === selectedDecisionId) ?? mem?.decisions[0];
-              const review = selectedDec ? reviewCareerDecision(save, selectedDec) : null;
-              return <>
-                <div className="bg-[#090D16] border border-sky-500/30 rounded-lg p-3 space-y-2 text-xs">
-                  <b className="text-sky-300 uppercase text-[10px]">📌 Histórias Fixadas ({mem?.pinnedStories.length ?? 0}/6)</b>
-                  {!(mem?.pinnedStories.length) ? (
-                    <p className="text-[11px] text-slate-400">Fixe um emprestado, promessa da base ou rival (na ficha do atleta ou em Rivalidades) para acompanhar a evolução sem alertas repetitivos.</p>
-                  ) : mem.pinnedStories.map(st => {
-                    const facts = evaluatePinnedStoryFacts(save, st);
-                    return (
-                      <div key={st.id} className="rounded bg-[#111929] border border-slate-800 p-2 flex items-center justify-between gap-2 text-[11px]">
-                        <div className="min-w-0">
-                          <b className="text-white">{st.title}</b> <span className="text-[9px] uppercase text-sky-300">({st.kind})</span>
-                          <p className="text-[10px] text-slate-300 mt-0.5">{facts.status}</p>
-                        </div>
-                        <div className="flex gap-1 shrink-0">
-                          {facts.navTarget && <button className="px-2 py-1 rounded bg-emerald-600 text-slate-950 font-bold text-[10px]" onClick={() => onNavigate(facts.navTarget![0], facts.navTarget![1])}>{facts.actionLabel}</button>}
-                          <button className="px-1.5 py-1 rounded bg-slate-800 text-slate-300 text-[10px]" onClick={() => onUpdate(togglePinnedStory(save, { kind: st.kind, targetId: st.targetId, title: st.title }))}>✕</button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div className="bg-[#090D16] border border-amber-500/30 rounded-lg p-3 space-y-2 text-xs">
-                  <b className="text-amber-300 uppercase text-[10px]">🔎 Rever uma Escolha ({mem?.decisions.length ?? 0})</b>
-                  {!(mem?.decisions.length) ? (
-                    <p className="text-[11px] text-slate-400">Grandes vendas, cláusulas de revenda, promoções da base e reforços internacionais ficam registrados aqui para você comparar consequências reais.</p>
-                  ) : (
-                    <>
-                      <div className="flex flex-wrap gap-1">
-                        {mem.decisions.slice(0, 8).map(d => (
-                          <button key={d.id} onClick={() => setSelectedDecisionId(d.id)} className={`px-2 py-1 rounded border text-[10px] font-bold cursor-pointer ${selectedDec?.id === d.id ? 'bg-amber-400 text-slate-950 border-amber-300' : 'bg-[#111929] border-slate-800 text-slate-300'}`}>
-                            {d.year} · {d.title}
-                          </button>
-                        ))}
-                      </div>
-                      {selectedDec && review && (
-                        <div className="rounded bg-[#111929] border border-slate-800 p-2.5 space-y-1 text-[11px]">
-                          <b className="text-white">{selectedDec.title} ({formatBrDate(selectedDec.dateIso)})</b>
-                          <p className="text-slate-300">{selectedDec.summary}</p>
-                          <p className="text-emerald-300">Saldo total da operação: R$ {review.totalEarnedM}M{selectedDec.sellOnEarnedM ? ` (incl. +R$ ${selectedDec.sellOnEarnedM}M de mais-valia!)` : ''}</p>
-                          {review.playerNow && <p className="text-sky-300">Destino atual: {review.playerNow}</p>}
-                          {review.shirtSuccessor && <p className="text-amber-200">👕 {review.shirtSuccessor}</p>}
-                          {review.whereInvested.length > 0 && (
-                            <p className="text-slate-400 text-[10px]">Investimentos no período: {review.whereInvested.join(' · ')}</p>
-                          )}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              </>;
-            })()}
-
-            {profileTab === 'rivalidades' && (() => {
-              const mem = save.careerMemory;
-              const myRivs = (mem?.rivalries ?? []).filter(r => r.clubAId === userClub.id || r.clubBId === userClub.id);
-              return <div className="space-y-1.5 text-xs">
-                <b className="text-rose-300 uppercase text-[10px]">🔥 Rivalidades Dinâmicas & Históricas ({myRivs.length})</b>
-                {!myRivs.length ? (
-                  <p className="text-[11px] text-slate-400">Clássicos, eliminações em mata-mata e transferências diretas alimentam rivalidades ao longo da carreira.</p>
-                ) : myRivs.map(r => {
-                  const isA = r.clubAId === userClub.id;
-                  const otherId = isA ? r.clubBId : r.clubAId;
-                  const otherName = isA ? r.clubBName : r.clubAName;
-                  const myW = isA ? r.winsA : r.winsB;
-                  const oppW = isA ? r.winsB : r.winsA;
-                  const pinned = Boolean(mem?.pinnedStories.some(s => s.kind === 'rival' && s.targetId === otherId));
-                  return (
-                    <div key={`${r.clubAId}-${r.clubBId}`} className="bg-[#090D16] border border-slate-800 rounded-lg p-2.5 flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5">
-                          <b className="text-white">{otherName}</b>
-                          {r.historical && <span className="px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-300 text-[9px] font-bold">Histórico</span>}
-                          <span className="text-[10px] text-amber-300 font-black">Tensão {r.heat}%</span>
-                        </div>
-                        <p className="text-[10px] text-slate-400">Confrontos: {myW}V {r.draws}E {oppW}D · Mata-mata: {r.cupEliminations} · Transf. diretas: {r.directTransfers}</p>
-                        {r.lastEvent && <p className="text-[10px] text-slate-300 mt-0.5">{r.lastEvent}</p>}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => onUpdate(togglePinnedStory(save, { kind: 'rival', targetId: otherId, title: `Rival: ${otherName}` }))}
-                        className={`px-2 py-1 rounded text-[10px] font-bold shrink-0 cursor-pointer ${pinned ? 'bg-sky-500 text-slate-950' : 'bg-slate-800 text-slate-300'}`}
-                      >
-                        {pinned ? '📌 Seguindo' : '📌 Seguir'}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>;
-            })()}
+          <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 flex items-center justify-between">
+            <div>
+              <div className="font-bold text-white text-xs">Objetivo Acordado na {save.leagueName}</div>
+              <div className="text-[11px] text-emerald-300 font-semibold mt-0.5">{save.seasonObjective.label}</div>
+              <div className="text-[10px] text-slate-400 mt-0.5">
+                Presidente: {userClub.presidentName} • Meta máxima: Top {save.seasonObjective.targetMaxRank}
+              </div>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                userRank <= save.seasonObjective.targetMaxRank
+                  ? 'bg-emerald-500/20 text-emerald-300'
+                  : 'bg-amber-500/20 text-amber-300'
+              }`}
+            >
+              {userRank <= save.seasonObjective.targetMaxRank ? 'Dentro da Meta ✓' : 'Abaixo da Meta'}
+            </span>
+          </div>
+          {save.boardProbation?.active && (
+            <div className="bg-amber-950/45 border border-amber-500/60 rounded-lg p-3 text-xs text-amber-100">
+              <div className="font-black uppercase text-amber-300 flex items-center gap-1.5">
+                <Lock className="w-4 h-4" />
+                Período de Provação Ativo (Atrito na Reunião)
+              </div>
+              <div className="mt-1 text-[11px] leading-snug">
+                Obras de infraestrutura congeladas até a Rodada 5. Some{' '}
+                <strong className="text-emerald-300">{save.boardProbation.targetPoints} pontos</strong> para liberar
+                antes e recuperar <strong>+12% de Confiança</strong>! Progresso:{' '}
+                <strong className="text-amber-300">
+                  {save.boardProbation.pointsEarned}/{save.boardProbation.targetPoints} pts
+                </strong>{' '}
+                em {save.boardProbation.matchesPlayed}/{save.boardProbation.matchesTotal} jogos.
+              </div>
+            </div>
+          )}
+          {save.emergencyChallenge?.active && (
+            <div className="bg-rose-950/50 border border-rose-500/60 rounded-lg p-3 text-xs text-rose-200">
+              <div className="font-black uppercase text-rose-300 flex items-center gap-1.5">
+                <AlertTriangle className="w-4 h-4" />
+                Desafio de Emergência Ativo ({save.emergencyChallenge.source})
+              </div>
+              <div className="mt-1">
+                {save.emergencyChallenge.description} Progresso:{' '}
+                <strong className="text-amber-300">
+                  {save.emergencyChallenge.pointsEarned}/{save.emergencyChallenge.targetPoints} pts
+                </strong>{' '}
+                em {save.emergencyChallenge.matchesPlayed}/{save.emergencyChallenge.matchesTotal} jogos.
+              </div>
+            </div>
+          )}
+          <div className="bg-[#090D16] border border-slate-800 rounded-lg p-3 flex items-center justify-between text-xs">
+            <div>
+              <div className="font-bold text-white">Desenvolver Jovens da Base (Newgens)</div>
+              <div className="text-[11px] text-slate-400">
+                {save.seasonObjective.youthFocusPromised
+                  ? 'Compromisso oficial firmado com a diretoria! Use Mentoria e Categorias de Base.'
+                  : 'Manter grupos de mentoria ativos com líderes do elenco (Cidadão Modelo / Profissional Exemplar).'}
+              </div>
+            </div>
+            <span className="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 text-[10px] font-bold">
+              {save.mentoringGroups.length} grupo(s)
+            </span>
           </div>
         </div>
       </div>
     );
   }
 
-  const bid = save.incomingBids?.find(b=>!userClub.delegation?.quietOffers||b.urgent||b.expires<=save.currentDateIso);
+  const bid = save.incomingBids?.[0];
   const week = nextFixture && <>
-    {bid && <button className="mb-2 rounded-lg px-3 py-2 text-xs text-amber-200 bg-amber-950/50 border border-amber-700 text-left font-bold" onClick={()=>onNavigate('clube','mercado')}>
-      {bid.buyerName ?? clubMap.get(bid.buyerId)?.name} quer {userClub.players.find(p=>p.id===bid.playerId)?.name} · Até {formatBrDate(bid.expires)} · Ver proposta →
+    {bid && <button className="mb-2 rounded-lg px-3 py-2 text-xs text-amber-200 bg-amber-950/50 border border-amber-700 text-left font-bold" onClick={()=>onNavigate('transferencias','propostas')}>
+      {marketClub(save,bid.buyerId)?.name} quer {userClub.players.find(p=>p.id===bid.playerId)?.name} · Até {formatBrDate(bid.expires)} · Ver proposta →
     </button>}
     <CareerWeek key={save.currentDateIso} save={save} club={userClub} fixture={nextFixture} advance={onAdvance} update={onUpdate}/></>;
   if (subTab === 'agenda') {
     if(auditFixture)return <MatchAuditHistory saveId={save.id} year={save.seasonYear} fixtureId={auditFixture} onClose={()=>setAuditFixture(null)}/>;
-    const clubFixtures = [...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])].filter(
+    const clubFixtures = [...save.fixtures,...save.cupFixtures].filter(
       (f) => f.homeClubId === userClub.id || f.awayClubId === userClub.id
     ).sort((a,b)=>a.dateIso.localeCompare(b.dateIso));
-    const lookupClub = (id: string) => clubMap.get(id) ?? resolveContinentalClub(save, id);
     return (
       <div className="h-full bg-[#111929] border border-slate-800 rounded-xl p-3.5 flex flex-col overflow-hidden">
         <div className="text-xs font-bold uppercase tracking-wider text-emerald-400 mb-2 flex items-center gap-2">
@@ -478,8 +258,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {week}
         <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
           {clubFixtures.map((f) => {
-            const home = lookupClub(f.homeClubId);
-            const away = lookupClub(f.awayClubId);
+            const home = clubMap.get(f.homeClubId);
+            const away = clubMap.get(f.awayClubId);
             if (!home || !away) return null;
             const isNext = nextFixture?.id === f.id;
             return (
@@ -492,9 +272,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 }`}
               >
                 <div className="flex items-center gap-2 w-44 text-[10px] text-slate-400">
-                  <span className="font-bold text-slate-300">
-                    {f.competition==='cup'?'Copa':f.competition==='continental'?(f.continentalTier==='sul_americana'?'Sul-C.':'Lib.'):'Rod '+f.round}
-                  </span>
+                  <span className="font-bold text-slate-300">{f.competition==='cup'?'Copa':'Rod '+f.round}</span>
                   <span>{formatBrDate(f.dateIso)} · {fixtureKickoff(f)}</span>
                 </div>
                 <div className="flex items-center gap-2 flex-1 justify-center">
@@ -530,8 +308,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   // Visão Geral (Dashboard estilo FM26/27 idêntico à referência em paisagem!)
   return (
     <div className="h-full flex flex-col overflow-y-auto">
-    <MatchdayStreet s={save} c={userClub}/>
-    <Desk s={save} c={userClub} f={nextFixture} go={onNavigate}/>
     {week}
     <div className="flex-1 min-h-[490px] grid grid-cols-12 grid-rows-12 gap-2.5">
       {/* Esquerda (4 cols, 7 rows): Classificação */}
@@ -607,8 +383,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="font-extrabold uppercase tracking-wider text-emerald-400 truncate">
               {nextFixture?.competition === 'cup'
                 ? `🏆 COPA • ${nextFixture.cupStage}`
-                : nextFixture?.competition === 'continental'
-                ? `🌎 ${nextFixture.continentalTier === 'sul_americana' ? 'SUL-CONT.' : 'LIBERTADORES'} • ${nextFixture.continentalStage}`
                 : `PRÓXIMO JOGO • ROD ${nextFixture?.round ?? save.currentRound}`}
             </span>
             {nextFixture?.isDerby && (
@@ -706,10 +480,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     🔭 Scout Nv.{userClub.facilities?.scoutingLab.level ?? 1}
                   </span>
                 </div>
-                <div className={`text-[9.5px] leading-snug line-clamp-2 ${oppDossier?.rivalLearnedOurPattern.detected ? 'text-amber-300 font-semibold' : 'text-slate-300'}`}>
-                  {oppDossier?.rivalLearnedOurPattern.detected
-                    ? `⚠️ ${oppDossier.rivalLearnedOurPattern.explanation}`
-                    : oppDossier?.observed[0] ?? getRivalScoutReport(oppClub, userClub.facilities?.scoutingLab.level ?? 1).slice(-1)[0]}
+                <div className="text-[9.5px] text-slate-300 leading-snug line-clamp-2">
+                  {getRivalScoutReport(oppClub, userClub.facilities?.scoutingLab.level ?? 1).slice(-1)[0]}
                 </div>
               </div>
             </div>
@@ -745,8 +517,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Trophy className="w-4 h-4 text-amber-400" />
               Temporada {save.seasonYear} concluída! ({userRank}º lugar)
             </div>
-            {save.currentDateIso<save.seasonYear+'-12-31'&&<button className="block mx-auto text-xs text-emerald-200 border border-emerald-600 rounded p-2" onClick={()=>{const n=advanceBreak(save);onUpdate(n);if(n.incomingBids?.length)onNavigate('clube','mercado')}}>Mercado nas férias · avançar até 7 dias</button>}
-            {save.incomingBids?.length?<button className="text-amber-200 text-xs block" onClick={()=>onNavigate('clube','mercado')}>Ver propostas antes da virada do ano</button>:null}
             {onStartNextSeason && (
               <button
                 onClick={onStartNextSeason}

@@ -1,6 +1,5 @@
-import {playerCutout,terrace} from './cast';
 import type {Club} from '../../types';
-import {clamp,ease,flag,glow,gradient,label,layer,path,random,rect,spot,zoom,type Ctx} from './art';
+import {clamp,flag,glow,gradient,label,layer,path,random,rect,spot,zoom,type Ctx} from './art';
 
 const bursts=[
   // Ignition, centre and spread
@@ -9,7 +8,7 @@ const bursts=[
 ];
 export const explosions=bursts.map(([at])=>at);
 
-export function rockets(c:Ctx,t:number,club:Club){
+function rockets(c:Ctx,t:number,club:Club){
   c.save();c.globalCompositeOperation='lighter';
   bursts.forEach(([start,x,y,r],i)=>{
     const a=t-start;
@@ -110,55 +109,54 @@ function facade(c:Ctx,t?:number){
 }
 
 function street(c:Ctx,club:Club,t:number){
-  terrace(c,club,t,0,960,340,15,.47,4,true);
-  for(const x of [35,294,596,843])flag(c,club,x,185+Math.sin(t*3+x)*22,126,.13*Math.sin(t+x),t,205);
-  terrace(c,club,t,0,960,375,10,.74,2,true);
-  glow(c,277,363,190,club.primaryColor,.6,105);
-  terrace(c,club,t,-30,1020,425,7,1.03,0,true);
+  const rand=random(904);
+  for(let i=0;i<3;i++){
+    const n=[66,38,17][i];
+    if(i===1){
+      flag(c,club,22,260,153,-.29,t);flag(c,club,395,302,75,.36,t);
+      flag(c,club,707,260,173,.24,t);flag(c,club,900,315,109,-.3,t);
+    }
+    for(let j=0;j<n;j++){
+      c.save();
+      const s=(.45+i*.62)*(.78+rand()*.62);
+      c.translate((j+rand()*.46)*990/n,365+i*50+rand()*24+Math.sin(j*4+t*5)*6);
+      c.scale(s,s);c.rotate((rand()-.5)*.31);
+      const dark=['#242033','#121329','#070c1b'][i];
+      if(rand()<.46){
+        c.save();c.rotate(.36*Math.sin(t*3+j));
+        path(c,'M9 21 L28 1 33 -35 41 -34 40 7 21 33Z',dark);
+        rect(c,31,-46,13,14,dark,4);
+        if(j%4===0){rect(c,34,-59,11,21,dark,2);rect(c,35,-57,9,15,'#869cca',1);}
+        c.restore();
+      }
+      path(c,'M-28 91 L-24 31 Q-24 17 -6 15 L-6 5 H7 L8 15 Q25 17 27 31 L30 91Z',dark);
+      spot(c,0,1,11+rand()*2,dark,15);
+      path(c,'M-11 -2 Q-11 -19 6 -13 Q-8 -15 -11 -2 M-24 32 Q-24 17 -6 15 Q-23 21 -24 32','#ffbc78a6');
+      c.restore();
+    }
+    if(i===0)glow(c,277,363,190,club.primaryColor,.85,105);
+    if(i===1)glow(c,669,402,168,'#ff6932',.72,99);
+  }
 }
-function bedroom(c:Ctx,t:number){
+function bedroom(c:Ctx){
   for(const x of [0,744]){
     for(let j=0;j<7;j++)rect(c,x+32*j,0,33,500,gradient(c,x+j*32,0,x+j*32+32,0,'#060818','#202343','#090e25'));
   }
   rect(c,470,0,16,408,'#080b1c');
   rect(c,0,389,960,160,gradient(c,0,389,0,534,'#484156','#121325','#060918'));
-  c.save();c.translate(Math.sin(57*t)*4,-4*Math.abs(Math.sin(t*31)));
   rect(c,288,269,384,164,'#040716',26);
   rect(c,292,272,376,145,'#2c3144',24);
   rect(c,295,275,370,142,'#050918',22);
   label(c,'03:17',480,384,105,'#ff855e',330,'400','monospace');
-  c.restore();
-  for(const side of [-1,1]){
-    const x=480+side*229;
-    const h=6+4*Math.sin(33*t);
-    path(c,'M'+x+' 303 q'+side*h*3+' 39 0 76','#ffb39f',4);
-  }
   glow(c,480,354,259,'#f85f40',.27,98);glow(c,476,447,226,'#f55c33',.21,31);
 }
-export function hotel(c:Ctx,host:Club,club:Club,disturbedId?:string,soft=false,
-  sleeper?:import('../../careerScenes').CareerScene['player'],mate?:import('../../careerScenes').CareerScene['player']){
+export function hotel(c:Ctx,host:Club){
   const sky=layer(c,skyline),building=layer(c,facade);
   return (t:number)=>{
     const inside=t<1.8;
     zoom(c,inside?1+t*.045:1+(t-1.8)*.014,470,220);
-    sky();if(!soft)rockets(c,t,host);
-    const player=sleeper??club.players.find(p=>p.id===disturbedId)??club.players[0];
-    if(inside){bedroom(c,t);return;}
-    if(t>=5.25&&player){
-      const u=t-5.25,open=ease(u/.72);
-      rect(c,0,0,960,540,gradient(c,0,0,0,530,'#13152b','#444063','#161830'));
-      rect(c,0,224,960,34,'#ae7150');rect(c,0,405,960,135,'#111326');
-      for(const x of [116,575]){
-        rect(c,x-8,44,257,366,'#0c0d1f',6);
-        rect(c,x,54,241,351,x===116?'#ffcb87':'#382335');
-        rect(c,x,54,x===116?239-204*open:241,351,gradient(c,x,54,x+180,410,'#855646','#402238'));
-        rect(c,x+86,68,69,29,'#19142a',5);label(c,x===116?'307':'308',x+120,89,19,'#ffe3ba');
-      }
-      glow(c,265,270,186,'#ffc273',.36*open,203);
-      if(mate)playerCutout(c,club,mate,u+.62,713-83*ease((u-.32)/1.24),209,1.26,'tired');
-      playerCutout(c,club,player,u,244+126*open,205+41*(1-open),1.48,'tired');
-      return;
-    }
+    sky();rockets(c,t,host);
+    if(inside){bedroom(c);return;}
     building();facade(c,t);street(c,host,t);
   };
 }
