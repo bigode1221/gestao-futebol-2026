@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.33.0',date:'2026-12-28',title:'A sala de imprensa',changes:[
+    'Em Social → Coletivas, confira a súmula, responda às réplicas e acompanhe promessas, manchetes e pedidos de retratação. Cada repórter tem sua especialidade.',
+    'Fale com o elenco no intervalo. Uma conversa pode ficar no vestiário, render um relato ou vazar pela metade.',
+    'Olheiros, contatos de mercado e projetos de obra entram na pauta conforme as fontes disponíveis. Você pode pedir um parecer ao conselho antes de gastar.',
+    'Experimente seis histórias satíricas em Ensaiar, sem afetar a carreira. Em Ajustes, escolha o ritmo, amplie o texto ou reduza a sátira.'
+  ]},
   {version:'0.32.0',date:'2026-12-23',title:'Finalizações na área',changes:[
     'Com a bola dominada e caminho livre, o atacante busca o gol. O motor compara os dois cantos e o centro com o tempo de chegada dos defensores.',
     'Um companheiro livre em melhor posição pode receber o passe. Na saída do goleiro, o atacante pode adiantar a batida ou tentar o drible. Os apoios procuram o segundo pau, a marca do pênalti e o rebote.',

@@ -124,6 +124,7 @@ export interface DuelSummary {
 }
 
 export interface LiveMatchState {
+  lockerTalks?: import("./press/model").Speech[];
   venue?: VenuePlan;
   venueLight?: CampusLight;
   fixtureId: string;

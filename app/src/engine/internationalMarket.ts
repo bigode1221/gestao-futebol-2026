@@ -1,3 +1,4 @@
+import {trackWatch} from './press/events';
 import {publish} from './clubLife';
 import { settlePayroll } from './payroll';
 import type { Club, CommunityPackData, FaceRegion, FormationId, GameSave, MacroPosition, ManagerProfile, Player, RoleId } from './types';
@@ -494,11 +495,18 @@ export function scoutForeignPlayer(save: GameSave, foreignClubId: string, player
   const cost = 0.12;
   if (availableCash(next, club) < cost) return { save, ok: false, message: 'Caixa livre insuficiente (R$ 0,12M).' };
   fp.scouted = true;
+  trackWatch(next,foreignClubId,playerId,'visita');
+  trackWatch(next,foreignClubId,playerId,'parecer');
   recordMoney(next, club, `Olheiro internacional: ${fp.name} (${fc.shortName})`, -cost, 'manutencao', `for-scout-${fp.id}`);
   return { save: next, ok: true, message: `Relatório internacional concluído para ${fp.name} (OVR ${fp.overall} / POT ${fp.potential}).` };
 }
 
 /** User signs a player from a ForeignClub during open transfer window. */
+export function foreignAskingPrice(s:GameSave,club:string,target:string,value:number){
+ const exposed=s.newsroom?.observed.some(w=>w.club===club&&w.target===target&&!w.closed&&w.raised)
+ return money(money(value*1.10)*(exposed?1.05:1))
+}
+
 export function signForeignPlayer(
   save: GameSave,
   foreignClubId: string,
@@ -519,7 +527,7 @@ export function signForeignPlayer(
   if (fc.reputation >= userClub.reputation + 10 && fp.age <= 28) {
     return { save, ok: false, message: `${fp.name} prefere continuar atuando em ${fc.country} no momento.` };
   }
-  const asking = money(fp.marketValue * 1.1);
+  const asking = foreignAskingPrice(save,foreignClubId,playerId,fp.marketValue);
   if (offerM < asking) {
     return { save, ok: false, message: `${fc.name} pede pelo menos R$ ${asking}M para liberar ${fp.name}.` };
   }
@@ -570,6 +578,7 @@ export function signForeignPlayer(
   });
 
   publish(next,'new'+player.id+next.seasonYear,'Internacional',nextUser.id,player.name+' reforça o '+nextUser.shortName,'O atleta deixa o '+nextFc.name+' por R$ '+offerM.toFixed(2).replace('.',',')+' mi.');
+  trackWatch(next,foreignClubId,playerId,'assinatura');
   return { save: next, ok: true, message: `${player.name} contratado do ${nextFc.name} por R$ ${offerM}M!` };
 }
 

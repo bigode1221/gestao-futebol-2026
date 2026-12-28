@@ -675,6 +675,7 @@ export interface PressMatchEffect {
 }
 
 export interface PressConferenceItem {
+  session?: import("./press/model").Session;
   followUp?:string;
   questionId?: string;
   topic?: import('./pressBank').PressTopic;
@@ -772,6 +773,7 @@ export interface CommunityPackData {
 }
 
 export interface GameSave {
+  newsroom?: import("./press/model").Desk;
   life?:import('./clubLife').Life;
   schemaVersion?: number;
   id: string;

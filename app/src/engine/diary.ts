@@ -47,6 +47,7 @@ export function promiseStatus(c:Club,f:Fixture,id:string,starting:boolean){
 export function briefing(s:GameSave,c:Club,f:Fixture|null){
   const list:{text:string;to:[string,string];label:string}[]=[];
   const add=(text:string,label:string,a:string,b:string)=>list.push({text,label,to:[a,b]});
+  for(const v of s.newsroom?.vows??[])if(!v.status)add('Palavra dada · '+v.label,'Coletivas','social','coletivas');
   const visitor=f?.homeClubId===c.id&&f.continentalStage!=='Final'?s.clubs.find(t=>t.id===f.awayClubId):undefined;
   const ex=visitor?.players.find(p=>p.formerClubIds?.includes(c.id)&&canBeSelected(p)&&f&&!suspended(p,f.competition));
   if(ex){

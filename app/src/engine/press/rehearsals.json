@@ -1,0 +1,380 @@
+[
+  {
+    "title": "O vazamento da reunião contra vazamentos",
+    "by": "Sofia Amaral · Voz do Vestiário",
+    "note": "A bronca do intervalo era no Beto. Você não sabe quem vazou o áudio. A diretoria marcou uma reunião fechada pra amanhã. Sua cópia do roteiro só tem a primeira linha.",
+    "q": "Professor, no roteiro que mandaram pra rádio, amanhã às nove e doze o senhor dá um soco na mesa e exige sigilo. A gente entra ao vivo às nove e dez ou o senhor costuma se adiantar?",
+    "ref": "S07",
+    "paths": [
+      [
+        "Pode entrar às nove. Às nove e doze eu já tô demitindo quem vazou.",
+        "Então o senhor já sabe quem foi? Posso dar o nome?",
+        [
+          [
+            "Dá o do Beto. Era ele que tava levando a bronca.",
+            "ruim",
+            "Beto pede a palavra às nove e onze",
+            "“Professor, eu sou o cara que pediu pra apagar o áudio. O senhor é que acabou de explicar pra cidade inteira que era comigo.” O capitão exige retratação. O roteiro vazou pelo e-mail da assessoria. A origem do áudio segue em aberto."
+          ],
+          [
+            "Segura aí. Eu tô puto, mas ainda não sei quem foi.",
+            "misto",
+            "Rádio transmite o primeiro recuo antes da reunião",
+            "A correção entra no ar. O elenco aceita conversar, mas quer saber por que você prometeu demitir alguém sem prova. O presidente manda tirar a palavra “espontâneo” do roteiro."
+          ]
+        ]
+      ],
+      [
+        "Me manda esse roteiro? A minha versão termina em “bom dia”.",
+        "Mandei. Olha quem está em cópia. Tem o elenco, a rádio e o rapaz que aluga a mesa. O vazamento tá resolvido?",
+        [
+          [
+            "O do roteiro, sim. O áudio é outra história. Deixa os jogadores fora disso.",
+            "bom",
+            "Clube cancela o soco por falta de sigilo",
+            "A assessoria corrige a lista de e-mails. O elenco aceita discutir o áudio em particular. Às 9h13 chega uma mensagem do locador. “Já posso devolver a caução?”"
+          ],
+          [
+            "Tá. A assessoria vazou os dois.",
+            "ruim",
+            "Clube encontra culpado antes de procurar a prova",
+            "Você só consegue demonstrar o envio do roteiro. A assessoria exige correção. A rádio separa as duas histórias ao vivo, e agora precisa corrigir você também."
+          ]
+        ]
+      ],
+      [
+        "O que acontece numa reunião fechada fica entre nós.",
+        "Entre nós quantos, professor? Entrou ouvinte na linha querendo saber se precisa levar cadeira.",
+        [
+          [
+            "Quem foi convocado vai receber outro convite. Sobre a bronca, eu falo com o grupo primeiro.",
+            "bom",
+            "Vestiário ganha uma reunião sem plateia",
+            "O capitão agradece. A rádio perde a transmissão e aproveita o horário para discutir se o silêncio foi ensaiado. Sem prova nova, o assunto encerra."
+          ],
+          [
+            "É uma reunião aberta pra mostrar que aqui não vaza nada.",
+            "misto",
+            "Clube abre ao público a reunião secreta",
+            "Quem estava disposto a explicar a bronca em particular desiste. A transmissão tem audiência recorde. Você ainda precisa marcar a primeira reunião fechada."
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "title": "A primeira cadeira da Norte",
+    "by": "Luana Peixoto · Diário dos Estádios",
+    "note": "Você sugeriu domingo para abrir a Norte, contando um jogo de Copa. Faltam duas rodadas de Liga e só tem uma antes do clássico. A única cadeira da cerimônia era do presidente. Dona Nair chegou primeiro.",
+    "q": "Professor, a Norte já tá com cem por cento de ocupação. O presidente vai ficar em pé ou vão pedir pra dona Nair sair?",
+    "ref": "S21",
+    "paths": [
+      [
+        "Dona Nair chegou primeiro. Presidente, hoje o senhor preside em pé. A Norte não abre domingo.",
+        "O presidente está apontando pra placa de dois mil lugares. A placa mente?",
+        [
+          [
+            "A placa diz quantos vão caber. Quem falou “domingo” fui eu e eu contei a Copa errado.",
+            "bom",
+            "Técnico corrige prazo e presidente discursa de pé",
+            "A bilheteria avisa quem está na fila antes da venda. No primeiro jogo da Norte pronta, Nair volta com o próprio ingresso. “Agora pode sentar, chefe. Sobrou uma.”"
+          ],
+          [
+            "A placa tá certa. Ele segurou a verba pra comprar atacante.",
+            "ruim",
+            "Cerimônia acaba com a leitura do extrato",
+            "O cronograma estava em dia. A acusação sem prova chega ao conselho. Nair levanta e oferece a cadeira ao diretor financeiro. “Esse aí vai demorar.”"
+          ]
+        ]
+      ],
+      [
+        "Hoje é só a entrega simbólica. Domingo entram os dois mil.",
+        "A dona Nair quer saber se dá pra assistir ao jogo simbolicamente e pagar o ingresso com dinheiro simbólico.",
+        [
+          [
+            "Pode comprar passagem. Eu garanto lugar pra todo mundo.",
+            "ruim",
+            "Dois mil lugares, uma cadeira e uma garantia gravada",
+            "No clássico, a capacidade continua igual. A rádio toca a garantia para a fila real. O clube exige que você explique por que prometeu assentos que a bilheteria não tinha."
+          ],
+          [
+            "Pera. Domingo não. Li o calendário errado. Nair, a senhora me salvou de uma cagada.",
+            "misto",
+            "Sócia corrige cronograma antes do corte da fita",
+            "Você evita a promessa definitiva. A confiança sofre pelo anúncio precipitado. A direção pede a Nair que confira a data do próximo evento."
+          ]
+        ]
+      ],
+      [
+        "A gente veio anunciar quando vai anunciar a inauguração.",
+        "Então o que eu coloco na matéria de hoje?",
+        [
+          [
+            "Que faltam duas rodadas de Liga. E que hoje a gente fez a dona Nair perder a manhã.",
+            "bom",
+            "Clube admite que inaugurou uma terça-feira",
+            "O recado de prazo sai correto. Nair pede que o calendário fique no portão. Você pode providenciar a publicação sem prometer a data exata."
+          ],
+          [
+            "Que eu garanto ingresso pela metade do preço na estreia.",
+            "misto",
+            "Técnico promete desconto sem consultar bilheteria",
+            "A torcida apoia. O conselho quer a conta do desconto. Agora existe uma promessa verificável sobre preço, mesmo que a obra termine em dia."
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "title": "O pacote de amendoim",
+    "by": "Ana Lacerda · Radar do Futebol",
+    "note": "Você autorizou a viagem pra observar o volante Breno. A foto mostra o olheiro de crachá comprando amendoim na tribuna. O empresário do artilheiro Raul marcou o cliente na foto. Não houve proposta.",
+    "q": "O empresário diz que seu olheiro ficou noventa minutos com os olhos no Raul. O vendedor de amendoim diz que foi no fiado. Qual dos dois o clube pretende acertar primeiro?",
+    "ref": "S13",
+    "paths": [
+      [
+        "O amendoim. Pelo Raul não fizemos proposta.",
+        "O agente mandou um áudio aqui. “Pede pra ele falar que o Raul é caro. Só isso já me ajuda na renovação.” O senhor acha caro?",
+        [
+          [
+            "Eu ia pedir comissão, mas o rapaz já tá trabalhando por dois. Não fizemos oferta.",
+            "bom",
+            "Agente pede uma cotação e leva uma nota fiscal",
+            "O empresário perde o argumento do leilão. O olheiro apresenta o recibo. Breno segue fora da conversa."
+          ],
+          [
+            "Pelo que ele quer, seis milhões já é loucura.",
+            "misto",
+            "Agente recorta “seis milhões” e corre pro vendedor",
+            "Você deu uma referência que não precisava dar. O vendedor pode usá-la na próxima conversa. O alvo verdadeiro continua em sigilo."
+          ]
+        ]
+      ],
+      [
+        "Era o Breno. O Raul só apareceu porque tava na frente dele.",
+        "O Breno joga na posição do capitão. O capitão já sabe?",
+        [
+          [
+            "É observação. Se todo cara que eu visse virasse titular, tinha que escalar o vendedor também.",
+            "misto",
+            "Capitão mantém a vaga, Breno ganha vitrine",
+            "A graça acalma o grupo. O nome já foi ao ar. O empresário de Breno agora pode procurar outro interessado."
+          ],
+          [
+            "O capitão vai saber na hora em que vocês derem a notícia.",
+            "ruim",
+            "Capitão recebe pelo rádio a única conversa que pediu em particular",
+            "Ele suspende a conversa de renovação e pede definição de papel. O empresário de Breno já pede titularidade."
+          ]
+        ]
+      ],
+      [
+        "Ninguém do clube foi lá. Esse aí deve ser um torcedor.",
+        "O homem está de uniforme, professor. Posso ampliar o crachá?",
+        [
+          [
+            "Amplia. E já põe a legenda “o técnico falou besteira”. A visita existiu.",
+            "misto",
+            "Técnico pede a própria correção em letras grandes",
+            "Ana preserva o alvo. O observador aceita o pedido de desculpas, mas a próxima negativa vai precisar de prova."
+          ],
+          [
+            "Foi por conta dele. Pergunta quem autorizou a viagem.",
+            "ruim",
+            "Observador apresenta passagem assinada pelo técnico",
+            "O chefe de observação cobra sua retratação. O único gasto ainda em discussão é o amendoim."
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "title": "O empate preventivo",
+    "by": "Nina Sampaio · Prancheta Nacional",
+    "note": "Aos 77, o vídeo mostra seu time cercado na área. O União empatou aos 78. Você só reagiu aos 81, tirando Vini por decisão técnica. Hoje a TV vai rever o lance do primeiro turno.",
+    "q": "A mesa inteira concordou que a saída do Vini aos 81 causou o empate aos 78. O senhor se arrepende de ter mexido tão cedo?",
+    "ref": "S01",
+    "paths": [
+      [
+        "Se eu tenho esse poder, pro jogo de hoje eu tiro ele ontem.",
+        "O diretor mandou inverter o replay. Agora bateu. Falando sério, por que a demora?",
+        [
+          [
+            "Eu li a pressão tarde. Mexi pra buscar o segundo, já tava empatado.",
+            "bom",
+            "Técnico corrige a TV e assume o atraso",
+            "A emissora acerta os minutos. Você ganha uma pergunta de futebol sobre como vai reagir hoje. Vini fica fora da fogueira."
+          ],
+          [
+            "Porque eu já sabia que o Vini ia entregar.",
+            "ruim",
+            "Vini assiste ao próprio julgamento em câmera lenta",
+            "A súmula só comprova a ordem. Você atribuiu culpa ao volante sem demonstrar a falha. Ele pede para rever o lance com a comissão."
+          ]
+        ]
+      ],
+      [
+        "Fui buscar o segundo. O risco do empate era meu.",
+        "A produção achou a súmula. O gol veio três minutos antes. Ainda assume?",
+        [
+          [
+            "Assumo que concordei com seis caras sem olhar o relógio. O empate veio antes.",
+            "misto",
+            "Sete profissionais finalmente consultam o relógio",
+            "A emissora corrige a ordem. O corte da sua primeira resposta ainda circula, acompanhado da retratação."
+          ],
+          [
+            "Na minha cabeça ele já tinha saído. É isso que conta.",
+            "ruim",
+            "Programa estreia a classificação por intenção de substituição",
+            "O repórter mostra Vini ainda em campo. Você perde credibilidade ao insistir depois da prova. O resultado oficial permanece igual."
+          ]
+        ]
+      ],
+      [
+        "O empate veio aos 78. Aos 81 eu tentei ganhar. Tenho a súmula aqui.",
+        "O patrocinador pagou por quinze minutos de debate. O que a gente faz com os outros quatorze?",
+        [
+          [
+            "Mostra a jogada dos 77. Aí tem erro meu pra vocês discutirem até amanhã.",
+            "bom",
+            "Programa exibe uma jogada inteira pela primeira vez no mês",
+            "Você aceita a crítica pelo ajuste tardio. Nina passa a trazer o lance completo nos reencontros."
+          ],
+          [
+            "Liga pro Vini e pergunta se ele não queria era sair antes.",
+            "misto",
+            "Produção liga para o volante ao vivo",
+            "Vini diz que a troca foi sua. A cronologia fica certa. O atleta quer saber por que entrou numa discussão que você já tinha resolvido."
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "title": "O banco de horas do Caio",
+    "by": "Gabriela Coutinho · Papo de Setorista",
+    "note": "Caio jogou 55 dos 90 minutos combinados em cinco jogos elegíveis. Ficou suspenso em outros dois. Só ele e você conhecem os números. A assessoria publicou um vídeo de 35 minutos do aquecimento dele.",
+    "q": "O empresário cobra espaço. O clube respondeu com um documentário do Caio aquecendo. Aquilo já vale como tempo de jogo ou é hora extra?",
+    "ref": "S09",
+    "paths": [
+      [
+        "Aquecimento não vale. A suspensão também não entra. O resto eu resolvo com ele.",
+        "A assessoria quer lançar a parte dois no domingo. O que a gente pode adiantar?",
+        [
+          [
+            "Tomara que falte imagem. Quero ele disponível pra jogar.",
+            "bom",
+            "Comissão pede menos câmera e mais bola",
+            "Caio agradece a discrição. Restam 35 minutos em três jogos elegíveis. Nenhuma vaga foi garantida."
+          ],
+          [
+            "Pode anunciar. Ele começa domingo.",
+            "misto",
+            "Trailer vira confirmação de escalação",
+            "Caio ganha uma promessa pública de titularidade. Se estiver apto e ficar no banco, cumprir os minutos depois não apaga essa nova obrigação."
+          ]
+        ]
+      ],
+      [
+        "Cinquenta e cinco em campo, trinta e cinco no filme. Fechou noventa.",
+        "Você acaba de confirmar a meta de noventa? Ou era só piada?",
+        [
+          [
+            "A conta era piada. Os números são reais. Eu não devia ter aberto isso.",
+            "misto",
+            "Emissora instala cronômetro exclusivo de Caio",
+            "O acordo privado ficou público. O filme não conta. Caio pede que o clube pare de usar a imagem dele nessa história."
+          ],
+          [
+            "Vale o filme, sim. Ele tava de uniforme e suou pra caralho.",
+            "ruim",
+            "Caio pede os direitos de transmissão do próprio aquecimento",
+            "Faltam os mesmos 35 minutos. O capitão cobra o cumprimento do acordo. Você ainda tem três jogos elegíveis para reparar o vínculo."
+          ]
+        ]
+      ],
+      [
+        "Não existe acordo. Isso é o empresário querendo aparecer.",
+        "Caio acaba de confirmar que vocês combinaram minutos. Alguém aqui está mentindo?",
+        [
+          [
+            "Eu neguei uma coisa que existia. Errei com ele. A cobrança de prazo ainda está adiantada.",
+            "misto",
+            "Treinador recua e mantém o prazo em reserva",
+            "Caio aceita conversar. Você preservou os números, mas precisa reconquistar a confiança dele."
+          ],
+          [
+            "Se combinou, foi com o diretor do filme.",
+            "ruim",
+            "Atacante encerra a entrevista e procura o capitão",
+            "A sala ri. Caio ouviu você ridicularizar um acordo real. Se também faltar tempo em campo, pode pedir saída."
+          ]
+        ]
+      ]
+    ]
+  },
+  {
+    "title": "O ano da base durou onze segundos",
+    "by": "Paula Nascimento · Rádio Gol de Várzea",
+    "note": "Você prometeu dar espaço à base. Iago estreou aos 94 minutos. O árbitro apitou onze segundos depois. O clube repetiu a entrada três vezes no comercial de trinta segundos e pediu a camisa de volta pra filmar mais.",
+    "q": "Professor, a mãe do Iago saiu pra atender o portão e perdeu a carreira inteira do filho. Dá tempo de avisar ela antes da próxima?",
+    "ref": "S29",
+    "paths": [
+      [
+        "Faltou tempo por uma decisão minha. A campanha espera. Quero ouvir o Iago.",
+        "Ele tá aqui do lado. Quer saber se pode levar a camisa. O marketing pediu de volta pra filmar o resto da estreia.",
+        [
+          [
+            "A camisa é dele. Se precisar de cena longa, filma minha explicação.",
+            "bom",
+            "Iago leva a camisa. Técnico fica para a gravação",
+            "O garoto pede uma cópia daqueles onze segundos pra ver com a mãe. A próxima matéria vai esperar uma participação de verdade."
+          ],
+          [
+            "Pode levar. Domingo eu garanto um tempo inteiro pra ele.",
+            "misto",
+            "Garoto ganha camisa e promessa de 45 minutos",
+            "A família comemora. A próxima escalação precisa considerar a garantia. Uma frase carinhosa criou uma obrigação esportiva."
+          ]
+        ]
+      ],
+      [
+        "Pelo menos o garoto saiu invicto.",
+        "O clube já postou “100% de aproveitamento”. A gente mantém?",
+        [
+          [
+            "Apaga. Foi uma piada ruim minha. A vitória foi do grupo e ele merece jogar mais.",
+            "misto",
+            "Clube apaga a estatística antes de vender a camiseta",
+            "Iago aceita a correção. A cobrança sobre o plano de minutos continua."
+          ],
+          [
+            "Mantém. Não errou passe, não perdeu duelo e não deu trabalho pro médico.",
+            "ruim",
+            "Melhor da base em todas as categorias em que não participou",
+            "A propaganda vira gozação com o menino. A família pede para retirar a imagem. O coordenador quer discutir o uso da base."
+          ]
+        ]
+      ],
+      [
+        "O comercial é pra mostrar que a base tem espaço.",
+        "No corte de trinta segundos ele aparece três vezes. Qual das três conta pra meta da diretoria?",
+        [
+          [
+            "Só o que aconteceu em campo. Onze segundos foram pouco.",
+            "bom",
+            "Treinador desconta os dois replays",
+            "A direção aceita rever a campanha. O formador pede um plano para a próxima oportunidade. Você pode montar um sem prometer titularidade."
+          ],
+          [
+            "As três. A equipe de vídeo trabalhou pra isso.",
+            "ruim",
+            "Conselho pede a minutagem sem edição",
+            "O clube confere a súmula. O marketing perde a defesa e o coordenador não quer ceder outro atleta para a campanha."
+          ]
+        ]
+      ]
+    ]
+  }
+]

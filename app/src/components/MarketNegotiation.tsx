@@ -1,3 +1,4 @@
+import {trackWatch} from '../engine/press/events'
 import {SpendingPreview} from './BudgetPanel';
 import {divisionOf} from '../engine/marketClubs';
 import { ambitious, windowOpen, nextSigningDay } from '../engine/transferMarket';
@@ -192,6 +193,15 @@ export function MarketNegotiation({
         )}
         {kind==='buy'&&!windowOpen(save)&&<p className="text-amber-200">Compra agendada para {nextSigningDay(save).split('-').reverse().join('/')}. Pagamento integral na apresentação.</p>}
         {kind!=='sell'&&<SpendingPreview save={save} deal={draft}/>}
+        {kind==='buy'&&<div className="grid grid-cols-2 gap-1">
+          {(['consulta','oferta'] as const).map(phase=><button key={phase}
+            disabled={save.newsroom?.observed.some(v=>!v.closed&&v.target===player.id&&(v.phase===phase||v.phase==='oferta'))}
+            className="bg-slate-800 rounded p-2 text-xs disabled:opacity-40" onClick={()=>{
+              const next=structuredClone(save);
+              trackWatch(next,clubId,player.id,phase,phase==='oferta'?draft.fee:undefined);
+              onCommit(next,phase==='consulta'?'Consulta feita ao agente. Nada assinado.':'Oferta preliminar enviada. Volte à negociação para fechar.');
+            }}>{phase==='consulta'?'Consultar agente':'Enviar oferta preliminar'}</button>)}
+        </div>}
         {message && (
           <div role="status" className="text-xs text-amber-200 bg-amber-950/50 p-2 rounded">
             {message}
@@ -201,9 +211,15 @@ export function MarketNegotiation({
           onClick={() => {
             const result = executeDeal(save, buyer?{...draft,buyerId:buyer.club.id}:draft);
             if (!result.ok) {
+              if(kind==='buy'&&draft.fee<quote!.minimum){
+                const next=structuredClone(save);
+                trackWatch(next,clubId,player.id,'recusa',draft.fee);
+                onCommit(next,result.message);return;
+              }
               setMessage(result.message);
               return;
             }
+            if(kind==='buy')trackWatch(result.save,clubId,player.id,'assinatura',draft.fee);
             onCommit(result.save, result.message);
           }}
           disabled={kind === 'sell' && !buyer}

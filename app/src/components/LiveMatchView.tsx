@@ -1,3 +1,4 @@
+import {IntervalTalk} from './IntervalTalk';
 import {StadiumSound} from './StadiumSound';
 import {compactScene,shouldPlay} from '../engine/moments';
 import {CareerScenes} from './CareerScenes';
@@ -1275,6 +1276,12 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         </div>
       </div>}
       {auditOpen&&<div className="absolute inset-2 z-[70]" role="dialog" aria-modal="true" aria-label="Log de sorteios"><MatchAuditView entries={frame&&future?(future.auditEntries??[]).filter(e=>e.id<=(frame.logSeq??0)):(base.auditEntries??[])} userSide={isUserHome?'home':'away'} title={`${match.homeShort} × ${match.awayShort}`} onClose={()=>setAuditOpen(false)}/></div>}
+      {base.isHalftime && paused && !frame && !replayOpen && !scene && !orientOpen && !tacticOpen && <IntervalTalk
+        active={activeUserPlayers.filter(p=>userClubRef.players.some(x=>x.id===p.id))}
+        bench={userSubsUsed<5?liveBenchPlayers.filter(p=>userClubRef.players.some(x=>x.id===p.id)):[]}
+        captain={userTactic.setPieces.captainId??undefined} talks={base.lockerTalks??[]}
+        send={talk=>setMatch(prev=>!prev.isHalftime||prev.lockerTalks?.some(x=>(x.scope==='grupo')===(talk.scope==='grupo'))?prev:
+          {...prev,lockerTalks:[...prev.lockerTalks??[],talk]})}/>}
       {orientOpen && <div role="dialog" aria-label="Orientações do banco" className="absolute inset-2 z-[65] bg-[#090D16] border border-slate-700 rounded-xl overflow-auto p-3 space-y-2 text-xs">
         <header className="flex justify-between items-center"><b>Orientar · Beira do campo</b><button className="bg-slate-700 rounded px-3 py-1.5" onClick={() => setOrientOpen(false)}>Voltar ao campo</button></header>
         <div className={`flex gap-3 flex-wrap items-center rounded px-2 py-1.5 ${orientation.remaining || orientation.used >= 5 ? 'bg-amber-950 text-amber-200' : 'bg-emerald-950 text-emerald-200'}`}>

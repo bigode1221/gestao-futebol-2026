@@ -1,3 +1,5 @@
+import {pending,schedulePress} from './engine/press/session'
+import {observePressEvents} from './engine/press/events'
 import {collectMail,mailPending} from './engine/mail';
 import {promiseStatus} from './engine/diary';
 import {wetPitch} from './engine/stadiumStories';
@@ -275,7 +277,7 @@ export default function App() {
 
   const commitSave = (next: GameSave) => {
     next={...next,schemaVersion:11,updatedAt:new Date().toISOString(),financeHistory:trimLedger(next)};
-    if(activeSave){observeClubStories(activeSave,next);observeMarketStories(activeSave,next);next=observeAction(activeSave,next);}
+    if(activeSave){observePressEvents(activeSave,next);observeClubStories(activeSave,next);observeMarketStories(activeSave,next);next=observeAction(activeSave,next);}
     checkCrisis(next);
     collectMail(next,getNextUserFixture(next));
     setActiveSave(next);
@@ -529,7 +531,7 @@ export default function App() {
     }
   };
 
-  const processRound=async(task:Parameters<typeof runSeasonTaskWithAudit>[0])=>{if(busy.current)return;busy.current=true;setProcessing(true);setAuditWarning('');try{const prevMonth=task.save.currentDateIso.slice(0,7);const {save:updated,audit}=await runSeasonTaskWithAudit(task);commitSave(updated);if(updated.currentDateIso.slice(0,7)>prevMonth){await checkpoint(updated,`Início do mês ${updated.currentDateIso.slice(0,7)}`);}if(audit){try{await persistMatchAudit(audit);}catch{setAuditWarning('Rodada concluída. Não foi possível arquivar o log de sorteios neste dispositivo.');}}setLiveMatch(null);triggerPostRoundCutscene(task.save,updated,userClub);setSection('social');setSubTab('feed');}catch(e){setSaveWarning(`Não foi possível concluir a rodada: ${e instanceof Error?e.message:String(e)}`);}finally{busy.current=false;setProcessing(false);}};
+  const processRound=async(task:Parameters<typeof runSeasonTaskWithAudit>[0])=>{if(busy.current)return;busy.current=true;setProcessing(true);setAuditWarning('');try{const prevMonth=task.save.currentDateIso.slice(0,7);const {save:updated,audit}=await runSeasonTaskWithAudit(task);commitSave(updated);if(updated.currentDateIso.slice(0,7)>prevMonth){await checkpoint(updated,`Início do mês ${updated.currentDateIso.slice(0,7)}`);}if(audit){try{await persistMatchAudit(audit);}catch{setAuditWarning('Rodada concluída. Não foi possível arquivar o log de sorteios neste dispositivo.');}}setLiveMatch(null);triggerPostRoundCutscene(task.save,updated,userClub);setSection('social');setSubTab(pending(updated).some(p=>p.session?.format==='post')?'coletivas':'feed');}catch(e){setSaveWarning(`Não foi possível concluir a rodada: ${e instanceof Error?e.message:String(e)}`);}finally{busy.current=false;setProcessing(false);}};
   const processingOverlay=processing?<div className="fixed inset-0 z-[100] bg-[#090d16]/95 flex flex-col gap-3 items-center justify-center" role="status"><div className="w-8 h-8 border-2 border-slate-600 border-t-emerald-400 rounded-full animate-spin"/><b>{advancing?'Avançando calendário…':'Processando rodada…'}</b><span className="text-xs text-slate-400">Calculando partidas, finanças e notícias.</span></div>:null;
   const sectionFallback = <div className="h-full w-full flex flex-col gap-2 items-center justify-center bg-[#090D16] text-slate-300 text-xs"><div className="w-6 h-6 border-2 border-slate-600 border-t-emerald-400 rounded-full animate-spin"/>Carregando tela…</div>;
   if (liveMatch) {
@@ -723,7 +725,7 @@ export default function App() {
           accountId: 'acc-lancetotal',
           dateLabel: `Rodada ${next.currentRound}`,
           headline: `MERCADO: ${player.name} é colocado à disposição para negócio no ${club.shortName}`,
-          body: `Após conversa no vestiário com ${next.managerName}, o jogador pode ser vendido na aba Clube › Mercado.`,
+          body: `O jogador está disponível para negociação na aba Clube › Mercado.`,
           hashtags: [`#${club.shortName}`, '#MercadoDaBola'],
           likes: 780,
           reposts: 120,
@@ -926,6 +928,7 @@ export default function App() {
     });
 
     setShowOffersModal(false);
+    schedulePress(next,getNextUserFixture(next));
     commitSave(next);
     setBoardCutsceneDoneKey(null);
     setUltrasCutsceneDoneKey(null);
@@ -963,7 +966,9 @@ export default function App() {
         const tired=starters.filter(({player})=>player&&player.stamina-travel<65).length;
         return <div className="prematch-overlay" role="dialog" aria-modal="true" aria-label="Preparação da partida"><section className="prematch-card">
           <header><div><small>{nextFixture.competition==='continental'?(nextFixture.continentalTier==='sul_americana'?'SUL-CONTINENTAL':'LIBERTADORES CONTINENTAL'):'PREPARAÇÃO DA PARTIDA'}</small><h2>{userClub.shortName} × {rival?.shortName??'Adversário'}</h2><p>{nextFixture.homeClubId===userClub.id?'Em casa':'Fora de casa'} · {formatBrDate(nextFixture.dateIso)}</p></div><button onClick={()=>setPreMatch(null)}>Fechar</button></header>
-          <div className="prematch-scroll"><div className="prematch-mode"><strong>{preMatch==='live'?'Acompanhar ao vivo':'Simular sem assistir'}</strong><p>{preMatch==='live'?'Você poderá pausar, mudar a tática e fazer substituições durante o jogo.':'A partida será calculada com a tática e escalação atuais, sem acompanhamento ou alterações manuais durante o jogo.'}</p><div className="prematch-mode-options"><button aria-pressed={preMatch==='live'} onClick={()=>setPreMatch('live')}>Ao vivo</button><button aria-pressed={preMatch==='quick'} onClick={()=>setPreMatch('quick')}>Simulação rápida</button></div></div>
+          <div className="prematch-scroll">
+          {pending(activeSave).some(p=>p.fixtureId===nextFixture.id)&&<button className="text-teal-200 font-bold px-2 py-1.5 border border-teal-800 rounded text-xs" onClick={()=>{setPreMatch(null);handleNavigate('social','coletivas')}}>Coletiva disponível · Ir à sala de imprensa →</button>}
+          <div className="prematch-mode"><strong>{preMatch==='live'?'Acompanhar ao vivo':'Simular sem assistir'}</strong><p>{preMatch==='live'?'Você poderá pausar, mudar a tática e fazer substituições durante o jogo.':'A partida será calculada com a tática e escalação atuais, sem acompanhamento ou alterações manuais durante o jogo.'}</p><div className="prematch-mode-options"><button aria-pressed={preMatch==='live'} onClick={()=>setPreMatch('live')}>Ao vivo</button><button aria-pressed={preMatch==='quick'} onClick={()=>setPreMatch('quick')}>Simulação rápida</button></div></div>
           <div className="prematch-summary"><span>Formação <b>{userClub.tactic.formation}</b></span><span>Postura <b>{userClub.tactic.mentality.replaceAll('_',' ')}</b></span><span>Familiaridade <b>{Math.round(userClub.tactic.familiarity)}%</b></span></div>
           {dossier && <div className="rounded border border-slate-700 bg-[#0B111E] p-2 text-xs space-y-1">
             <div className="flex items-center justify-between"><b className="text-sky-300">Dossiê Rival · Confiança {dossier.confidencePct}%</b><span className="text-slate-400">Obs: {dossier.observedMatches}j</span></div>
@@ -1201,7 +1206,7 @@ export default function App() {
               tab.id === 'propostas' ? activeSave.incomingBids?.length ?? 0 : section === 'social' && tab.id === 'mensagens'
                 ? activeSave.mailbox?.filter(m=>!m.read).length ?? 0
                 : section === 'social' && tab.id === 'coletivas'
-                ? activeSave.pressConferences.filter((p) => !p.answered && !p.expired && p.round === activeSave.currentRound && p.seasonYear === activeSave.seasonYear).length
+                ? pending(activeSave).length
                 : 0;
             return (
               <button

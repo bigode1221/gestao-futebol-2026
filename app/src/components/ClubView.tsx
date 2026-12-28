@@ -56,7 +56,7 @@ import {
 } from '../engine/youthEcosystem';
 import {
   scoutForeignPlayer,
-  signForeignPlayer,
+  signForeignPlayer, foreignAskingPrice,
   type ForeignRegion,
 } from '../engine/internationalMarket';
 import { resolveContinentalClub } from '../engine/continentalEngine';
@@ -448,7 +448,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 </thead>
                 <tbody>
                   {rows.map(({fc,fp})=>{
-                    const ask=Math.round(fp.marketValue*1.1*100)/100;
+                    const ask=foreignAskingPrice(save,fc.id,fp.id,fp.marketValue);
                     const canAfford=availableCash(save,userClub)>=ask;
                     return <tr key={fp.id} className="border-b border-slate-800/60">
                       <td className="py-1.5 font-bold text-white">{fp.name}<span className="block text-[9px] text-slate-400 font-normal">{ROLES[fp.naturalRole].shortName} · {fp.nationality}</span></td>
@@ -956,6 +956,6 @@ export const ClubView: React.FC<ClubViewProps> = ({
   return <div className="club-infra-screen">
     {probationFrozen&&<div className="club-inline-feedback" role="status">Obras suspensas pela diretoria · faltam {probationLeft} rodadas de provação.</div>}
     {feedbackBox}
-    <ClubCampusView save={save} pins={save.careerMemory?.pinnedStories.filter(t=>t.kind==='obra').map(t=>t.targetId)} onPin={(targetId,title)=>onUpdateSave(trackWork(save,{targetId,title,kind:'obra'}))} key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
+    <ClubCampusView save={save} update={onUpdateSave} pins={save.careerMemory?.pinnedStories.filter(t=>t.kind==='obra').map(t=>t.targetId)} onPin={(targetId,title)=>onUpdateSave(trackWork(save,{targetId,title,kind:'obra'}))} key={userClub.id} matchContext={campusMatchContext(getNextUserFixture(save),userClub.id,save.currentRound)} cash={availableCash(save,userClub)} club={userClub} blocked={probationFrozen} onUpgrade={handleUpgradeFacility} onProject={key=>{const result=startCampusProject(save,userClub.id,key);setFeedback(result.message);if(result.ok)onUpdateSave(result.save);}}/>
   </div>;
 };

@@ -1,25 +1,16 @@
 import { MailboxView } from './MailboxView';
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   BadgeCheck,
   Heart,
   MessageCircle,
-  Mic,
   Repeat2,
   Send,
   UserCheck,
   UserPlus,
 } from 'lucide-react';
-import { buildCutsceneConfig } from '../engine/cutscene/scenes';
-import {pressReply} from '../engine/pressReplies';
+import { PressRoom } from './PressRoom';
 import type { Club, GameSave, PlayerInboxMessage, PressTone, SocialPost } from '../engine/types';
-import {
-  getPressRepeatLevel,
-  getPressToneCardInfo,
-  PRESS_CONTEXT_BADGE,
-} from '../engine/careerEvents';
-import { Avatar3D, clubToBrandInfo } from './Avatar3D';
-import { CutsceneStage } from './CutsceneStage';
 
 interface SocialInboxViewProps {
   save: GameSave;
@@ -50,50 +41,6 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
   const [onlyFollowing, setOnlyFollowing] = useState(true);
   const [draft, setDraft] = useState('');
   const [likedIds, setLikedIds] = useState<string[]>([]);
-  const [playedPressIds, setPlayedPressIds] = useState<string[]>([]);
-  const [pressDraft,setPressDraft]=useState<{id:string;tone:PressTone;rude?:boolean}|null>(null);
-
-  const pendingPress = useMemo(
-    () => save.pressConferences.find((p) => !p.answered && !p.expired && p.round === save.currentRound && p.seasonYear === save.seasonYear) ?? null,
-    [save.pressConferences]
-  );
-
-  const pressCutscene = useMemo(() => {
-    if (subTab !== 'coletivas' || !pendingPress || playedPressIds.includes(pendingPress.id)) return null;
-    return buildCutsceneConfig({
-      id: 'press_arrival',
-      mode: save.cutsceneMode ?? 'completas',
-      seenCount: save.cutsceneSeen?.press_arrival ?? 0,
-      seasonYear: save.seasonYear,
-      round: save.currentRound,
-      isImportantPress:
-        pendingPress.contextKind === 'derby' ||
-        pendingPress.contextKind === 'crise' ||
-        save.currentRound === 1,
-      boardConfidence: save.boardConfidence,
-      saveId: save.id,
-      context: {
-        eventId: pendingPress.id,
-        mood:
-          pendingPress.contextKind === 'crise'
-            ? 'pressured'
-            : pendingPress.contextKind === 'favorito_casa'
-            ? 'confident'
-            : 'neutral',
-      },
-    });
-  }, [
-    subTab,
-    pendingPress,
-    playedPressIds,
-    save.cutsceneMode,
-    save.cutsceneSeen?.press_arrival,
-    save.seasonYear,
-    save.currentRound,
-    save.boardConfidence,
-    save.id,
-  ]);
-
   const accountMap = new Map(save.socialAccounts.map((a) => [a.id, a]));
   const followingCount = save.socialAccounts.filter((a) => a.following).length;
 
@@ -114,188 +61,7 @@ export const SocialInboxView: React.FC<SocialInboxViewProps> = ({
   if (subTab==='mensagens')return <MailboxView save={save} club={userClub} update={onUpdateSave}
     respond={onRespondPlayerMessage} navigate={onNavigate}/>;
 
-  // SUB-ABA NOVA: COLETIVAS DE IMPRENSA COM PALCO 3D & JORNALISTAS!
-  if (subTab === 'coletivas') {
-    const sortedPress = [...save.pressConferences].sort((a, b) => Number(a.answered) - Number(b.answered));
-    const latestAnswered = save.pressConferences.find((p) => p.answered && !p.expired);
-    const pressMood: 'neutro' | 'feliz' | 'serio' | 'tenso' =
-      latestAnswered?.chosenTone === 'provocar'
-        ? 'tenso'
-        : latestAnswered?.chosenTone === 'blindar'
-        ? 'serio'
-        : latestAnswered?.chosenTone === 'confiante'
-        ? 'feliz'
-        : 'neutro';
-
-    return (
-      <div className="h-full grid grid-cols-12 gap-2 overflow-hidden">
-        {pressCutscene && pendingPress && (
-          <CutsceneStage filmOptions={save.filmOptions} key={pendingPress.id} config={pressCutscene} coachAvatar={save.managerAvatar} coachName={save.managerName} brand={clubToBrandInfo(userClub)} soundEnabled={save.soundEnabled??true} onToggleSound={()=>onUpdateSave?.({...save,soundEnabled:!(save.soundEnabled??true)})} onDone={()=>{}} pressAction={pressDraft?.id===pendingPress.id?(pressDraft.rude?'rude':pressDraft.tone):undefined} conversationMood={pressDraft?.id===pendingPress.id?(pressDraft.tone==='provocar'?'pressured':pressDraft.tone==='confiante'?'confident':'neutral'):undefined} conversation={<div className="dialogue-press">
-            <div className="dialogue-by"><b>{pendingPress.journalistName}</b>
-              <span>{pendingPress.outletName??save.socialAccounts.find(a=>a.id===pendingPress.portalAccountId)?.name??'Imprensa'}</span>
-              <small>{pendingPress.contextLabel.replace(/^🎙️?\s*/,'')}</small>
-            </div>
-            <p className="dialogue-quote">{pendingPress.question}</p>
-            {pressDraft?.id===pendingPress.id?<div aria-live="polite">
-              <blockquote>“{pressReply(pendingPress,pressDraft.tone,pressDraft.rude)}”</blockquote>
-              <div className="dialogue-impact"><span>{getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').gain}</span>
-                <span>{pressDraft.rude?'Gesto obsceno ao vivo · Diretoria −8% · Rival motivado':getPressToneCardInfo(pressDraft.tone,pendingPress.contextKind??'equilibrado').risk}</span>
-              </div>
-              <div className="dialogue-pair">
-                <button onClick={()=>setPressDraft(null)}>Trocar resposta</button>
-                <button className="dialogue-confirm" onClick={()=>{
-                  setPlayedPressIds(prev=>[...prev,pendingPress.id]);
-                  onAnswerPress(pendingPress.id,pressDraft.tone,pressDraft.rude);
-                  setPressDraft(null);
-                }}>Confirmar e encerrar coletiva →</button>
-              </div>
-            </div>:<>
-              <div className="dialogue-options">
-                {(['confiante','humilde','provocar','blindar'] as const).map(tone=>{
-                  const info=getPressToneCardInfo(tone,pendingPress.contextKind??'equilibrado');
-                  return <button key={tone} onClick={()=>setPressDraft({id:pendingPress.id,tone})}>
-                    {info.title.replace(/^[^\p{L}]+/u,'')}{getPressRepeatLevel(save,tone)>0&&<em> · Repetido</em>}
-                    <small>{pressReply(pendingPress,tone)}</small>
-                  </button>;
-                })}
-              </div>
-              <button className="dialogue-risk" onClick={()=>setPressDraft({id:pendingPress.id,tone:'provocar',rude:true})}>
-                Sem filtro · Palavrão e gesto obsceno · Diretoria −8%
-              </button>
-            </>}
-          </div>}/>
-        )}
-        {/* Bancada 3D da Sala de Imprensa */}
-        <div className="col-span-5 bg-[#111929] border border-slate-800 rounded-xl p-2 flex flex-col items-center justify-between min-h-0 overflow-auto">
-          <div className="w-full flex items-center justify-between">
-            <span className="text-[10px] font-black uppercase text-purple-400 flex items-center gap-1">
-              <Mic className="w-3.5 h-3.5" />
-              Sala de Imprensa
-            </span>
-            <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-black animate-pulse">
-              AO VIVO
-            </span>
-          </div>
-
-          <Avatar3D
-            config={save.managerAvatar}
-            clubBrand={clubToBrandInfo(userClub)}
-            mood={pressMood}
-            animation="talk"
-            cameraFocus="bust"
-            scenePreset="press"
-            facingAngle={0.08}
-            interactive={true}
-            showControls={true}
-            use3D={save.use3DAvatars}
-            width={180}
-            height={180}
-          />
-
-          <div className="w-full bg-[#090D16] border border-slate-800 rounded-lg p-2 text-center">
-            <div className="text-xs font-extrabold text-white truncate">{save.managerName}</div>
-            <div className="text-[10px] text-slate-400 truncate">
-              Coletiva Oficial • {userClub.name}
-            </div>
-          </div>
-        </div>
-
-        {/* Perguntas dos Jornalistas */}
-        <div className="col-span-7 bg-[#111929] border border-slate-800 rounded-xl p-2 flex flex-col min-h-0 overflow-hidden">
-          <div className="flex items-center justify-between mb-2.5">
-            <div className="text-xs font-black uppercase text-purple-400 flex items-center gap-1.5">
-              <Mic className="w-4 h-4" />
-              Perguntas da Imprensa & Repercussão no Twitter da Bola
-            </div>
-            <span className="text-[10px] text-slate-400">Toda fala tem bônus E risco — e entra em campo!</span>
-          </div>
-
-          <div className="flex-1 overflow-y-auto space-y-2.5 pr-1">
-            {sortedPress.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                Nenhuma coletiva agendada para esta rodada.
-              </div>
-            ) : (
-              sortedPress.map((pc) => (
-                <div
-                  key={pc.id}
-                  className={`p-3 rounded-xl border ${
-                    pc.answered ? 'bg-[#0B111E]/75 border-slate-800' : 'bg-[#0E162A] border-purple-500/50'
-                  }`}
-                >
-                  <div className="flex items-center justify-between text-[10px] mb-1">
-                    <span className="font-black text-purple-300 uppercase">{pc.contextLabel}</span>
-                    <span className="text-slate-400 text-right">{pc.journalistName}{pc.outletName&&` · ${pc.outletName}`}</span>
-                  </div>
-                  <p className="text-xs text-white font-semibold leading-relaxed">&ldquo;{pc.question}&rdquo;</p>
-
-                  {pc.quote&&<blockquote className="mt-1 text-sky-200">“{pc.quote}”</blockquote>}
-                  {pc.expired ? <p className="text-amber-300">Ignorada / Expirada</p> : pc.answered ? (
-                    <div className="mt-2 space-y-1">
-                      <div className="text-[11px] text-emerald-300 font-bold">
-                        ✅ Respondida no tom &ldquo;{pc.chosenTone}&rdquo; — Manchete publicada no Twitter da Bola!
-                      </div>
-                      {pc.summary && (
-                        <div className="text-[10px] text-slate-300 bg-[#090D16] border border-slate-800 rounded-md px-2 py-1 leading-snug">
-                          {pc.summary}
-                        </div>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <button className="rounded bg-rose-950 p-2 text-xs text-rose-100" onClick={()=>{
-                        if(window.confirm(pressReply(pc,'provocar',true)+' Mostrar o dedo do meio ao vivo? Diretoria −8%.'))onAnswerPress(pc.id,'provocar',true);
-                      }}>Sem filtro · Palavrão e dedo do meio · Diretoria −8%</button>
-                      {pc.contextKind && (
-                        <div
-                          className={`mt-1.5 px-2 py-1 rounded-md border text-[10px] leading-snug ${PRESS_CONTEXT_BADGE[pc.contextKind].cls}`}
-                        >
-                          <strong>{PRESS_CONTEXT_BADGE[pc.contextKind].label}</strong> —{' '}
-                          {PRESS_CONTEXT_BADGE[pc.contextKind].hint}
-                        </div>
-                      )}
-                      <div className="grid grid-cols-2 gap-2 mt-2">
-                        {(
-                          [
-                            ['confiante', 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/40 text-emerald-100'],
-                            ['humilde', 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/40 text-sky-100'],
-                            ['provocar', 'bg-rose-500/15 hover:bg-rose-500/25 border-rose-500/40 text-rose-100'],
-                            ['blindar', 'bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/40 text-purple-100'],
-                          ] as const
-                        ).map(([tone, cls]) => {
-                          const info = getPressToneCardInfo(tone, pc.contextKind ?? 'equilibrado');
-                          const rep = getPressRepeatLevel(save, tone);
-                          return (
-                            <button
-                              key={tone}
-                              onClick={() => onAnswerPress(pc.id, tone)}
-                              className={`p-2 rounded-lg border text-left cursor-pointer transition ${cls}`}
-                            >
-                              <div className="flex items-center justify-between gap-1 text-[11px] font-black">
-                                <span>{info.title}</span>
-                                {rep > 0 && (
-                                  <span className="px-1 rounded bg-amber-400 text-slate-950 text-[8.5px] font-black">
-                                    {rep === 1 ? '⚠️ REPETIDO' : '⚠️ MANJADO'}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[9px] text-emerald-300 mt-0.5 leading-snug">“{pressReply(pc,tone)}”</div>
-                              <div className="text-[9px] text-emerald-300">✅ {info.gain}</div>
-                              <div className="text-[9px] text-rose-300 mt-0.5 leading-snug">⚠️ {info.risk}</div>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </>
-                  )}
-                </div>
-              ))
-            )}
-          </div>
-        </div>
-      </div>
-    );
-  }
+  if(subTab==='coletivas')return <PressRoom save={save} update={onUpdateSave} legacy={onAnswerPress} />;
 
   if (subTab === 'contas') {
     return (

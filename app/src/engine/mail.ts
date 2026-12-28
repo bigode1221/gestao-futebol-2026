@@ -1,3 +1,4 @@
+import {sessionOpen} from './press/model';
 import type {Fixture,GameSave,PlayerInboxMessage} from './types';
 import {importantFixture} from './phase2Finance';
 
@@ -23,7 +24,8 @@ export function collectMail(s:GameSave,next:Fixture|null) {
     const id=m.category+'/'+m.source;
     const old=messages.get(id);
     if(old){
-      if(m.reply && old.reply!==m.reply)messages.set(id,{...old,reply:m.reply});
+      if(m.category==='Imprensa'&&(old.reply!==m.reply||old.body!==m.body))messages.set(id,{...old,from:m.from,body:m.body,reply:m.reply});
+      else if(m.reply && old.reply!==m.reply)messages.set(id,{...old,reply:m.reply});
       return;
     }
     const letter={...m,id,day:m.day??s.currentDateIso,club:m.club??s.userClubId};
@@ -51,8 +53,8 @@ export function collectMail(s:GameSave,next:Fixture|null) {
       facts:[['Partida',date(next.dateIso)],['Rodada',String(next.round)]]});
   }
   for(const m of s.pressConferences){
-    deliver({category:'Imprensa',source:m.id,from:m.journalistName,subject:m.contextLabel||'Coletiva de imprensa',
-      body:m.question,reply:m.quote||m.summary||(m.expired?'Coletiva encerrada':undefined),
+    deliver({category:'Imprensa',source:m.id,day:m.session?.day,from:m.journalistName,subject:m.contextLabel||'Coletiva de imprensa',
+      body:m.session&&!m.session.start?'Convite · '+m.contextLabel:m.question,reply:m.session?.turns.map(t=>t.line).join(' · ')||m.quote||m.summary||(m.expired?'Coletiva encerrada':undefined),
       facts:[['Veículo',m.outletName??s.socialAccounts?.find(a=>a.id===m.portalAccountId)?.name??'Imprensa'],['Rodada',String(m.round)]]});
   }
   for(const b of s.incomingBids??[]){
@@ -86,7 +88,7 @@ export function collectMail(s:GameSave,next:Fixture|null) {
 export function mailPending(s:GameSave,m:Letter){
   if(m.club!==s.userClubId)return false;
   if(m.category==='Vestiário')return s.playerMessages.some(p=>p.id===m.source&&!p.resolved);
-  if(m.category==='Imprensa')return s.pressConferences.some(p=>p.id===m.source&&!p.expired&&!p.answered&&p.round===s.currentRound&&p.seasonYear===s.seasonYear);
+  if(m.category==='Imprensa')return s.pressConferences.some(p=>p.id===m.source&&sessionOpen(s,p));
   if(m.category==='Mercado')return !!s.incomingBids?.some(b=>b.id===m.source);
   return false;
 }

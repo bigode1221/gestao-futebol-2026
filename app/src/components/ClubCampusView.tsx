@@ -1,3 +1,4 @@
+import {CouncilRequest} from './CouncilRequest'
 import { CampusVenue3D } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import type { campusMatchContext, CampusLight } from '../engine/fixtureTime';
@@ -30,7 +31,7 @@ export function buildCampusPreview(club:Club,key:FacilityKey,project:StadiumProj
  return {...club,facilities:{...club.facilities,[key]:{...state,level:state.level+1,upgradingRoundsLeft:0}}};
 }
 import {SpendingPreview} from "./BudgetPanel";
-export const ClubCampusView=React.memo(function ClubCampusView({save,club,pins,onPin,blocked,onUpgrade,onProject,initialNight=false,cash,matchContext}:{save?:import('../engine/types').GameSave;pins?:string[];onPin?:(key:string,title:string)=>void;initialNight?:boolean;cash?:number;matchContext?:ReturnType<typeof campusMatchContext>;club:Club;blocked:boolean;onUpgrade:(key:FacilityKey)=>void;onProject:(key:StadiumProjectKey)=>void}){
+export const ClubCampusView=React.memo(function ClubCampusView({save,update,club,pins,onPin,blocked,onUpgrade,onProject,initialNight=false,cash,matchContext}:{save?:import('../engine/types').GameSave;update?:(s:import('../engine/types').GameSave)=>void;pins?:string[];onPin?:(key:string,title:string)=>void;initialNight?:boolean;cash?:number;matchContext?:ReturnType<typeof campusMatchContext>;club:Club;blocked:boolean;onUpgrade:(key:FacilityKey)=>void;onProject:(key:StadiumProjectKey)=>void}){
  const [selected,setSelected]=useState<FacilityKey|null>(null),[project,setProject]=useState<StadiumProjectKey|'general'>('general');
  const [preview,setPreview]=useState(false),[confirm,setConfirm]=useState(false),[expanded,setExpanded]=useState(false);
  const [threeD,setThreeD]=useState(true),[failed3D,setFailed3D]=useState(false);
@@ -94,6 +95,7 @@ export const ClubCampusView=React.memo(function ClubCampusView({save,club,pins,o
      {selected==='stadium'?<div className="cg-project-picker"><button type="button" className="cg-icon" aria-label="Projeto anterior" disabled={projectIndex===0} onClick={()=>setChoice(CHOICES[projectIndex-1])}><ArrowLeft size={16}/></button><select aria-label="Projeto do estádio" value={project} onChange={e=>setChoice(e.target.value as StadiumProjectKey|'general')}>{CHOICES.map(k=><option key={k} value={k}>{k==='general'?'Modernização geral':PROJECTS[k].name}</option>)}</select><button type="button" className="cg-icon" aria-label="Próximo projeto" disabled={projectIndex===CHOICES.length-1} onClick={()=>setChoice(CHOICES[projectIndex+1])}><ArrowRight size={16}/></button></div>:<strong className="cg-project-name">{level<max?`Nível ${level} → ${level+1}`:'Estrutura concluída'}</strong>}
      {specific&&<p className="cg-effect">Etapa {level}/{max} · {desc}</p>}
      {level<max&&<div className="cg-project-cost"><div><small>INVESTIMENTO</small><strong>{money(cost)}</strong></div><div><small>PRAZO</small><strong>{rounds} rod.</strong></div></div>}
+     {update&&save&&level<max&&!remaining&&<CouncilRequest key={track} save={save} project={specific||selected} update={update}/>}
      {reason&&<p className="cg-status" role="status">{reason}</p>}
      {remaining>0&&rounds>0&&<div className="cg-progress">
        <span>Andamento <b>{Math.round(Math.max(0,1-remaining/rounds)*100)}%</b></span>

@@ -1,3 +1,5 @@
+import {schedulePress,expireSessions} from './press/session'
+import {evaluateWorkAtGates,matchNews,updateSources} from './press/events'
 import {afterClubGame,clearIssue,planStaff,planRivals,worldEdition,closeYear} from './clubLife';
 import {recordMatchPage} from './diary';
 import {rememberMoment} from './moments';
@@ -11,7 +13,6 @@ import { emptyPlayerActions } from './spatialMatch';
 import { addDays as addDaysIso, calendarDays, canBeSelected, advancePreparation, diagnose, playedMinutes, trainRole } from './clubWeek';
 import { createSeededRng } from './playChain';
 import { ensureAcademyShirtNumbers, ensureClubShirtNumbers } from './shirtNumbers';
-import { rememberPressQuestion } from './pressBank';
 import { suspended, finalRating, settleDiscipline, playedIds, extraAttributes } from './phase2Match';
 import { advanceFinanceCalendar, settleBonus, ticketEconomics, gameType, recordMoney, trimLedger } from './phase2Finance';
 import { advanceScouts, contractMonths, renewBatch } from './phase2Market';
@@ -58,7 +59,6 @@ import {
   generateClubOffers,
   schedulePlayerRequest,
   deliverPlayerRequest,
-  generatePressConference,
   getBargainingPower,
   getDefaultSeasonObjective,
 } from './careerEvents';
@@ -576,8 +576,10 @@ export function getNextUserFixture(save: GameSave): Fixture | null {
 /** Uma coletiva por partida, inclusive Copa e liga na mesma rodada. */
 export function expireOldPress(save:GameSave){
   const fixture=getNextUserFixture(save);
+  expireSessions(save,fixture);
   let kept=false;
   for(const p of save.pressConferences){
+    if(p.session)continue;
     if(p.chosenTone){p.answered=true;delete p.expired;continue;}
     if(p.answered)continue;
     if(!kept && fixture && !p.expired && p.round===save.currentRound &&
@@ -588,16 +590,9 @@ export function expireOldPress(save:GameSave){
     } else {p.expired=true;p.answered=true;}
   }
 }
-function queueNextPress(save:GameSave){
-  expireOldPress(save);
-  const club=save.clubs.find(c=>c.id===save.userClubId),fixture=getNextUserFixture(save);
-  if(!club||!fixture)return;
-  const oppId = fixture.homeClubId===club.id?fixture.awayClubId:fixture.homeClubId;
-  const opponent=save.clubs.find(c=>c.id===oppId) ?? resolveContinentalClub(save, oppId) ?? null;
-  const pc=generatePressConference(save,club,opponent,Boolean(fixture.isDerby));
-  const prior=save.life?.press.find(x=>x.club===club.id&&x.rival===oppId&&!x.answered);
-  if(prior&&pc)pc.question='Na última vez contra '+opponent?.shortName+', a manchete foi “'+prior.title+'”. '+pc.question;
-  if(pc){save.pressConferences=[pc,...save.pressConferences].slice(0,10);rememberPressQuestion(save,pc.questionId);}
+function queueNextPress(save:GameSave,played?:Fixture){
+  expireOldPress(save)
+  schedulePress(save,getNextUserFixture(save),played)
 }
 
 // Processa a Copa na data real, inclusive quando só restam clubes da IA.
@@ -698,6 +693,8 @@ export function advanceBreak(save:GameSave){
     updateBids(s);
     if(s.incomingBids?.length&&!pending)break;
   }
+  updateSources(s);
+  expireSessions(s,null);
   collectMail(s,null);
   return s;
 }
@@ -709,6 +706,8 @@ export function advanceCareerToDate(save: GameSave, dateIso: string): GameSave {
   const target = dateIso < fixture.dateIso ? dateIso : fixture.dateIso;
   if (target <= save.currentDateIso) return save;
   const next = advanceClock(structuredClone(save), target, fixture, true);
+  updateSources(next);
+  expireSessions(next,fixture);
   next.financeHistory = trimLedger(next);
   next.updatedAt = new Date().toISOString();
   return next;
@@ -879,6 +878,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
   }
 
   if (userClub && userFixtureCompleted) {
+    evaluateWorkAtGates(nextSave,userFixtureCompleted);
     const isUserHome = userFixtureCompleted.homeClubId === userClub.id;
     const oppId = isUserHome ? userFixtureCompleted.awayClubId : userFixtureCompleted.homeClubId;
     const opponent = nextSave.clubs.find(c => c.id === oppId) ?? resolveContinentalClub(nextSave, oppId) ?? undefined;
@@ -968,7 +968,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
       if(userClub.budgetMillions<0)recordConfidence(nextSave,`deficit-${nextSave.seasonYear}-${round}`,'Caixa deficitário após folha e manutenção',-3,0);
       const beforeSeats=stadiumCapacity(userClub),beforeLevel=userClub.facilities.stadium.level;
       const completedCampus=advanceCampusProjects(userClub);
-      for(const name of completedCampus) nextSave.socialPosts.unshift({id:`campus-complete-${nextSave.seasonYear}-${round}-${name}`,accountId:'acc-globobola',dateLabel:`Rodada ${round}`,headline:`OBRA CONCLUÍDA: ${name}`,body:`${userClub.name} inaugurou a nova etapa do complexo.`,hashtags:['#Infraestrutura'],likes:420,reposts:28,replies:12});
+      for(const name of completedCampus) nextSave.socialPosts.unshift({id:`campus-complete-${nextSave.seasonYear}-${round}-${name}`,accountId:'acc-globobola',dateLabel:`Rodada ${round}`,headline:`OBRA CONCLUÍDA: ${name}`,body:`${userClub.name} concluiu a obra. Falta a primeira utilização.`,hashtags:['#Infraestrutura'],likes:420,reposts:28,replies:12});
       // Avançar obras em andamento
       for (const def of FACILITY_LIST) {
         const st = userClub.facilities[def.key];
@@ -1001,6 +1001,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
     evaluatePlayerPromisesPostMatch(nextSave, userClub, starterIdsPlayed, eligible, original.id);
     // Conversas privadas ficam no diário do técnico.
     recordMatchPage(nextSave,userFixtureCompleted,userLiveMatch,userClub,opponent,save);
+    matchNews(nextSave,userFixtureCompleted,userLiveMatch,starterIdsPlayed,eligible);
 
     // 3. Atualizar Confiança da Diretoria (%) & Torcida (%)
     if(opponent)matchConfidence(nextSave,userClub,opponent,userLiveMatch,won,draw,Boolean(userFixtureCompleted.isDerby));
@@ -1181,8 +1182,9 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
 
   if(original.competition==='league')planRivals(nextSave);
   worldEdition(nextSave,original);
-  queueNextPress(nextSave);
   advanceScouts(nextSave);
+  updateSources(nextSave);
+  queueNextPress(nextSave,userFixtureCompleted??undefined);
   if (save.currentRound !== nextSave.currentRound) reinforceRivals(nextSave);
   const managerClub=nextSave.clubs.find(c=>c.id===nextSave.userClubId);
   let result=nextSave;

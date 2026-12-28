@@ -1,6 +1,10 @@
-# Gestão de Futebol 26 · Web e Android 0.32.0
+# Gestão de Futebol 26 · Web e Android 0.33.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.32.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.33.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.33.0**, entre em **Social → Coletivas**. Confira a súmula em **Consultar**, peça a fonte ao repórter e escolha o que vai dizer. O arquivo guarda as declarações e as retratações. Em **Ensaiar**, teste seis histórias com 36 desfechos sem alterar sua carreira.
+
+No intervalo da partida ao vivo, abra **Vestiário**. Converse com o grupo ou chame um atleta em particular. Em **Bastidores** da sala de imprensa, acompanhe relatos, compromissos, sondagens de mercado e projetos de obra. Em **Ajustes**, escolha o ritmo das entrevistas, o tamanho do texto e a intensidade da sátira.
 
 Na **0.32.0**, o atacante procura o canto livre e só abre mão de uma chance clara por uma oportunidade melhor. A câmera 3D mostra o apoio, o contato com a bola e o movimento da perna depois do chute. A torcida está sem som por enquanto. Os apitos continuam disponíveis em **Som**. [Veja os resultados dos testes](PLANO_ATACANTES_NA_AREA.md).
 

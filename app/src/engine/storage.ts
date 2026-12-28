@@ -1,3 +1,5 @@
+import {desk} from './press/model';
+import {schedulePress} from './press/session';
 import {careerKey} from './careerKeys';
 import { ensureFootProfile } from './roles';
 import { initializeAcademy } from './database';
@@ -187,6 +189,7 @@ export function migrateSave(raw: GameSave): GameSave {
   }
   delete save.ctVisits;
   if(!Array.isArray(save.mailbox))save.mailbox=[];
+  if(!save.newsroom){desk(save);schedulePress(save,getNextUserFixture(save))}
   collectMail(save,getNextUserFixture(save));
   save.schemaVersion = 11;
   return save;
