@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web e Android 0.33.0
+# Gestão de Futebol 26 · Web e Android 0.34.0
 
-[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.33.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+[Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.34.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.34.0**, abra **Clube → Infraestrutura** para visitar o estádio e o centro de treinamento em 3D. Em **Estádio**, escolha a arquibancada e toque em **Ver evolução** para conferir os novos lugares antes de confirmar o investimento. Ative **4K** nos aparelhos compatíveis. Use a câmera para ocultar os menus e toque na imagem para voltar.
 
 Na **0.33.0**, entre em **Social → Coletivas**. Confira a súmula em **Consultar**, peça a fonte ao repórter e escolha o que vai dizer. O arquivo guarda as declarações e as retratações. Em **Ensaiar**, teste seis histórias com 36 desfechos sem alterar sua carreira.
 

@@ -1,3 +1,7 @@
+import {accents} from './details'
+import {gardens} from './gardens'
+import {academy} from './training'
+import {arena,type Stand} from './arena'
 import { drawGoalNets, goalCanopy } from './net';
 import { pressCrew } from './touchline';
 import { banners, fans } from './supporters';
@@ -303,9 +307,11 @@ function officials(mesh:Mesh,light:CampusLight){
   for(let i=0;i<4;i++)mesh.box(-4+i*2.65,.51,35.3,.13,1.65,.2,p.roof);
   mesh.box(-5.28,2.62,35.25,10.56,.24,3.65,p.roof);
 }
-function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
+function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight,classic:boolean){
+  if(!classic){academy(mesh,plan,light);gardens(mesh,plan,light);accents(mesh,plan);}
   const p=palette(light), accent=color(plan.primary);
   for(const lot of signs){
+    if(!classic&&lot.key==="training")continue;
     const level=plan.facilities[lot.key].level,h=buildingHeight(level),w=lot.w,d=lot.d,x=lot.at[0]-w/2,z=lot.at[2]-d/2;
     const c=color(lot.accent);
     mesh.flat(x-3,z-3,w+6,d+7,.075,p.pavement);
@@ -316,7 +322,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
     const steel=color('#384d61');
     const gym=lot.key==='gym',medical=lot.key==='hospital',garden=lot.key==='psychology';
     const tech=lot.key==='scoutingLab',academy=lot.key==='youthAcademy';
-    const facade=medical?white:gym?steel:garden?wood:tech?color('#355268'):academy?color('#c97b56'):p.concrete;
+    const facade=medical?white:gym?steel:garden?wood:tech?color('#355268'):academy?color(classic?'#c97b56':'#bb7451'):p.concrete;
     mesh.flat(x+1.4,z+1.4,w+1.3,d+1.4,.082,tint(p.pavement,.69));
     mesh.box(x,0,z,w,h,d,facade);
     mesh.box(x-.55,h,z-.55,w+1.1,.45,d+1.1,steel,garden?color('#62894b'):tech?steel:white);
@@ -367,7 +373,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
     }else if(academy){
       for(let i=0;i<3;i++){
         const a=x+i*w/3,b=a+w/3;
-        mesh.quad([a,roofY,z],[a,roofY,front],[b,roofY+3,front],[b,roofY+3,z],tint(c,1.17));
+        mesh.quad([a,roofY,z],[a,roofY,front],[b,roofY+3,front],[b,roofY+3,z],classic?tint(c,1.17):color("#c8d2cf"));
         mesh.box(b-.2,roofY,z,.2,3,d,glass);
         mesh.triangle([a,roofY,front],[b,roofY,front],[b,roofY+3,front],white);
       }
@@ -377,7 +383,7 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
         mesh.quad([a,roofY+1,b],[a,roofY+.1,b+5],[a+6.6,roofY+.1,b+5],[a+6.6,roofY+1,b],color('#345679'));
       }
     }
-    if(lot.key==='training'||lot.key==='youthAcademy'){
+    if(classic&&(lot.key==='training'||lot.key==='youthAcademy')){
       stripes(mesh,x,z-16,w,13,light,0,.07);
       line(mesh,x+w*.5,z-16,.12,13,.098);
       line(mesh,x,z-16,w,.12,.098);
@@ -398,20 +404,59 @@ function campusBuildings(mesh:Mesh,plan:VenuePlan,light:CampusLight){
   }
 }
 
-export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false) {
-  const mesh=new Mesh(), p=palette(light), c=color(plan.primary);
-  cityScenery(mesh,plan.id,light);
+// Guarda blocos compactos enquanto constrói o complexo. Evita um único
+// array de milhões de doubles e suas realocações no WebView.
+class CampusMesh extends Mesh {
+  private blocks:Float32Array[]=[];
+  override triangle(a:V3,b:V3,c:V3,rgb:RGB,unlit=false){
+    super.triangle(a,b,c,rgb,unlit);
+    if(this.vertices.length>=65536){
+      this.blocks.push(super.floats());
+      this.vertices.length=0;
+    }
+  }
+  override floats(){
+    const data=new Float32Array(this.blocks.reduce((n,b)=>n+b.length,this.vertices.length));
+    let offset=0;
+    for(const b of this.blocks){data.set(b,offset);offset+=b.length;}
+    data.set(this.vertices,offset);
+    return data;
+  }
+}
+
+export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, campus?:{ghost?:Stand}) {
+  const mesh=campus?new CampusMesh():new Mesh(), p=palette(light), c=color(plan.primary);
+  cityScenery(mesh,plan.id,light,!!campus);
+  if(campus){
+    for(let i=0;i<48;i++){
+      const at=(j:number,h:number):V3=>[430*Math.cos(j*Math.PI/24),h,430*Math.sin(j*Math.PI/24)]
+      mesh.quad(at(i,-6),at(i+1,-6),at(i+1,290),at(i,290),[0,2,0],true)
+    }
+  }
   mesh.flat(-84,-67,168,134,-.035,p.pavement);
   mesh.flat(-57,-37.5,114,75,.008,tint(p.ground,1.11));
   mesh.flat(72,-61,5,124,.001,tint(p.concrete,.81));
-  mesh.flat(76,-62,97,5,.01,p.pavement);
+  mesh.flat(76,campus?-59:-62,97,campus?2:5,.01,p.pavement);
   mesh.flat(77,11,97,5,.011,p.pavement);
   field(mesh,plan,light,live);
-  grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
+  if(!campus)grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
+  else {
+    arena(mesh,plan,light,campus.ghost,clamp(occupancy,0,100));
+    const sites = {north:[-25,-63],south:[-31,60],east:[76,18],west:[-82,-17]} as const;
+    for(const key of sectors){
+      const job=plan.projects[key];
+      if(job.remaining){
+        const [x,z]=sites[key];
+        site(mesh,x,z,job.progress,key==='north'||key==='south'?0:Math.PI/2);
+      }
+    }
+    const training=plan.facilities.training;
+    if(training.remaining)site(mesh,119,-52,training.progress,Math.PI);
+  }
   if(live&&occupancy>0)banners(mesh);
   officials(mesh,light);
   if(live)pressCrew(mesh);
-  for(const [sx,sz] of corners){
+  if(!campus||plan.projects.lighting.level||plan.facilities.stadium.level<3)for(const [sx,sz] of corners){
     const radius=(14+(5+plan.facilities.stadium.level*2+3)*.91)*Math.SQRT1_2;
     const x=sx*(48+radius),z=sz*(29+radius);
     const height=13+plan.facilities.stadium.level*1.3+plan.projects.lighting.level*3.6;
@@ -437,7 +482,7 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
   for(const [key,x,z] of works)if(projects[key].remaining)site(mesh,x,z,projects[key].progress);
   if(plan.facilities.stadium.remaining)site(mesh,-58,55,plan.facilities.stadium.progress);
   landscaping(mesh,plan,light);
-  campusBuildings(mesh,plan,light);
+  campusBuildings(mesh,plan,light,!campus);
   for(let i=0;i<4;i++){
     const x=-36+i*24,z=58;
     mesh.beam([x,0,z],[x,6,z],.12,p.rail);

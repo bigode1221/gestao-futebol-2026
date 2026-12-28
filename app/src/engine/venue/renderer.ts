@@ -1,3 +1,5 @@
+import {ambience,surfaceNoise} from './ambience'
+import {campusSun,sunShader} from './sun';
 import type { CampusLight } from '../fixtureTime';
 import { lighting } from './shadows';
 import { createCrowd, CrowdSelection, frontSeats } from './crowd';
@@ -65,6 +67,9 @@ uniform vec3 uSky;
 uniform float uExposure;
 uniform sampler2D uShadows, uGrass;
 uniform vec3 uShadowMap;
+#ifdef CAMPUS
+${sunShader}
+#endif
 void main() {
   // As sombras móveis usam UV local e opacidade no lugar da cor.
   if(vColor.g < 0.){
@@ -122,8 +127,14 @@ void main() {
     }
     rgb*=1.-mix(.32,.14,night)*shade;
   }
-  float fog = smoothstep(170.0, 535.0, vDepth) * 0.73;
-  gl_FragColor = vec4(mix(rgb * uExposure, uSky, fog), 1.0);
+  #ifdef CAMPUS
+  if(vColor.r>=0.){
+    gl_FragColor=vec4(grade(rgb,vWorld,night),1.);
+    return;
+  }
+  #endif
+  float fog=smoothstep(170.0,535.0,vDepth)*.73;
+  gl_FragColor = vec4(mix(rgb * uExposure, uSky,fog), 1.0);
 }`;
 
 // Projeta a geometria estática no chão uma vez, sem passe extra por frame.
@@ -215,13 +226,23 @@ function link(gl:WebGLRenderingContext,vertexSource:string,fragmentSource:string
   }
 }
 
-export function createVenueRenderer(canvas:HTMLCanvasElement) {
+export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false) {
   const opts:WebGLContextAttributes={ alpha:false, antialias:true, depth:true, stencil:false, preserveDrawingBuffer:false, powerPreference:'low-power' };
   const gl=(canvas.getContext('webgl',opts)
     ?? canvas.getContext('webgl',{ alpha:false, antialias:false, depth:true, stencil:false, preserveDrawingBuffer:false })
     ?? canvas.getContext('experimental-webgl',opts)) as WebGLRenderingContext|null;
   if(!gl) throw new Error('WebGL indisponível');
-  const program=link(gl,VERTEX,FRAGMENT);
+  const campus=canvas.dataset.cameraFocus!==undefined;
+  const derivatives=campus&&gl.getExtension('OES_standard_derivatives');
+  const defines=(derivatives?'#extension GL_OES_standard_derivatives : enable\n#define NORMALS 1\n':'')+(campus?'#define CAMPUS 1\n':'');
+  const program=link(gl,VERTEX,defines+FRAGMENT);
+  const sun=campus?campusSun(gl,program,link,ultra):null;
+  const occlusion=sun?ambience(gl,program,link):null;
+  const noise=sun?surfaceNoise(gl,program):null;
+  const viewPos=gl.getUniformLocation(program,'uEye');
+  const maxDimension=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
+  const driver=campus&&gl.getExtension('WEBGL_debug_renderer_info');
+  const animatedCity=!!driver&&!/swiftshader|llvmpipe|software/i.test(gl.getParameter(driver.UNMASKED_RENDERER_WEBGL));
   let players:ReturnType<typeof createAthletes>|undefined;
   let crowd:ReturnType<typeof createCrowd>|undefined,selection:CrowdSelection|undefined;
   const fanDepth=gl.getUniformLocation(program,'uFanDepth');
@@ -273,7 +294,8 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
     }
   }
   return {
-    draw(view:Frustum,geometry:Float32Array,frame:Float32Array|ActorFrame|null,atmosphere:RGB,expose:number,seconds=0,reaction=0,home='#be2738',away='#2863ab',height=390,light:CampusLight='day'){
+    maxDimension,animatedCity,
+    draw(view:Frustum,geometry:Float32Array,frame:Float32Array|ActorFrame|null,atmosphere:RGB,expose:number,seconds=0,reaction=0,home='#be2738',away='#2863ab',height=390,light:CampusLight='day',eye:RGB=[0,0,0]){
       const matrix=view.matrix;
       gl.useProgram(program);
       gl.enableVertexAttribArray(position);
@@ -295,9 +317,15 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
         const partition=partitionWorld(geometry);
         sectors=partition.sectors;
         gl.bufferData(gl.ARRAY_BUFFER,partition.data,gl.STATIC_DRAW);
-        const {mask,scale,ox,oz}=shadowMask(geometry,light,!!frame&&'athletes' in frame);
-        gl.uniform3f(shadowMap,ox/mask.width,oz/mask.height,scale/mask.width);
-        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
+        if(sun){
+          bind(world);
+          sun.bake(partition.data.length/6,light);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+        }else{
+          const {mask,scale,ox,oz}=shadowMask(geometry,light,!!frame&&'athletes' in frame);
+          gl.uniform3f(shadowMap,ox/mask.width,oz/mask.height,scale/mask.width);
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,mask);
+        }
         gl.generateMipmap(gl.TEXTURE_2D);
         const seats=frontSeats(geometry);
         selection=undefined;
@@ -310,6 +338,11 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
           }
         }
         identity=geometry;
+      }
+      if(occlusion){
+        bind(world)
+        occlusion.draw(matrix,()=>drawVisible(sectors,view,(first,count)=>gl.drawArrays(gl.TRIANGLES,first,count)))
+        gl.uniform3f(viewPos,...eye)
       }
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clearColor(...atmosphere,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -339,7 +372,7 @@ export function createVenueRenderer(canvas:HTMLCanvasElement) {
     },
     dispose(){
       try{
-        crowd?.dispose();players?.dispose();
+        occlusion?.dispose();gl.deleteTexture(noise);sun?.dispose();crowd?.dispose();players?.dispose();
         gl.deleteTexture(grass);gl.deleteTexture(fans);gl.deleteTexture(shadows);gl.deleteBuffer(world);gl.deleteBuffer(actors);gl.deleteProgram(program);
         // Em uma remontagem de efeitos o React pode reutilizar o mesmo canvas.
         if(!canvas.isConnected)gl.getExtension('WEBGL_lose_context')?.loseContext();

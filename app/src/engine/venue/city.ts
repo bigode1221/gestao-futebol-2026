@@ -144,7 +144,7 @@ function block(m:Mesh,x:number,z:number,w:number,d:number,h:number,kind:number,l
   }
 }
 
-export function cityScenery(m:Mesh,clubId:string,light:CampusLight) {
+export function cityScenery(m:Mesh,clubId:string,light:CampusLight,campus=false) {
   const random=rand(seedOf(clubId));
   const ground=light==='night'?color('#243b36'):light==='dusk'?color('#536747'):color('#789364');
   m.flat(-900,-900,1800,1800,-.23,ground);
@@ -175,6 +175,7 @@ export function cityScenery(m:Mesh,clubId:string,light:CampusLight) {
       const cx=x+5+random()*(w-10),cz=z+5+random()*(d-10);
       for(let k=0;k<2;k++){
         if(z>0 && cz>92 && ((cx>-81&&cx< -43)||(cx>100&&cx<187)))continue;
+        if(campus && cx>71 && cx<171)continue;
         const angle=k*2.1+random();
         plant(cx+4*Math.cos(angle),cz+4*Math.sin(angle),.8+random()*1.04);
       }

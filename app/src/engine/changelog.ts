@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.34.0',date:'2026-12-28',title:'O complexo do clube em 3D',changes:[
+    'Em Clube → Infraestrutura, visite o estádio, os campos de treino e as instalações do clube com novas coberturas, jardins, sombras e reflexos.',
+    'Escolha uma arquibancada e toque em Ver evolução para conferir os novos lugares em destaque antes de aprovar a obra.',
+    'Use a câmera para esconder os menus. Toque na imagem para voltar. A opção 4K aumenta a resolução em aparelhos compatíveis.'
+  ]},
   {version:'0.33.0',date:'2026-12-28',title:'A sala de imprensa',changes:[
     'Em Social → Coletivas, confira a súmula, responda às réplicas e acompanhe promessas, manchetes e pedidos de retratação. Cada repórter tem sua especialidade.',
     'Fale com o elenco no intervalo. Uma conversa pode ficar no vestiário, render um relato ou vazar pela metade.',

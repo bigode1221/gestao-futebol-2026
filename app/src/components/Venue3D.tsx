@@ -1,3 +1,5 @@
+import {sides,type Stand} from '../engine/venue/arena'
+import type {StadiumProjectKey} from '../engine/clubCampus'
 import { drawMatchBall } from '../engine/venue/ball';
 import { crowdResponse, broadcastCamera, type Tracking, type MatchView } from '../engine/venue/broadcast';
 import { coaches } from '../engine/venue/touchline';
@@ -18,11 +20,17 @@ type Label = { key:string; at:V3; text:string; detail?:string; tone?:string; sel
 type Frame = { eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; actors?:(frustum:Frustum)=>ActorFrame; ball?:V3; trail?:V3; cheer?:number; home?:string; away?:string };
 type Dimensions = { width:number; height:number; ambientTime:number; time:number };
 type ViewportProps = {
-  label:string; cameraFocus?:string; light:CampusLight; world:Float32Array; revision:unknown; ambient?:boolean; clock?:React.RefObject<PitchPlayback|null>;
+  label:string; cameraFocus?:string; ultra?:boolean; light:CampusLight; world:Float32Array; revision:unknown; ambient?:boolean; clock?:React.RefObject<PitchPlayback|null>;
   frame:(dimensions:Dimensions)=>Frame; onSelect?:(id:string)=>void; onUnavailable:()=>void;
 };
 const sky = {day:'#b3cbc7', dusk:'#978d95', night:'#1c3041'};
-const DPR_LIMIT=1.35;
+// A partida conserva o orçamento de pixels da transmissão. Na gestão,
+// o botão 4K considera o lado maior e a memória disponível no WebGL.
+function campusScale(w:number,h:number,ultra:boolean,limit:number){
+  const long=Math.max(w,h),short=Math.min(w,h);
+  const desired=ultra?Math.min(3840/long,2160/short):Math.min(Math.max(1,window.devicePixelRatio||1),1920/long,1080/short);
+  return Math.min(desired,limit/long);
+}
 
 function VenueViewport(props:ViewportProps){
   const canvas=useRef<HTMLCanvasElement>(null), overlay=useRef<HTMLCanvasElement>(null);
@@ -34,14 +42,15 @@ function VenueViewport(props:ViewportProps){
     const labels=ink.getContext('2d');
     if(!labels){latest.current.onUnavailable();return;}
     let renderer:ReturnType<typeof createVenueRenderer>;
-    try{renderer=createVenueRenderer(el);}catch{latest.current.onUnavailable();return;}
+    try{renderer=createVenueRenderer(el,props.ultra);}catch(e){console.error(e);latest.current.onUnavailable();return;}
     let raf=0,dirty=true,failed=false,then=-100,scaling=1,width=1,height=1,lastRevision:unknown,lastClock=-1,lastFrames:PitchPlayback['frames']|undefined;
     const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
-    let ambience=0;
+    let ambience=0,slowFrames=0;
     const size=()=>{
       const box=el.getBoundingClientRect();
-      scaling=Math.min(DPR_LIMIT,window.devicePixelRatio||1);
       width=Math.max(1,box.width);height=Math.max(1,box.height);
+      scaling=props.clock?Math.min(1.35,window.devicePixelRatio||1):campusScale(width,height,!!props.ultra,renderer.maxDimension);
+      if(el.width===Math.round(width*scaling)&&el.height===Math.round(height*scaling)&&ink.width===el.width&&ink.height===el.height&&!dirty)return;
       el.width=ink.width=Math.round(width*scaling);
       el.height=ink.height=Math.round(height*scaling);
       dirty=true;
@@ -56,15 +65,18 @@ function VenueViewport(props:ViewportProps){
       if(failed)return;
       raf=requestAnimationFrame(draw);
       const p=latest.current,cursor=p.clock?.current?.cursor??0,frames=p.clock?.current?.frames;
-      const animate=!!p.ambient&&!reduce.matches;
-      if(document.hidden||now-then<(p.clock?30:80)||(!animate&&!dirty&&lastRevision===p.revision&&lastClock===cursor&&lastFrames===frames))return;
+      // Quando a GPU fica ocupada, preserve o acesso aos controles e reduza
+      // o movimento de fundo. A transmissão segue o relógio da partida.
+      if(!p.clock&&now-then>260&&then>0&&now-then<3000)slowFrames++;
+      const animate=!!p.ambient&&!reduce.matches&&(!!p.clock||(renderer.animatedCity&&slowFrames<3));
+      if(document.hidden||now-then<(p.clock?30:120)||(!animate&&!dirty&&lastRevision===p.revision&&lastClock===cursor&&lastFrames===frames))return;
       if(animate)ambience+=Math.min(90,Math.max(0,now-then))/1000;
       then=now;dirty=false;lastRevision=p.revision;lastClock=cursor;lastFrames=frames;
       try{
         const scene=p.frame({width,height,ambientTime:ambience,time:now/1000});
         const matrix=cameraMatrix(scene.eye,scene.target,width/height,scene.fov);
         const frustum=new Frustum(matrix);
-        renderer.draw(frustum,p.world,scene.actors?.(frustum)??scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away,height,p.light);
+        renderer.draw(frustum,p.world,scene.actors?.(frustum)??scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away,height,p.light,scene.eye);
         labels.setTransform(scaling,0,0,scaling,0,0);
         labels.clearRect(0,0,width,height);
         if(scene.ball)drawMatchBall(labels,matrix,scene.ball,width,height,scene.fov,reduce.matches?undefined:scene.trail);
@@ -92,12 +104,15 @@ function VenueViewport(props:ViewportProps){
             if(marker.select)nextHits.push({key:marker.key,x:marker.x,y:marker.y});
             continue;
           }
-          labels.font='700 10px system-ui';
-          const span=Math.max(labels.measureText(marker.text).width, marker.detail?44:0)+12;
-          const h=marker.detail?27:16;
+          // Em telas baixas, a barra de instalações já mostra o nível de cada prédio.
+          const compact=p.cameraFocus!==undefined&&height<350;
+          const detail=compact?undefined:marker.detail;
+          labels.font=compact?'750 10px system-ui':'750 12px system-ui';
+          const span=Math.max(labels.measureText(marker.text).width, detail?48:0)+(compact?12:18);
+          const h=detail?33:compact?18:16;
           const x=Math.min(width-span/2-1,Math.max(span/2+1,marker.x));
-          const options=marker.detail?[0,-30,30,-51,51]:[0,-17,17,-34];
-          const topLimit=marker.detail?32:0,bottomLimit=marker.detail?39:0;
+          const options=compact?[0,-22,22,-44,44,-66,66]:detail?[0,-30,30,-51,51]:[0,-17,17,-34];
+          const topLimit=compact?6:detail?32:0,bottomLimit=marker.detail?39:0;
           const y=options.map(offset=>marker.y+offset).find(trial=>{
             const top=trial-h/2,bottom=trial+h/2;
             return top>=topLimit&&bottom<=height-bottomLimit&&!occupied.some(rect=>
@@ -120,11 +135,11 @@ function VenueViewport(props:ViewportProps){
           else labels.rect(x-span/2,y-h/2,span,h);
           labels.fill();
           labels.strokeStyle=marker.tone??'#6d9899';labels.lineWidth=.8;labels.stroke();
-          labels.fillStyle='#fff';labels.fillText(marker.text,x,y-(marker.detail?5:0));
-          if(marker.detail){labels.font='600 9px system-ui';labels.fillStyle=marker.tone??'#c8e4e2';labels.fillText(marker.detail,x,y+6);}
+          labels.fillStyle='#fff';labels.fillText(marker.text,x,y-(detail?6:0));
+          if(detail){labels.font='600 10px system-ui';labels.fillStyle=marker.tone??'#c8e4e2';labels.fillText(detail,x,y+7);}
         }
         hits.current=nextHits;
-      }catch{
+      }catch(e){console.error(e);
         failed=true;
         cancelAnimationFrame(raf);
         latest.current.onUnavailable();
@@ -132,7 +147,7 @@ function VenueViewport(props:ViewportProps){
     };
     raf=requestAnimationFrame(draw);
     return()=>{cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('resize',size);el.removeEventListener('webglcontextlost',lost);renderer.dispose();};
-  },[]);
+  },[props.ultra]);
   return <>
     <canvas ref={canvas} className="venue3d-world" aria-label={props.label} data-camera-focus={props.cameraFocus}
       onClick={props.onSelect?event=>{
@@ -149,29 +164,59 @@ function VenueViewport(props:ViewportProps){
   </>;
 }
 
-export function CampusVenue3D({plan,light,matchday,angle,zoom,selected,onSelect,onUnavailable}:{
-  plan:VenuePlan;light:CampusLight;matchday:boolean;angle:number;zoom:number;selected:FacilityKey|null;
+export function CampusVenue3D({ultra=false,photo=false,project,preview,plan,light,matchday,angle,zoom,selected,onSelect,onUnavailable}:{
+  ultra?:boolean;photo?:boolean;project?:StadiumProjectKey|null;preview?:boolean;plan:VenuePlan;light:CampusLight;matchday:boolean;angle:number;zoom:number;selected:FacilityKey|null;
   onSelect:(id:FacilityKey)=>void;onUnavailable:()=>void;
 }){
-  const world=useMemo(()=>{try{return venueMesh(plan,light,matchday?72:0);}catch{return null;}},[plan,light,matchday]);
+  const side=sides.indexOf(project as Stand)
+  const ghost=preview&&side>=0?sides[side]:undefined
+  const world=useMemo(()=>{try{return venueMesh(plan,light,matchday?72:0,false,{ghost});}catch(e){console.error(e);return null;}},[plan,light,matchday,ghost]);
   const points=useMemo(()=>venuePoints(plan),[plan]);
   useEffect(()=>{if(!world)onUnavailable();},[world,onUnavailable]);
   if(!world)return null;
-  return <VenueViewport label="Complexo esportivo em 3D" cameraFocus={selected??'overview'} light={light} world={world} ambient
-    revision={`${plan.id}/${world.length}/${light}/${matchday}/${angle}/${zoom}/${selected}/${JSON.stringify(plan)}`}
+  return <VenueViewport key={ultra?"4k":"auto"} label="Complexo esportivo em 3D" cameraFocus={selected??'overview'} light={light} world={world} ultra={ultra} ambient={!ultra&&!photo&&!selected}
+    revision={`${plan.id}/${world.length}/${light}/${matchday}/${angle}/${zoom}/${selected}/${project}/${preview}/${photo}/${JSON.stringify(plan)}`}
     frame={({width,height,ambientTime})=>{
       const street=new Mesh();
       cityMotion(street,ambientTime,light);
-      const target=venueFocus(selected), orbit=[-.33,.18,.63][angle]??.16;
-      const stand=selected==='stadium'?137:selected?58:192;
-      const distance=stand*[1.16,1,.87][zoom]*Math.max(1,1.46/(width/height));
+      const markers:Label[]=selected||photo?[]:points.map(p=>({
+          key:p.key,at:p.at,text:({training:'CT',youthAcademy:'Base',hospital:'Médico',scoutingLab:'Olheiros'} as Partial<Record<FacilityKey,string>>)[p.key]??p.name,detail:p.progress.remaining?'Em obra':`Nível ${p.progress.level}`,
+          tone:p.progress.remaining?'#ffd58a':undefined,select:true,
+        }));
+      const aspect=width/height
+      const target=venueFocus(selected), orbit=[-.25,.24,.69][angle]??0
+      const stand=selected==='stadium'?121:selected?49:172
+      const ratio=selected?1.36:1.89
+      const distance=stand*[1.19,1,.81][zoom]*Math.min(2.3,Math.max(1,ratio/aspect))
+      if(!selected){
+        target[0]=42;target[1]=2;target[2]=-5.5
+        // No retrato, enquadre o campus pelo eixo mais longo.
+        if(aspect<.9){
+          const d=182*[1.1,1,.86][zoom]*Math.max(1,.65/aspect)
+          const a=[1.48,1.73,2.02][angle]
+          return {eye:[42+Math.sin(a)*d,1.25*d,-5.5+Math.cos(a)*d],target,
+            fov:Math.max(49,Math.min(75,32/aspect)),dynamic:street.floats(),home:plan.primary,labels:markers}
+        }
+      }
+      let eye:V3=[target[0]+Math.sin(orbit)*distance,target[1]+distance*(selected&&selected!=='stadium'?.7:.94),target[2]+Math.cos(orbit)*distance]
+      let fov=selected?46:40
+      if(selected==='training'){
+        const t=[.26,-.14,-.34][angle],d=[52,42,28][zoom]*Math.max(1,1.34/aspect)
+        target[0]=97.3;target[1]=3.35;target[2]=-60
+        eye=[97.3+t*d,3.35+d*.28,-60-d];fov=40
+      }
+      if(side>=0){
+        const dx=[0,1,0,-1][side],dz=[-1,0,1,0][side]
+        const turn=[-.215,.03,.31][angle]
+        const d=(side%2?58:74)*[1.13,1,.8][zoom]
+        const r=(side%2?60:42)
+        target[0]=dx*r;target[1]=10.6;target[2]=dz*r
+        eye=[dx*(r-d)-dz*d*turn,9.4+angle*1.3,dz*(r-d)+dx*d*turn]
+        fov=Math.min(80,Math.max(39,70/aspect))
+      }
       return {
-        eye:[target[0]+Math.sin(orbit)*distance,target[1]+distance*.76,target[2]+Math.cos(orbit)*distance],
-        target,fov:47,dynamic:street.floats(),home:plan.primary,
-        labels:points.filter(p=>!selected||p.key===selected).map(p=>({
-          key:p.key,at:p.at,text:selected?p.name:({training:'CT',youthAcademy:'Base',hospital:'Médico',scoutingLab:'Olheiros'} as Partial<Record<FacilityKey,string>>)[p.key]??p.name,detail:p.progress.remaining?'Em obra':`Nível ${p.progress.level}`,
-          tone:p.progress.remaining?'#ffd58a':p.key===selected?'#8eeeaa':undefined,select:true,
-        })),
+        eye,target,fov,dynamic:street.floats(),home:plan.primary,
+        labels:markers,
       };
     }} onSelect={id=>onSelect(id as FacilityKey)} onUnavailable={onUnavailable}/>;
 }
