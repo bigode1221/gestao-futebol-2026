@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.35.0',date:'2026-12-28',title:'O estádio do clube no Ao Vivo 3D',changes:[
+    'Em Ver em 3D, veja as arquibancadas, a cobertura, o gramado e as melhorias do estádio do mandante com o visual da Infraestrutura.',
+    'Escolha Auto HD, 4K em aparelhos compatíveis ou Leve na transmissão e nos replays. A Vista geral enquadra o campo e as arquibancadas.',
+    'Nas câmeras distantes, o realce da bola mantém o lance visível.'
+  ]},
   {version:'0.34.0',date:'2026-12-28',title:'O complexo do clube em 3D',changes:[
     'Em Clube → Infraestrutura, visite o estádio, os campos de treino e as instalações do clube com novas coberturas, jardins, sombras e reflexos.',
     'Escolha uma arquibancada e toque em Ver evolução para conferir os novos lugares em destaque antes de aprovar a obra.',

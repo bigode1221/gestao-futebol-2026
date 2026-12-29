@@ -56,8 +56,8 @@ export function matchLooks(match:Pick<LiveMatchState,'homePlayers'|'awayPlayers'
 
 function visibleFrames(match:LiveMatchState, playback:Playback|null) {
   const frames=playback?.frames??[], last=frames.length-1;
-  // O último quadro do minuto também pode conter o impacto de um gol.
-  const end=frames[last]?.impact?.kind==='net' ? last+.999 : last;
+  // Um gol ou cartão no fim do minuto ainda precisa completar a animação.
+  const end=frames[last]?.impact?.kind==='net'||frames[last]?.signal?.card ? last+.999 : last;
   const cursor=Math.max(0,Math.min(end,playback?.cursor??0)), i=Math.floor(cursor);
   const a=frames[i], b=frames[Math.min(last,i+1)]??a, prev=frames[Math.max(0,i-1)]??a;
   return {a,b,prev,f:cursor-i,time:(match.minute-1)*18+cursor*.25,i};

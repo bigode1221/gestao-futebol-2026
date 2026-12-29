@@ -10,7 +10,9 @@ export async function previewPlays(){
   const away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
   const match=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
   // A demonstração abre num escanteio. O motor da partida resolve o cruzamento e a conclusão.
-  match.rngSeed=5;
+  // No motor atual, esta partida reúne a cabeçada e uma saída do goleiro
+  // com a mão no início do segundo tempo.
+  match.rngSeed=68;
   match.homeTactic.setPieces.cornerRoutine='primeira_trave';
   match.spatial!.ball={x:104.75,y:.25,carrier:null,flight:null,restart:'corner',restartSide:'home',wait:1};
   for(const tactic of [match.homeTactic,match.awayTactic]){
@@ -19,7 +21,7 @@ export async function previewPlays(){
   }
   const archive=new GoalReplayArchive();
   let distribution:GoalReplay|undefined;
-  for(let n=0;n<45;n++){
+  for(let n=0;n<60;n++){
     if(n%3===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
     stepMatchMinute(match,save.userClubId);
     archive.ingest(match);

@@ -67,7 +67,8 @@ uniform vec3 uSky;
 uniform float uExposure;
 uniform sampler2D uShadows, uGrass;
 uniform vec3 uShadowMap;
-#ifdef CAMPUS
+#ifdef DETAILED
+uniform bool uMoving;
 ${sunShader}
 #endif
 void main() {
@@ -79,6 +80,13 @@ void main() {
     gl_FragColor=vec4(.018,.054,.072,alpha);
     return;
   }
+  #ifdef DETAILED
+  // A iluminação dos uniformes, da bola e da rede é própria de cada modelo.
+  if(uMoving){
+    gl_FragColor=vec4(vColor*uExposure,1.);
+    return;
+  }
+  #endif
   vec3 rgb=vColor;
   float night=1.0-smoothstep(.18,.56,uSky.r);
   if(vColor.r<0.){
@@ -127,7 +135,7 @@ void main() {
     }
     rgb*=1.-mix(.32,.14,night)*shade;
   }
-  #ifdef CAMPUS
+  #ifdef DETAILED
   if(vColor.r>=0.){
     gl_FragColor=vec4(grade(rgb,vWorld,night),1.);
     return;
@@ -226,20 +234,24 @@ function link(gl:WebGLRenderingContext,vertexSource:string,fragmentSource:string
   }
 }
 
-export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false) {
+export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false,detailedMatch=false) {
   const opts:WebGLContextAttributes={ alpha:false, antialias:true, depth:true, stencil:false, preserveDrawingBuffer:false, powerPreference:'low-power' };
   const gl=(canvas.getContext('webgl',opts)
     ?? canvas.getContext('webgl',{ alpha:false, antialias:false, depth:true, stencil:false, preserveDrawingBuffer:false })
     ?? canvas.getContext('experimental-webgl',opts)) as WebGLRenderingContext|null;
   if(!gl) throw new Error('WebGL indisponível');
   const campus=canvas.dataset.cameraFocus!==undefined;
-  const derivatives=campus&&gl.getExtension('OES_standard_derivatives');
-  const defines=(derivatives?'#extension GL_OES_standard_derivatives : enable\n#define NORMALS 1\n':'')+(campus?'#define CAMPUS 1\n':'');
+  const detailed=campus||detailedMatch;
+  const derivatives=detailed&&gl.getExtension('OES_standard_derivatives');
+  const defines=(derivatives?'#extension GL_OES_standard_derivatives : enable\n#define NORMALS 1\n':'')
+    +(detailed?'#define DETAILED 1\n':'')+(detailedMatch&&!ultra?'#define AUTO_LIVE 1\n':'');
   const program=link(gl,VERTEX,defines+FRAGMENT);
-  const sun=campus?campusSun(gl,program,link,ultra):null;
-  const occlusion=sun?ambience(gl,program,link):null;
+  const sun=detailed?campusSun(gl,program,link,ultra,detailedMatch):null;
+  const occlusion=sun&&(campus||ultra)?ambience(gl,program,link):null;
   const noise=sun?surfaceNoise(gl,program):null;
   const viewPos=gl.getUniformLocation(program,'uEye');
+  const screen=gl.getUniformLocation(program,'uScreen');
+  const moving=gl.getUniformLocation(program,'uMoving');
   const maxDimension=Math.min(4096,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   const driver=campus&&gl.getExtension('WEBGL_debug_renderer_info');
   const animatedCity=!!driver&&!/swiftshader|llvmpipe|software/i.test(gl.getParameter(driver.UNMASKED_RENDERER_WEBGL));
@@ -342,7 +354,11 @@ export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false) {
       if(occlusion){
         bind(world)
         occlusion.draw(matrix,()=>drawVisible(sectors,view,(first,count)=>gl.drawArrays(gl.TRIANGLES,first,count)))
-        gl.uniform3f(viewPos,...eye)
+      }
+      if(sun){
+        gl.uniform3f(viewPos,...eye);
+        if(!occlusion)gl.uniform2f(screen,gl.drawingBufferWidth,gl.drawingBufferHeight);
+        gl.uniform1i(moving,0);
       }
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clearColor(...atmosphere,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
@@ -351,6 +367,7 @@ export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false) {
       gl.uniform1f(fanDepth,selection?.select(view,height)??-10000);
       bind(world);
       drawVisible(sectors,view,(first,count)=>gl.drawArrays(gl.TRIANGLES,first,count));
+      if(detailedMatch)gl.uniform1i(moving,1);
       const dynamic=frame instanceof Float32Array?frame:frame?.dynamic;
       if(dynamic?.length){
         gl.enable(gl.BLEND);

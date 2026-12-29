@@ -4,7 +4,8 @@ import { BALL_RADIUS } from './scale';
 
 export function ballScreenRadius(height:number, depth:number, fov:number) {
   const physical = BALL_RADIUS * height / (2 * depth * Math.tan(fov * Math.PI / 360));
-  return { physical, radius: physical };
+  // Apenas o realce em tela tem um mínimo. A esfera 3D conserva seus 11 cm.
+  return { physical, radius: Math.max(1,physical) };
 }
 
 export function drawMatchBall(ctx:CanvasRenderingContext2D, matrix:Float32Array, at:V3,

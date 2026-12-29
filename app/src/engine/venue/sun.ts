@@ -3,7 +3,7 @@ import {lighting} from './shadows'
 
 // Altura máxima da geometria na direção do sol. RG guarda frações de metro
 // mesmo no WebGL 1 sem a extensão de textura de profundidade.
-export function campusSun(gl:WebGLRenderingContext, program:WebGLProgram, link:(g:WebGLRenderingContext,v:string,f:string)=>WebGLProgram,ultra:boolean){
+export function campusSun(gl:WebGLRenderingContext, program:WebGLProgram, link:(g:WebGLRenderingContext,v:string,f:string)=>WebGLProgram,ultra:boolean,live=false){
   const size=Math.min(ultra?3584:2048,gl.getParameter(gl.MAX_TEXTURE_SIZE),gl.getParameter(gl.MAX_RENDERBUFFER_SIZE))
   const pass=link(gl,`
     attribute vec3 aPosition;
@@ -44,7 +44,7 @@ export function campusSun(gl:WebGLRenderingContext, program:WebGLProgram, link:(
   gl.uniform1f(gl.getUniformLocation(program,'uPixel'),1/size)
   return {
     bake(n:number,light:CampusLight){
-      const {x,z}=light==="day"?{x:.91,z:-.26}:lighting[light]
+      const {x,z}=!live&&light==="day"?{x:.91,z:-.26}:lighting[light]
       gl.bindFramebuffer(gl.FRAMEBUFFER,fbo)
       gl.viewport(0,0,size,size)
       gl.clearColor(0,0,0,1)
@@ -135,7 +135,13 @@ vec3 grade(vec3 base,vec3 p,float night){
   float up=max(0.,N.y);
   float view=max(0.,dot(V,N));
   float sun=sunlight(p);
+  #ifdef AUTO_LIVE
+  // A sombra do estádio já foi calculada na carga. Evita repetir a geometria
+  // inteira no passe de profundidade a cada deslocamento da câmera.
+  float ao=1.;
+  #else
   float ao=cavities();
+  #endif
   vec2 uv=p.xz+p.y*vec2(.73,.82);
   vec4 pat=texture2D(uNoise,uv*.055)-.5;
   float tex=dot(pat,vec4(.22,.26,.18,.33));

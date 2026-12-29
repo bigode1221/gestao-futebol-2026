@@ -9,7 +9,7 @@ import { cameraModes, chanceLevel, focusPlay, type MatchView } from '../engine/v
 import { LiveLineup } from './LiveLineup';
 import { calculateRoleAffinity, positionLabel, ROLES } from '../engine/roles';
 import { changeMarker } from '../engine/marking';
-import { MatchVenue3D } from './Venue3D';
+import { MatchVenue3D, MatchQualityPicker, type MatchQuality } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import { LiveTacticsHud } from './LiveTacticsHud';
 import { matchAttributes, matchReadiness } from '../engine/matchSkills';
@@ -111,9 +111,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const [analysis,setAnalysis]=useState(false);
   const [camera,setCamera]=useState<'2d'|'3d'>('2d');
   const [venueView,setVenueView]=useState<MatchView>('tv');
+  const [quality,setQuality]=useState<MatchQuality>('auto');
   const [cameraFailed,setCameraFailed]=useState(false);
   const [venue]=useState(()=>initialState.venue??venuePlan(homeClub));
-  const onCameraFailure=()=>{setCameraFailed(true);setCamera('2d');};
+  const onCameraFailure=()=>{
+    if(quality==='4k')setQuality('auto');
+    else if(quality==='auto')setQuality('light');
+    else {setCameraFailed(true);setCamera('2d');}
+  };
   const [fullPitch,setFullPitch]=useState(true);
   const [drawer,setDrawer]=useState<'stats'|'events'|'subs'|null>(null);
   const [showDice,setShowDice]=useState(false);
@@ -658,7 +663,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
 
   const skipLabel = match.minute < 45 ? "Pular p/ 45'" : match.minute < 75 ? "Pular p/ 75'" : "Pular p/ 90'";
 
-  const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
+  const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} initialQuality={quality} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
   if(match.finished&&!match.needsPenalties){return <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary clips={[...goalArchive.analysis,...goalArchive.tactical.filter(x=>x.teamSide===(match.homeClubId===userClubId?'home':'away'))]} save={save} onScout={onScout} match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[],matchMoments:shownMoments.current})}/>{goalOverlay}</div>;}
   return (
     <div className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 flex flex-col overflow-hidden relative">
@@ -779,6 +784,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
           <div className="live-field flex-1 fm-pitch-horizontal rounded-lg border border-emerald-700/80 relative overflow-hidden">
             {camera==='3d'?<>
               <MatchVenue3D celebration={replayOpen?undefined:celebration} match={match} plan={venue} light={match.venueLight??'day'} playback={playback} view={venueView}
+                quality={quality} playing={!goalOverlay&&!scene&&(replayOpen?replayPlaying:!paused)}
                 selectedId={selectedId} onSelect={setSelectedId} onUnavailable={onCameraFailure}/>
               {!focusPlay(frame)&&<div className="live-venue-chip" title={venue.name}>{venue.name} · {venue.capacity.toLocaleString('pt-BR')} lugares</div>}
             </>:<SpatialPitch match={match} playback={playback} homeColor={match.homeColor} awayColor={match.awayColor} userClubId={userClubId} ghosts={showBaseGhosts} analysis={analysis} selectedId={selectedId} onSelect={setSelectedId}/>}
@@ -819,6 +825,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                 Base
               </button>
               <button onClick={()=>{setFullPitch(v=>!v);setDrawer(null)}} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">{fullPitch?'Dividir tela':'Campo inteiro'}</button>
+              {camera==='3d'&&<MatchQualityPicker quality={quality} onChange={setQuality}/>}
               {camera==='3d'&&<select className="venue3d-camera" aria-label="Câmera do Ao Vivo 3D" value={venueView}
                 onChange={e=>setVenueView(e.target.value as MatchView)}>
                 {Object.entries(cameraModes).map(([id,label])=><option key={id} value={id}>{label}</option>)}

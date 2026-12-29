@@ -20,15 +20,25 @@ type Label = { key:string; at:V3; text:string; detail?:string; tone?:string; sel
 type Frame = { eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; actors?:(frustum:Frustum)=>ActorFrame; ball?:V3; trail?:V3; cheer?:number; home?:string; away?:string };
 type Dimensions = { width:number; height:number; ambientTime:number; time:number };
 type ViewportProps = {
+  quality?:MatchQuality;
   label:string; cameraFocus?:string; ultra?:boolean; light:CampusLight; world:Float32Array; revision:unknown; ambient?:boolean; clock?:React.RefObject<PitchPlayback|null>;
   frame:(dimensions:Dimensions)=>Frame; onSelect?:(id:string)=>void; onUnavailable:()=>void;
 };
 const sky = {day:'#b3cbc7', dusk:'#978d95', night:'#1c3041'};
-// A partida conserva o orçamento de pixels da transmissão. Na gestão,
-// o botão 4K considera o lado maior e a memória disponível no WebGL.
-function campusScale(w:number,h:number,ultra:boolean,limit:number){
+export type MatchQuality='auto'|'4k'|'light';
+
+export function MatchQualityPicker({quality,onChange}:{quality:MatchQuality;onChange:(q:MatchQuality)=>void}){
+  return <select className="venue3d-camera" aria-label="Qualidade do estádio 3D" title="Qualidade do estádio 3D"
+    value={quality} onChange={e=>onChange(e.target.value as MatchQuality)}>
+    <option value="auto">Auto HD</option>
+    <option value="4k">4K</option>
+    <option value="light">Leve</option>
+  </select>;
+}
+
+export function venueScale(w:number,h:number,ultra:boolean,limit:number,dpr:number){
   const long=Math.max(w,h),short=Math.min(w,h);
-  const desired=ultra?Math.min(3840/long,2160/short):Math.min(Math.max(1,window.devicePixelRatio||1),1920/long,1080/short);
+  const desired=ultra?Math.min(3840/long,2160/short):Math.min(Math.max(1,dpr),1920/long,1080/short);
   return Math.min(desired,limit/long);
 }
 
@@ -42,17 +52,22 @@ function VenueViewport(props:ViewportProps){
     const labels=ink.getContext('2d');
     if(!labels){latest.current.onUnavailable();return;}
     let renderer:ReturnType<typeof createVenueRenderer>;
-    try{renderer=createVenueRenderer(el,props.ultra);}catch(e){console.error(e);latest.current.onUnavailable();return;}
+    try{renderer=createVenueRenderer(el,props.ultra,!!props.quality&&props.quality!=='light');}catch(e){console.error(e);latest.current.onUnavailable();return;}
     let raf=0,dirty=true,failed=false,then=-100,scaling=1,width=1,height=1,lastRevision:unknown,lastClock=-1,lastFrames:PitchPlayback['frames']|undefined;
     const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
-    let ambience=0,slowFrames=0;
+    let ambience=0,slowFrames=0,resolution=1,fastFrames=0;
     const size=()=>{
       const box=el.getBoundingClientRect();
       width=Math.max(1,box.width);height=Math.max(1,box.height);
-      scaling=props.clock?Math.min(1.35,window.devicePixelRatio||1):campusScale(width,height,!!props.ultra,renderer.maxDimension);
-      if(el.width===Math.round(width*scaling)&&el.height===Math.round(height*scaling)&&ink.width===el.width&&ink.height===el.height&&!dirty)return;
-      el.width=ink.width=Math.round(width*scaling);
-      el.height=ink.height=Math.round(height*scaling);
+      const dpr=window.devicePixelRatio||1;
+      scaling=venueScale(width,height,!!props.ultra,renderer.maxDimension,props.quality==='light'?1:props.clock?Math.min(dpr,1.6):dpr);
+      const w=Math.max(1,Math.round(width*scaling)),h=Math.max(1,Math.round(height*scaling));
+      const sw=Math.max(1,Math.round(w*resolution)),sh=Math.max(1,Math.round(h*resolution));
+      if(el.width===sw&&el.height===sh&&ink.width===w&&ink.height===h)return;
+      if(el.width!==sw)el.width=sw;
+      if(el.height!==sh)el.height=sh;
+      if(ink.width!==w)ink.width=w;
+      if(ink.height!==h)ink.height=h;
       dirty=true;
     };
     const lost=(event:Event)=>{event.preventDefault();failed=true;latest.current.onUnavailable();};
@@ -70,6 +85,17 @@ function VenueViewport(props:ViewportProps){
       if(!p.clock&&now-then>260&&then>0&&now-then<3000)slowFrames++;
       const animate=!!p.ambient&&!reduce.matches&&(!!p.clock||(renderer.animatedCity&&slowFrames<3));
       if(document.hidden||now-then<(p.clock?30:120)||(!animate&&!dirty&&lastRevision===p.revision&&lastClock===cursor&&lastFrames===frames))return;
+      // Só o mundo varia de resolução. A bola e os números continuam nítidos.
+      if(p.quality==='auto'&&then>0&&!dirty&&animate){
+        const dt=now-then;
+        slowFrames=dt>53?slowFrames+1:0;
+        fastFrames=dt<38?fastFrames+1:0;
+        if((slowFrames>=8&&resolution>.65)||(fastFrames>=100&&resolution<1)){
+          resolution=slowFrames>=8?Math.max(.65,resolution-.18):Math.min(1,resolution+.09);
+          slowFrames=fastFrames=0;
+          size();
+        }
+      }
       if(animate)ambience+=Math.min(90,Math.max(0,now-then))/1000;
       then=now;dirty=false;lastRevision=p.revision;lastClock=cursor;lastFrames=frames;
       try{
@@ -147,7 +173,7 @@ function VenueViewport(props:ViewportProps){
     };
     raf=requestAnimationFrame(draw);
     return()=>{cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('resize',size);el.removeEventListener('webglcontextlost',lost);renderer.dispose();};
-  },[props.ultra]);
+  },[props.ultra,props.quality]);
   return <>
     <canvas ref={canvas} className="venue3d-world" aria-label={props.label} data-camera-focus={props.cameraFocus}
       onClick={props.onSelect?event=>{
@@ -221,7 +247,8 @@ export function CampusVenue3D({ultra=false,photo=false,project,preview,plan,ligh
     }} onSelect={id=>onSelect(id as FacilityKey)} onUnavailable={onUnavailable}/>;
 }
 
-export function MatchVenue3D({celebration,match,plan,light,playback,view,selectedId,onSelect,onUnavailable}:{
+export function MatchVenue3D({celebration,match,plan,light,playback,view,selectedId,onSelect,onUnavailable,quality='auto',playing=true}:{
+  quality?:MatchQuality;playing?:boolean;
   celebration?:React.RefObject<GoalRun|null>;match:LiveMatchState;plan:VenuePlan;light:CampusLight;playback:React.RefObject<PitchPlayback|null>;
   view:MatchView;selectedId:string;onSelect?:(id:string)=>void;onUnavailable:()=>void;
 }){
@@ -230,14 +257,16 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
   const tracking=useRef<Tracking|null>(null);
   const score=useRef({home:match.homeGoals,away:match.awayGoals,start:-10,side:0});
   const attendance=match.matchConditions?.occupancy??Math.round((match.attendance??0)/Math.max(1,plan.capacity)*100);
-  const world=useMemo(()=>{try{return venueMesh(plan,light,attendance,true);}catch{return null;}},[plan,light,attendance]);
+  const detailed=quality!=='light';
+  const world=useMemo(()=>{try{return venueMesh(plan,light,attendance,true,detailed?{}:undefined);}catch{return null;}},[plan,light,attendance,detailed]);
   useEffect(()=>{if(!world)onUnavailable();},[world,onUnavailable]);
   const {homePlayers,awayPlayers}=match;
   const looks=useMemo(()=>matchLooks({homePlayers,awayPlayers}),[homePlayers,awayPlayers]);
   const home=color(match.homeColor),away=color(match.awayColor);
   const revision=useMemo(()=>({match,view,selectedId,world}),[match,view,selectedId,world]);
   if(!world)return null;
-  return <VenueViewport label="Campo do jogo em 3D" world={world} light={light} ambient clock={playback} revision={revision}
+  return <VenueViewport key={quality} label="Campo do jogo em 3D" world={world} light={light} ambient={playing} clock={playback} revision={revision}
+    quality={quality} ultra={quality==='4k'}
     frame={({width,height,ambientTime,time})=>{
       const last=score.current;
       if(match.homeGoals!==last.home||match.awayGoals!==last.away){
@@ -271,7 +300,7 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
       const narrow=Math.max(1,1.24/(width/height));
       // A câmera próxima mantém o lado da transmissão ao cruzar a lateral.
       const sideDistance=Math.min(13*narrow,40-(opposite?-actionZ:actionZ));
-      const eye:V3=close?[Math.min(55,actionX+6),Math.hypot(7.5*narrow,13*narrow-sideDistance),actionZ+(opposite?-sideDistance:sideDistance)]:follow?[Math.min(56,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[15,70*narrow,78*narrow];
+      const eye:V3=close?[Math.min(55,actionX+6),Math.hypot(7.5*narrow,13*narrow-sideDistance),actionZ+(opposite?-sideDistance:sideDistance)]:follow?[Math.min(54,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[8,88*narrow,62*narrow];
       return {
         target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,trail:scene.trail,fov:tv?.fov??(follow&&!close?48:49),
         actors,

@@ -22,7 +22,9 @@ for(const y of [BALL_REST_Y,1.17,2.4]){
 console.log('OK bola de 22 cm no chão, nas mãos e no alto, a três distâncias');
 import {readMatchScene} from '../src/engine/venue/actors';
 import type {MatchMicroStep, LiveMatchState} from '../src/engine/matchEngine';
-const dummy={minute:1,events:[]} as unknown as LiveMatchState;
+const tactic={slots:[],setPieces:{}};
+const dummy={minute:1,events:[],homePlayers:[],awayPlayers:[],homeSentOff:[],awaySentOff:[],
+ homeTactic:tactic,awayTactic:tactic} as unknown as LiveMatchState;
 const frame=(v:Partial<MatchMicroStep>)=>({dots:[],ballX:50,ballY:50,...v} as MatchMicroStep);
 const read=(frames:MatchMicroStep[],cursor:number)=>readMatchScene(dummy,{frames,cursor});
 const caught=[0,.25,.50,.75].map((time,i)=>frame({
@@ -92,7 +94,9 @@ console.log('OK ferramentas recolhidas só em lance de destaque');
 assert.equal(readMatchScene({...dummy,dots:[],ballX:50,ballY:50},null).people.length,3);
 console.log('OK inicialização e intervalo sem quadros pendentes');
 import {MATCH_TIMING,broadcastCue} from '../src/engine/matchTiming';
-assert.equal(MATCH_TIMING.rapido.msPerMinute,3600);
+// A transmissão atual usa 5,4 s por minuto em 1x e o dobro em 0,5x.
+assert.equal(MATCH_TIMING.rapido.msPerMinute,5400);
+assert.equal(MATCH_TIMING.normal.msPerMinute,2*MATCH_TIMING.rapido.msPerMinute);
 assert(broadcastCue([still,frame({strike:{id:'9',dx:21,dz:1}})],1,'rapido')![0].ms>0);
 assert.equal(read([still,booking],1.94).people.find(p=>p.id==='referee')!.card,'red');
 console.log('OK 1×, pausa de chute e cartão no último quadro');

@@ -11,7 +11,7 @@ const mint:RGB=[.1,.9,1.75], edge:RGB=[.3,1,2.8], lamp:RGB=[1.9,1,.68]
 
 // Uma coordenada ao longo da fachada, um raio normal e a cota em metros.
 // As curvas compartilham as extremidades com as retas.
-export function arena(m:Mesh,plan:VenuePlan,light:CampusLight,ghost:Stand|undefined,crowd:number){
+export function arena(m:Mesh,plan:VenuePlan,light:CampusLight,ghost:Stand|undefined,crowd:number,live=false){
   const level=plan.facilities.stadium.level
   const red=color(plan.primary), black=color(plan.secondary)
   const glass=light==='day'?color('#5987a0'):color('#f6bb70')
@@ -70,7 +70,14 @@ export function arena(m:Mesh,plan:VenuePlan,light:CampusLight,ghost:Stand|undefi
               strip(d+.525,h+.54,d+.56,h+.565,tint(c,1.4),l+.045*f,rt-.045*f)
             }
           }
-          if(crowd>0&&!preview)fans(m,pt(alley,d+.39,h+.05),b(d+.39,h+.05),crowd,false,(side*1000+i*19+j+31)*7919,false)
+          if(crowd>0&&!preview){
+            const visitor=live&&key==='east'&&!curve
+            const front=live&&!second&&j<3
+            const fill=(from:number,to:number,seed:number)=>fans(m,pt(from,d+.39,h+.05),pt(to,d+.39,h+.05),crowd,visitor,seed,front)
+            const seed=(side*1000+i*19+j+31)*7919
+            if(live&&tunnel){fill(alley,.36,seed);fill(.74,1,seed+1)}
+            else fill(alley,1,seed)
+          }
         }
         if(!curve){
           const c=preview?edge:rail
@@ -162,8 +169,13 @@ export function arena(m:Mesh,plan:VenuePlan,light:CampusLight,ghost:Stand|undefi
       if(level<3&&!roofLevel)continue
       const extra=preview?(rows?2:6):0
       const r=R+extra*.665,h=H+extra*.53
-      const span=Math.min(r-7,level*2.95+roofLevel*1.75+extra*.45)
+      // Libera a linha de visão das câmeras do lado dos bancos, inclusive
+      // quando o clube já ampliou o anel superior e a cobertura.
+      const cover=level*2.95+roofLevel*1.75+extra*.45
       const roof=(t:number,f:number,offset=0)=>{
+        const angle=theta+(curve?(i-parts+t)/arc*Math.PI/2:0)
+        const clearance=live?Math.max(0,Math.sin(angle)):0
+        const span=Math.min(Math.max(1,r-7-11.5*clearance),cover)
         const fold=(curve?.6:1.66)*Math.sin(t*Math.PI)*Math.sin((.24+.66*f)*Math.PI)
         return pt(t,r+2.1-f*span,h+2.1+2.35*f+fold+offset)
       }

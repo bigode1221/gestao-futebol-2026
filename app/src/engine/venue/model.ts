@@ -424,10 +424,13 @@ class CampusMesh extends Mesh {
   }
 }
 
-export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, campus?:{ghost?:Stand}) {
-  const mesh=campus?new CampusMesh():new Mesh(), p=palette(light), c=color(plan.primary);
-  cityScenery(mesh,plan.id,light,!!campus);
-  if(campus){
+export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=false, detail?:{ghost?:Stand}) {
+  // As partidas compartilham a arena. Só a visita ao complexo precisa dos
+  // interiores do CT, jardins e demais edifícios em primeiro plano.
+  const campus=!!detail&&!live;
+  const mesh=detail?new CampusMesh():new Mesh(), p=palette(light), c=color(plan.primary);
+  cityScenery(mesh,plan.id,light,campus);
+  if(detail){
     for(let i=0;i<48;i++){
       const at=(j:number,h:number):V3=>[430*Math.cos(j*Math.PI/24),h,430*Math.sin(j*Math.PI/24)]
       mesh.quad(at(i,-6),at(i+1,-6),at(i+1,290),at(i,290),[0,2,0],true)
@@ -439,9 +442,9 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
   mesh.flat(76,campus?-59:-62,97,campus?2:5,.01,p.pavement);
   mesh.flat(77,11,97,5,.011,p.pavement);
   field(mesh,plan,light,live);
-  if(!campus)grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
+  if(!detail)grandstands(mesh,plan,light,clamp(occupancy,0,100),live);
   else {
-    arena(mesh,plan,light,campus.ghost,clamp(occupancy,0,100));
+    arena(mesh,plan,light,live?undefined:detail.ghost,clamp(occupancy,0,100),live);
     const sites = {north:[-25,-63],south:[-31,60],east:[76,18],west:[-82,-17]} as const;
     for(const key of sectors){
       const job=plan.projects[key];
@@ -451,12 +454,12 @@ export function venueMesh(plan:VenuePlan, light:CampusLight, occupancy=0, live=f
       }
     }
     const training=plan.facilities.training;
-    if(training.remaining)site(mesh,119,-52,training.progress,Math.PI);
+    if(campus&&training.remaining)site(mesh,119,-52,training.progress,Math.PI);
   }
   if(live&&occupancy>0)banners(mesh);
   officials(mesh,light);
   if(live)pressCrew(mesh);
-  if(!campus||plan.projects.lighting.level||plan.facilities.stadium.level<3)for(const [sx,sz] of corners){
+  if(!detail||plan.projects.lighting.level||plan.facilities.stadium.level<3)for(const [sx,sz] of corners){
     const radius=(14+(5+plan.facilities.stadium.level*2+3)*.91)*Math.SQRT1_2;
     const x=sx*(48+radius),z=sz*(29+radius);
     const height=13+plan.facilities.stadium.level*1.3+plan.projects.lighting.level*3.6;
