@@ -57,7 +57,8 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const save=p.action?.kind==='save'?effort:0,smother=p.action?.kind==='smother'?effort:0;
   const dive=save+smother;
   const high=save*ease((ball[1]-turf-.35)/1.24);
-  const ready=p.ready??0,lift=p.lift??0,jump=p.jump??0;
+  const official=p.team==='official';
+  const ready=p.ready??0,lift=official?0:p.lift??0,jump=p.jump??0;
   const overhead=p.overhead?.strength??0,handling=p.handPhase!==undefined;
   const miss=p.gesture?.kind==='miss'?p.gesture.amount:0;
   const reach=p.action?hypot(p.action.at.x-52.5-p.x,p.action.at.y-34-p.z)/s:0;
@@ -89,7 +90,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const distance=max(.1,hypot(dx,dz));
   const toward=(dz*fx-dx*fz)/distance;
   const profile=camera?(camera[3]*fz-camera[11]*fx)/max(.01,hypot(camera[3],camera[11])):0;
-  const glance=.16*toward*(1-lift)*(1-dive)+.79*profile+.22*yaw;
+  const glance=.16*toward*(1-lift)*(1-dive)+(official?.19:.79)*profile+.22*yaw;
   const gaze=add(mul(ahead,cos(glance)),mul(right,sin(glance)));
   const ear=add(mul(right,cos(glance)),mul(ahead,-sin(glance)));
   const nod=lean*.42-.22*max(0,-(camera?.[7]??0))+.034*g.moving*sin(2*p.step)+.29*header-.19*lift-.16*overhead;
@@ -221,6 +222,15 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
     if(lift){
       const wave=sin(p.step*1.29+sign*.81)*.083;
       aim(body(sign*.537,.275+.237*lift,.121),body(sign*(.771-.207*lift+wave),.294+.601*lift,.246),lift);
+    }
+    if(official&&sign===1){
+      if(p.flag){
+        // A bandeira baixa aponta para o gramado e fica longe das pernas.
+        if(p.flagRaised)aim(body(.547,.701,.092),body(.558,1.143,.16),1);
+        else aim(body(.438,.243,.108),body(.483,.27,.285),1);
+      }else if(p.lift||p.card){
+        aim(body(.53,.698,.102),body(.551,1.135,.166),p.card?1:p.lift!);
+      }
     }
     segment(pose,l.arm,shoulder,elbow,s,fx,fz);
     segment(pose,l.forearm,elbow,hand,s,fx,fz);

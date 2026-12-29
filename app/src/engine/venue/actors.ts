@@ -1,5 +1,6 @@
 import { athleteModel, fallback, modelKey, statureScale, type Appearance, type AthleteDraw, type Detail, type PlayerLook } from './athlete';
 import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
+import { addOfficials,drawSignal,officialLooks,refereeKit } from './officials';
 import { posePaper } from './paperMotion';
 import { shotPose } from './finishing';
 import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
@@ -38,7 +39,6 @@ const ease=(v:number)=>{const t=Math.max(0,Math.min(1,v));return t*t*(3-2*t);};
 const pitchX=(n:number)=>(n-50)*(FIELD_LENGTH/100);
 const pitchZ=(n:number)=>(n-50)*(FIELD_WIDTH/100);
 const angleSize=(dx:number,dz:number)=>Math.hypot(dx,dz);
-const clock = (ms:number) => Math.max(0,ms);
 
 export function matchLooks(match:Pick<LiveMatchState,'homePlayers'|'awayPlayers'>) {
   const looks = new Map<string, PlayerLook>();
@@ -348,48 +348,10 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const scale=(.47+.13*Math.sin(owner.step)**2+.29*Math.max(0,owner.kick??0))/Math.max(.01,Math.hypot(owner.dx,owner.dz));
     ball[0]=owner.x+owner.dx*scale;ball[2]=owner.z+owner.dz*scale;
   }
-  const ref=a?.referee, rn=b?.referee??ref;
-  const referee:Person={id:'referee',x:ref&&rn?pitchX(lerp(ref.x,rn.x,f)):ball[0]-5,z:ref&&rn?pitchZ(lerp(ref.y,rn.y,f)):ball[2]+5,
-    dx:1,dz:.3,speed:ref&&rn?angleSize(pitchX(rn.x)-pitchX(ref.x),pitchZ(rn.y)-pitchZ(ref.y))*4:0,step:clock(time)*5,team:'official'};
-  for(let n=i;n>=Math.max(0,i-7);n--){
-    const entry=frames[n],card=entry?.signal?.card;
-    if(!card || !entry.referee)continue;
-    const player=entry.dots.find(p=>p.playerId===entry.signal?.offender)
-      ??frames[n-1]?.dots.find(p=>p.playerId===entry.signal?.offender);
-    if(!player)break;
-    const age=i+f-n, approach=ease(age/.62), leave=ease((age-1)/6);
-    const x=pitchX(entry.referee.x),z=pitchZ(entry.referee.y);
-    const dx=pitchX(player.x)-x,dz=pitchZ(player.y)-z, distance=Math.hypot(dx,dz)||1;
-    const run=Math.min(7,Math.max(0,distance-1.65))*approach/distance;
-    referee.x=lerp(x+dx*run,referee.x,leave);
-    referee.z=lerp(z+dz*run,referee.z,leave);
-    referee.dx=dx;referee.dz=dz;
-    referee.step+=Math.min(.62,age)*16;
-    referee.speed=age<.62?Math.min(6,run*distance*5):leave*referee.speed;
-    referee.lift=ease((age-.47)/.22)*(1-ease((age-1)/1.5));
-    if(age>.6 && age<1.5)referee.card=card.color==='yellow'||(card.color==='second'&&age<.83)?'yellow':'red';
-    break;
-  }
-  people.push(referee);
-  const linesmanX=(team:'home'|'away',dots:PitchDotState[],atBall:number)=>{
-    const values=dots.filter(q=>q.team===team).map(q=>pitchX(q.x)).sort((x,y)=>team==='home'?x-y:y-x);
-    const line=values[1]??values[0]??0;
-    return team==='home'?Math.min(0,line,atBall):Math.max(0,line,atBall);
-  };
   const eventEnd=a?.eventCount??match.events.length;
   const lastEvent=match.events[eventEnd-1];
   const flag=!!a?.ballRestart&&!!lastEvent&&/impedimento/i.test(lastEvent.text);
-  for(const team of ['home','away'] as const){
-    const north=team==='away', x0=linesmanX(team,current,pitchX(a?.ballX??match.ballX));
-    const x1=linesmanX(team,b?.dots??current,pitchX(b?.ballX??match.ballX));
-    const x=lerp(x0,x1,f);
-    people.push({
-      id:north?'assistant-north':'assistant-south',x,z:north?-34.65:34.65,
-      dx:Math.abs(x1-x0)>.15?Math.sign(x1-x0):0,dz:north?1:-1,
-      speed:Math.abs(x1-x0)*4,step:clock(time)*4.7+(north?0:.9),team:'official',
-      flag:true,flagRaised:flag&&(north?ball[0]>=0:ball[0]<0),
-    });
-  }
+  addOfficials(people,frames,i,f,ball,current,a?.ballX??match.ballX,flag);
   const trail=a?.ballFlight&&b?.ballFlight&&ball[1]>.7&&!b.ballRestart
     ?touchPosition(a,b,match,f-.24):undefined;
   return { people, ball, net, danger:chanceLevel(a), trail, time, reviewing: (a?.banner??match.activeBanner)?.title?.includes('VAR')??false, carrier };
@@ -475,7 +437,7 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     segment(pose,limb.boot,foot,toe,size,facing,forward);
     joint(pose,limb.knee,knee,size);
     joint(pose,limb.toe,toe,size);
-    const up=p.flagRaised&&side===1?1:Math.max(lift,header*(.39+.075*side));
+    const up=Math.max(lift,header*(.39+.075*side));
     const shoulder=point(side*.214,1.414,0);
     const armAngle=path.arm*(1-up)-side*kick*.42,forearm=armAngle+path.elbow*(1-up);
     const elbowY=1.414-.3*Math.cos(armAngle)+up*.5;
@@ -547,10 +509,6 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
         elbow[k]=lerp(bent[k],(shoulder[k]+hand[k])/2,Math.max(hands,.25));
       }
     }
-    if(p.card && side===1){
-      mesh.box(hand[0]-.105,hand[1]+.015,hand[2]-.048,.21,.32,.096,
-        color(p.card==='red'?'#ff2222':'#fff200'));
-    }
     castPart(shadows,light,shoulder,elbow,.109*size);
     castPart(shadows,light,elbow,hand,.087*size);
     segment(pose,limb.arm,shoulder,elbow,size,facing,forward);
@@ -562,18 +520,6 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     const scale=size/(Math.hypot(...reachHand)||1);
     segment(pose,limb.hand,hand,[hand[0]+reachHand[0]*scale,hand[1]+reachHand[1]*scale,
       hand[2]+reachHand[2]*scale],size,facing,forward);
-    if(p.flag&&side===1){
-      const rise=p.flagRaised?1:-1;
-      const cloth=(u:number,v:number):V3=>[
-        hand[0]+rise*.065*v+u,hand[1]+rise*(.28+.42*v)-.14*u,
-        hand[2]+u*(.36+.17*Math.sin(step+u*5))];
-      mesh.beam(hand,cloth(0,1),.022,dark);
-      for(let row=0;row<2;row++)for(let col=0;col<2;col++){
-        const u=col*.27,v=row*.5;
-        mesh.quad(cloth(u,v),cloth(u+.27,v),cloth(u+.27,v+.5),cloth(u,v+.5),
-          color(row===col?'#ff5326':'#fff344'),true);
-      }
-    }
   }
 }
 
@@ -625,13 +571,14 @@ export class MatchActors {
     const keeperColors=[color('#23cf91'),color('#ff8619'),color('#45b9ff'),color('#c97aff'),color('#f7f4eb')];
     const contrast=(c:RGB)=>Math.min(...[home,away].map(k=>Math.hypot(c[0]-k[0],c[1]-k[1],c[2]-k[2])));
     keeperColors.sort((a,b)=>contrast(b)-contrast(a));
+    const officials=refereeKit(home,away);
     for(const p of scene.people){
       // Inclui a extensão da defesa do goleiro e da sombra ao entardecer.
       const reach=p.action?Math.max(4,Math.hypot(p.action.at.x-52.5-p.x,p.action.at.y-34-p.z)+1)
         :light==='dusk'?3.6:2.4;
       if(view&&!view.intersects(p.x,1.5,p.z,reach,1.65,reach))continue;
-      const look=looks.get(p.id)??fallback;
-      const kit=p.keeper?keeperColors[p.team==='home'?0:1]:p.team==='home'?home:p.team==='away'?away:color('#d6e462');
+      const look=looks.get(p.id)??officialLooks.get(p.id)??fallback;
+      const kit=p.keeper?keeperColors[p.team==='home'?0:1]:p.team==='home'?home:p.team==='away'?away:officials;
       const depth=matrix?matrix[3]*p.x+matrix[7]+matrix[11]*p.z+matrix[15]:1;
       let detail:Detail;
       if(matrix){
@@ -643,11 +590,9 @@ export class MatchActors {
       this.lastDetail.set(p.id,detail);
       const model=appearance(p,kit,look,detail);
       const pose=this.poses[athletes.length]??=new Float32Array(BONE_COUNT*16);
-      if(model.official)poseAthlete(mesh,p,look,light,pose,this.shadows);
-      else{
-        model.paper=true;
-        posePaper(p,look,scene.ball,pose,this.shadows,light,matrix,throwingArm);
-      }
+      model.paper=true;
+      posePaper(p,look,scene.ball,pose,this.shadows,light,matrix,throwingArm);
+      if(model.official)drawSignal(mesh,p,pose);
       athletes.push({key:modelKey(model),appearance:model,pose});
     }
     ballShadow(this.shadows,light,scene.ball);

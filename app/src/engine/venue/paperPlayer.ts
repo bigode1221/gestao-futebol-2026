@@ -1,5 +1,5 @@
 import type { Appearance } from './athlete';
-import { color,tint,type RGB,type V3 } from './mesh';
+import { color,tint,type Mesh,type RGB,type V3 } from './mesh';
 import { EYES, HEAD, MOUTH, RigMesh, STRIDE, limbs } from './rig';
 import { figures } from './jersey';
 
@@ -10,8 +10,10 @@ const circle=(n:number,at:(t:number)=>V3)=>Array.from({length:n},(_,i)=>at(i*tau
 
 // O recorte tem volume também de perfil e de costas. Cabelo, barba e rosto
 // compartilham a borda dos anéis. Não há texturas nem uma malha por quadro.
-function face(m:RigMesh,a:Appearance,q:number){
-  const {look}=a,skin=color(look.skin),hair=color(look.hair);
+type Face=Pick<Appearance['look'],'skin'|'hair'|'seed'|'hairStyle'|'hasBeard'>;
+
+function face(m:RigMesh,look:Face,q:number){
+  const skin=color(look.skin),hair=color(look.hair);
   const style=look.hairStyle,beard=look.hasBeard;
   const sides=[12,18,28,44][q],rows=[2,3,4,7][q];
   const radius=.436,depth=.337;
@@ -90,6 +92,21 @@ function face(m:RigMesh,a:Appearance,q:number){
   if(q)m.quad([.009,.006,-.054],[.009,.006,.054],[.009,.014,.05],[.009,.014,-.05],white,true);
 }
 
+// Imprensa e arquibancada usam os mesmos traços dos atletas, já projetados
+// no espaço local. Sem ossos adicionais nem trabalho por torcedor a cada quadro.
+export function paperHead(mesh:Mesh,look:Face,at:(side:number,y:number,front:number)=>V3,
+  scale:number,open:number,detail:0|1){
+  const head=new RigMesh(detail?720:320);
+  face(head,look,detail);
+  const data=head.floats();
+  for(let i=0;i<data.length;i+=STRIDE){
+    const lip=data[i+6]===MOUTH;
+    const p=at(data[i+2]*scale,(lip?data[i+1]*open-.21:data[i+1])*scale,
+      (data[i]+(lip?.321:0))*scale);
+    mesh.vertices.push(...p,data[i+3],data[i+4],data[i+5]);
+  }
+}
+
 function lettering(m:RigMesh,number:number,c:RGB,front:boolean){
   const text=String(number),scale=(front?.0063:.0108)*(text.length>2?.76:1);
   for(let i=0;i<text.length;i++){
@@ -127,7 +144,15 @@ export function paperModel(a:Appearance){
   // A nuca cobre a união do recorte durante o salto e a rotação do pescoço.
   band(0,.403,.555,.141,.121,skin);
   if(q){
-    if(a.number){
+    if(a.official){
+      // Gola, bolsos, distintivo e cordão do apito.
+      for(const s of [-1,1]){
+        m.quad([.191,.309,s*.059],[.175,.309,s*.19],[.176,.273,s*.19],[.194,.273,s*.059],trim,true);
+        m.beam([.171,.406,s*.107],[.204,.177,0],.008,trim,.007,4);
+      }
+      m.ellipsoid([.217,.171,0],[.026,.035,.026],trim,6,4);
+      m.quad([.187,.293,.114],[.181,.293,.17],[.185,.236,.17],[.19,.236,.114],white,true);
+    }else if(a.number){
       lettering(m,a.number,trim,true);
       lettering(m,a.number,trim,false);
     }
@@ -136,8 +161,10 @@ export function paperModel(a:Appearance){
       m.quad(v(-1,1),v(1,1),v(.91,0),v(-.91,0),c,true);
       m.triangle(v(-.91,0),v(.91,0),v(0,-1.08),c,true);
     };
-    shield(1,0,trim);shield(.76,.004,tint(kit,.46));shield(.48,.009,kit);
-    if(q>1){
+    if(!a.official){
+      shield(1,0,trim);shield(.76,.004,tint(kit,.46));shield(.48,.009,kit);
+    }
+    if(q>1&&!a.official){
       for(let i=-1;i<=1;i++){
         const x=.181-i*.004,z=.145+i*.011;
         m.quad([x,.34,z],[x,.34,z+.005],[x,.322,z+.005],[x,.322,z],white,true);
@@ -155,7 +182,7 @@ export function paperModel(a:Appearance){
     if(q)band(l.thigh,.50,.58,.149,.149,kit);
     ball(l.knee,[.089,.092,.088],skin);
     band(l.shin,-.01,.28,.086,.094,skin);
-    band(l.shin,.18,1,.101,.065,kit);
+    band(l.shin,.18,1,.101,.065,a.official?shorts:kit);
     if(q)band(l.shin,.214,.322,.104,.102,trim);
     ball(l.boot,[.076,.871,.092],boot,[.003,.41,0]);
     if(q>1){
@@ -169,11 +196,11 @@ export function paperModel(a:Appearance){
     if(a.captain&&l.side===1)band(l.arm,.21,.46,.134,.13,color('#ffbf32'));
     ball(l.elbow,[.082,.083,.082],sleeve);
     band(l.forearm,-.04,1,.083,.067,sleeve);
-    if(q)band(l.forearm,.71,.94,.077,.078,a.keeper?ink:trim);
+    if(q)band(l.forearm,.71,.94,.077,.078,a.keeper||a.official?ink:trim);
     ball(l.hand,a.keeper?[.108,.128,.099]:[.087,.103,.08],glove);
     if(q>1)m.ellipsoid([-.066,-.023,-l.side*.041],[.043,.052,.046],glove,sides-3,rows-1);
   }
-  face(m,a,q);
+  face(m,a.look,q);
   // A cor chapada usa o caminho sem normais do mesmo shader e do fallback CPU.
   const data=m.floats();
   for(let i=7;i<data.length;i+=STRIDE)data[i]=data[i+1]=data[i+2]=0;

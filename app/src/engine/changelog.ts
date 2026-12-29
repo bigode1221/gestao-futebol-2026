@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.37.0',date:'2026-12-28',title:'Arbitragem, imprensa e torcida em 3D',changes:[
+    'O juiz e os bandeirinhas correm de frente para a direção em que se deslocam. O juiz para diante do jogador para mostrar o cartão.',
+    'Árbitros, repórteres, fotógrafos, operadores de câmera e torcedores ganharam o mesmo estilo de recorte dos jogadores.',
+    'Nas arquibancadas, a torcida aplaude, levanta os braços e exibe cachecóis nas cores dos clubes.'
+  ]},
   {version:'0.36.0',date:'2026-12-28',title:'Jogadores em estilo de recorte no 3D',changes:[
     'No ao vivo e nos replays, os jogadores ganharam cabeças grandes, expressões e uniformes com número na frente e nas costas.',
     'A passada muda entre caminhada, trote e corrida. Braços, tronco e cabeça acompanham o ritmo e a direção da jogada.',

@@ -73,6 +73,10 @@ ${sunShader}
 #endif
 void main() {
   // As sombras móveis usam UV local e opacidade no lugar da cor.
+  if(vColor.b>2.5){
+    gl_FragColor=vec4(vec3(vColor.rg,vColor.b-3.)*uExposure,1.);
+    return;
+  }
   if(vColor.g < 0.){
     vec2 uv=vec2(vColor.g+2.,vColor.b);
     float alpha=vColor.r*(1.-smoothstep(.04,1.,dot(uv,uv)));

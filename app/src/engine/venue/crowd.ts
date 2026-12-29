@@ -1,4 +1,5 @@
 import { color, Mesh, type RGB, type V3 } from './mesh';
+import { paperHead } from './paperPlayer';
 import { supporterColors } from './supporters';
 import type { Frustum } from './visibility';
 
@@ -54,59 +55,55 @@ export class CrowdSelection {
 export function supporterModel(team:string,k:number){
   const m=new Mesh();
   const colors=supporterColors(team,k);
-  const shirt=color(colors.shirt),ink=color(colors.ink),skin=color(colors.skin),hair=color(colors.hair);
+  const shirt=color(colors.shirt),ink=color(colors.ink),skin=color(colors.skin);
   const jeans=color(k%2?'#303c56':'#1f283c'),white=color('#fff5e5'),black=color('#191720');
   const cap=k%3===0,scarf=k===0||k===4||k===6;
   const band=(x:number,y:number,z:number,w:number,h:number,c:RGB)=>{
     m.quad([x,y,z],[x+w,y,z],[x+w,y+h,z],[x,y+h,z],c,true);
   };
   for(const s of [-1,1]){
-    const ankle:V3=[s*.147,.092,s*.074];
-    const knee:V3=[s*.13,.48,.05+s*.046];
-    m.limb([s*.11,.91,0],knee,.115,.083,jeans,6);
-    m.limb(knee,ankle,.085,.06,k===5?skin:jeans,5);
-    m.beam(ankle,[ankle[0],.07,ankle[2]+.175],.078,k%3?white:black,.066);
+    const ankle:V3=[s*.125,.086,s*.038];
+    m.limb([s*.111,.478,0],ankle,.119,.088,jeans,6);
+    m.ellipsoid([ankle[0],.071,ankle[2]+.05],[.102,.076,.134],k%3?white:black,6,3);
   }
-  m.limb([0,.824,0],[0,1.371,0],.199,.237,shirt,9);
-  m.limb([0,.835,0],[0,.87,0],.21,.21,ink,9);
-  if(k%3===0)band(-.049,.87,.233,.098,.49,ink);
-  if(k%3===1)band(-.19,1.14,.227,.38,.086,ink);
-  m.limb([0,1.33,0],[0,1.55,0],.091,.077,skin,6);
-  m.ellipsoid([0,1.594,.038],[.142,.177,.15],skin,9,6);
-  m.ellipsoid([0,1.68,.003],[.156,.117,.158],cap?shirt:hair,9,5);
-  if(cap)m.beam([0,1.693,.076],[0,1.67,.266],.082,shirt,.028,6);
-  if(k===4||k===7)for(const s of [-1,1]){
-    m.ellipsoid([s*.114,1.615,-.059],[.067,.149,.104],hair,6,4);
+  m.ellipsoid([0,.475,0],[.241,.126,.149],jeans,8,4);
+  const hem=(angle:number,top:boolean):V3=>[(top?.222:.264)*Math.cos(angle),top?.908:.491,(top?.125:.16)*Math.sin(angle)];
+  for(let j=0;j<12;j++){
+    const a=j*Math.PI/6,b=(j+1)*Math.PI/6;
+    m.quad(hem(a,false),hem(b,false),hem(b,true),hem(a,true),shirt,true);
   }
-  if(k===3||k===5||k===7)m.ellipsoid([0,1.49,.087],[.112,.078,.091],hair,7,4);
-  for(const s of [-1,1]){
-    m.beam([0,1.265,.24],[s*.097,1.39,.16],.015,ink,.018,4);
-    m.ellipsoid([s*.054,1.601,.176],[.013,.012,.012],black,5,3);
-    m.beam([s*.055,1.564,.173],[s*.1,1.564,.143],.012,s>0?ink:shirt,.011,4);
+  band(-.211,.509,.155,.422,.026,ink);
+  if(k%3===0)band(-.043,.528,.163,.086,.328,ink);
+  if(k%3===1)band(-.216,.682,.148,.432,.067,ink);
+  band(-.139,.756,.154,.052,.057,k%2?ink:color('#ffda4b'));
+  if(k===2||k===5)for(const s of [-1,1]){
+    band(s*.126-.033,.563,.167,.066,.316,ink);
+    for(let j=0;j<4;j++)band(s*.126-.033,.585+j*.066,.171,.066,.023,color(team));
   }
-  if(k===1||k===6)m.beam([-.107,1.602,.177],[.107,1.602,.177],.03,black,.03,6);
-  m.ellipsoid([0,1.54,.178],[.037,.025,.013],color('#552423'),6,3);
-  band(-.026,1.541,.193,.052,.012,white);
-  band(-.103,1.24,.235,.05,.062,k%2?ink:color('#ffda4b'));
-
+  paperHead(m,{skin:colors.skin,hair:colors.hair,seed:k+14,hairStyle:[0,1,2,0,3,1,0,3][k],
+    hasBeard:k===3||k===5||k===7},(u,h,v)=>[u,1.18+h,.02+v],.696,k%2?.82:.46,0);
+  if(cap){
+    m.ellipsoid([0,1.39,0],[.278,.149,.239],shirt,10,5);
+    m.beam([-.182,1.335,.231],[.206,1.335,.231],.046,ink,.046,6);
+  }
   for(const s of [-1,1]){
     const arm=m.vertices.length;
-    const shoulder:V3=[s*.205,1.354,0],elbow:V3=[s*.318,1.651,.109];
-    const wrist:V3=[s*(scarf?.33:.216),1.963,.18];
-    m.limb(shoulder,[s*.274,1.526,.067],.104,.093,shirt,7);
-    m.limb([s*.261,1.5,.052],[s*.274,1.53,.065],.095,.094,ink,6);
-    m.limb([s*.273,1.512,.063],elbow,.069,.063,skin,6);
-    m.limb(elbow,wrist,.068,.044,skin,6);
-    m.ellipsoid(wrist,[.069,.08,.063],skin,6,4);
-    // Bandeiras de material por braço. Quem segura um cachecol move os dois juntos.
+    const wrist:V3=[s*(scarf?.322:.375),1.713,.134];
+    m.ellipsoid([s*.23,.829,0],[.092,.098,.088],shirt,6,3);
+    m.limb([s*.233,.826,0],[s*.346,1.054,.061],.094,.085,shirt,6);
+    m.beam([s*.329,1.021,.059],[s*.352,1.067,.066],.089,ink,.087,6);
+    m.limb([s*.346,1.051,.063],[s*.399,1.356,.122],.071,.062,skin,6);
+    m.limb([s*.399,1.342,.122],wrist,.062,.054,skin,6);
+    m.ellipsoid(wrist,[.071,.085,.071],skin,6,4);
+    // O canal vermelho marca qual braço acompanha o movimento no shader.
     const code=scarf?3:s===1?6:9;
     for(let i=arm+3;i<m.vertices.length;i+=6)m.vertices[i]+=code;
   }
   if(scarf){
     const cloth=m.vertices.length;
-    band(-.39,1.915,.233,.78,.128,color(team));
-    for(let i=0;i<6;i++)band(-.369+i*.135,1.915,.237,.048,.128,color(colors.trim));
-    for(const s of [-1,1])band(s*.383-.021,1.835,.24,.042,.095,ink);
+    band(-.39,1.657,.193,.78,.135,color(team));
+    for(let i=0;i<6;i++)band(-.369+i*.135,1.657,.198,.048,.135,color(colors.trim));
+    for(const s of [-1,1])band(s*.383-.021,1.58,.194,.042,.091,ink);
     for(let i=cloth+3;i<m.vertices.length;i+=6)m.vertices[i]+=3;
   }
   return m.floats();
@@ -132,19 +129,19 @@ void main(){
     float side=arm==2.?1.:-1.;
     float offset=cloth?0.:side*(.27+fract(seed*7.)*1.7);
     float rise=smoothstep(-.36,.82,sin(phase*.63+offset)+uReaction*.95);
-    float angle=(1.-rise)*(cloth?1.38:2.27)+.14*(1.+beat);
+    float angle=(1.-rise)*(cloth?1.57:2.42)+.062*(1.+beat);
     if(!cloth){
       // Palmas alternadas com acenos e punhos erguidos.
       float clap=step(.57,fract(seed*31.))*smoothstep(-.64,.18,cos(phase*.47))*(1.-uReaction);
-      angle=mix(angle,1.25,clap);
-      float hand=smoothstep(1.62,1.96,pos.y);
-      pos.x+=side*hand*mix(.112*sin(phase+offset),-.11+.086*beat,clap);
+      angle=mix(angle,1.53,clap);
+      float hand=smoothstep(1.34,1.71,pos.y);
+      pos.x+=side*hand*mix(.112*sin(phase+offset),-.255+.067*beat,clap);
     }
     float c=cos(angle),s=sin(angle);
-    pos.yz=mat2(c,s,-s,c)*(pos.yz-vec2(1.354,0.))+vec2(1.354,0.);
+    pos.yz=mat2(c,s,-s,c)*(pos.yz-vec2(.83,0.))+vec2(.83,0.);
   }
-  pos.x*=.91+.15*fract(seed*71.);
-  pos.x+=max(0.,pos.y-.82)*sin(phase)*.069;
+  pos.x*=.92+.10*fract(seed*71.);
+  pos.x+=max(0.,pos.y-.59)*sin(phase)*.069;
   pos.y=pos.y*(.92+.135*fract(seed*37.))+jump;
   vec2 inward=normalize(clamp(aSeat.xz,vec2(-48.,-29.),vec2(48.,29.))-aSeat.xz);
   float turn=(fract(seed*101.)-.5)*.52+sin(phase*.51)*.082;

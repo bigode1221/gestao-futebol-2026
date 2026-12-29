@@ -34,75 +34,76 @@ export function supporterAtlas(home:string,away:string,size:1024|2048=1024){
       ctx.save();ctx.translate((side*8+k)*64,pose*128);
       ctx.beginPath();ctx.rect(1,2,62,124);ctx.clip();
       const {skin,hair,shirt,ink}=supporterColors(team,k);
-      const top=(pose===0?54:pose===1?51:48)+k%4;
-      const shade='rgba(14,17,31,.34)';
-      const offset=pose===1?-2:pose>=3?2:0;
+      const dark='#211927',white='#fffaf0';
+      const dy=(pose===0?2:pose===5?-3:0)+k%3;
+      const head=46+dy,top=64+dy,scarf=(k===0||k===4||k===6)&&pose>=4;
+      const raised=(s:number)=>pose>=3||(pose===2&&s===(k%2?1:-1));
+      const cuff=(s:number)=>32+s*(raised(s)?24:19);
+      const palm=(s:number)=>32+s*(raised(s)?25:pose===1?4:21);
+      const height=(s:number)=>raised(s)?(pose===5?12:pose===4?16:26)+(scarf?0:s*3):top+(pose===1?10:23);
+      const pants=k%2?'#303c56':'#1f283c';
       for(const s of [-1,1]){
-        const trouser=k%2?'#293244':'#18202b';
-        line(32+s*6,top+30,32+s*10,98,12,trouser);
-        line(32+s*10,98,32+s*9,116,9,k===5?skin:trouser);
-        line(32+s*9,118,32+s*12,118,6,k%3?'#d2cbc0':'#14191e');
-        const raised=pose>=3||(pose===2&&s===(k%2?1:-1));
-        const clap=!raised&&pose===1;
-        const x=32+s*(raised?21+k%5:clap?4:18);
-        const y=raised?(pose===5?13:pose===4?21:26)+(k%2?s*5:0):top+(clap?10:27);
-        const elbow=32+s*(raised?21:17),bend=raised?top-8:top+17;
-        line(elbow,bend,x,y,6,skin);oval(x,y,3.8,4.7,skin);
-        line(32+s*8,top+6,elbow,bend,9,shirt);
-        line(elbow,bend,elbow-s,bend+(raised?2:-2),8,ink);
-        if(raised)line(x,y-2,x+s,y-6,2.2,skin);
-        if(k%3===2)line(x-1,y+3,x+1,y+3,4,trim);
+        line(32+s*6,top+24,32+s*8,115,13,pants);
+        oval(32+s*9,117,7.6,4.7,dark);
+        oval(32+s*9,116,6.8,3.9,k%3?white:dark);
+        const elbow=raised(s)?top-11:top+13;
+        line(32+s*11,top+3,cuff(s),elbow,10,dark);
+        line(32+s*11,top+3,cuff(s),elbow,9,shirt);
+        line(cuff(s),elbow,palm(s),height(s),7.5,dark);
+        line(cuff(s),elbow,palm(s),height(s),6.6,skin);
+        line(cuff(s)-2,elbow,cuff(s)+2,elbow,3,ink);
+        oval(palm(s),height(s),4.9,5.3,dark);
+        oval(palm(s),height(s),4.4,4.8,skin);
       }
-      line(32,top+8,32,top+29,25,shirt);
-      ctx.fillStyle=shirt;ctx.fillRect(20,top+8,24,30);
-      line(21,top+37,43,top+37,2,ink);
-      if(k%3===0){ctx.fillStyle=ink;ctx.fillRect(27,top+4,6,34);}
-      if(k%3===1)line(22,top+13,42,top+13,5,ink);
-      const fabric=ctx.createLinearGradient(19,0,45,0);
-      fabric.addColorStop(0,shade);fabric.addColorStop(.45,'rgba(255,255,255,.08)');fabric.addColorStop(1,'rgba(0,8,21,.36)');
-      ctx.fillStyle=fabric;ctx.fillRect(20,top+6,24,32);
-      line(26,top+1,32,top+6,3,ink);line(32,top+6,38,top+1,3,ink);
-      oval(39,top+8,2,2.3,k%2?'#ffdf65':ink);
-      if(k===1||k===5){
-        line(21,top,42,top+4,6,team);line(24,top,25,top+25,5,team);
-        for(const dy of [7,15,23])line(23,top+dy,27,top+dy,2,trim);
+      ctx.fillStyle=shirt;ctx.strokeStyle=dark;ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(20,top-2);ctx.lineTo(44,top-2);
+      ctx.lineTo(48,top+25);ctx.lineTo(16,top+25);ctx.closePath();ctx.fill();ctx.stroke();
+      if(k%3===0)line(32,top+2,32,top+23,5,ink);
+      if(k%3===1)line(20,top+11,44,top+11,4,ink);
+      line(18,top+23,46,top+23,2,ink);
+      oval(39,top+7,2,2.5,k%2?ink:'#ffda4b');
+      if(k===2||k===5)for(const sign of [-1,1]){
+        line(32+sign*7,top,32+sign*9,top+21,5,ink);
+        for(let i=0;i<4;i++)line(30+sign*8,top+3+i*5,34+sign*8,top+3+i*5,2,team);
       }
-      ctx.save();ctx.translate(32+offset,top-8);
-      line(0,-2,0,8,10,skin);
-      for(const s of [-1,1])oval(s*8,-.5,2,3,skin);
-      if(k===4||k===7)oval(0,2,10,14,hair);
-      oval(0,-1,8.6,10.4,skin);
-      oval(1,1,2,2.1,'rgba(60,25,5,.22)');
-      oval(-4,-2,3,4,'rgba(255,225,188,.18)');
-      oval(-1,-6,8.5,k===2?3:5,hair);
-      if(k===4||k===7)for(let i=0;i<4;i++)oval(-6+i*4,-9,3.8,4,hair);
-      if(k%3===0){oval(0,-8,9,5,shirt);line(-8,-6,11,-6,3,ink);}
-      if(k===3||k===5||k===7){line(-6,4,0,8,4,hair);line(0,8,6,4,4,hair);}
-      for(const s of [-1,1]){
-        line(s*2,-2,s*5,-3,1.3,hair);
-        oval(s*3.3,0,1.8,1.34,'#eee3d8');
-        oval(s*3.3,0,1.1,1.28,'#24202a');
+      ctx.save();ctx.translate(32+(pose===1?-1:pose>=3?1:0),head);
+      for(const s of [-1,1])oval(18.2*s,1,2.5,3.9,skin);
+      oval(0,0,19.6,19.1,dark);oval(0,0,18.85,18.35,skin);
+      ctx.save();ctx.beginPath();ctx.ellipse(0,0,19.1,18.7,0,0,Math.PI*2);ctx.clip();
+      if(k===3||k===5||k===7){
+        ctx.fillStyle=hair;ctx.beginPath();ctx.moveTo(-20,2);ctx.quadraticCurveTo(0,13,20,2);
+        ctx.lineTo(20,20);ctx.lineTo(-20,20);ctx.fill();
+        oval(0,9,6.1,3.7,skin);
       }
-      if(k===1||k===6)line(-6,0,6,0,4,'#242537');
-      if(pose>=2){oval(0,5,2.8,2.4,'#491e19');line(-2,4,2,4,1,'#ffe6cb');}
-      else line(-2,5,2,5,1.3,'#803f2d');
-      line(-6,3,-5,3,2,team);line(5,3,6,3,2,trim);
+      oval(0,-18,20,8,hair);
+      if(k===4||k===7)for(let j=-3;j<=3;j++)oval(j*5,-15+.51*j*j,4.4,5.6,hair);
+      if(k===1||k===5)line(-16,-7,4,-14,6,hair);
       ctx.restore();
-      if(pose===1){
-        for(const sign of [-1,1]){
-          line(32+sign*16,top+17,32+sign*4,top+10,6,skin);
-          oval(32+sign*4,top+10,4,5,skin);
-        }
+      if(k===2)for(let j=-2;j<=2;j++){
+        ctx.fillStyle=hair;ctx.beginPath();ctx.moveTo(j*5-6,-11);
+        ctx.lineTo(j*5-3,-22+j*j);ctx.lineTo(j*5+5,-11);ctx.fill();
       }
-      if(k===2||k===5){
-        for(const sign of [-1,1])line(32+sign*7,top,32+sign*9,top+23,5,ink);
-        for(let i=0;i<4;i++)for(const sign of [-1,1])line(30+sign*8,top+4+i*5,34+sign*8,top+4+i*5,2,team);
+      if(k%3===0){oval(0,-13,16.5,7,shirt);line(-17,-9,17,-9,3.1,ink);}
+      for(const s of [-1,1]){
+        ctx.save();ctx.translate(s*5.1,.2);ctx.rotate(s*.26);
+        oval(0,0,5.55,6.94,dark);oval(0,0,5.13,6.51,white);
+        oval(-s*1.16,0,1.13,1.35,dark);
+        ctx.restore();
+        line(s*.7,-5.9,s*10,-8,1.37,dark);
+        if(k%2===0)line(s*11,3,s*14,2,1.96,team);
       }
-      if(pose>=4&&(k===0||k===4||k===6)){
-        const y=pose===5?13:21;
-        line(7,y+6,7,y+12,4,trim);line(57,y+6,57,y+12,4,trim);
-        line(6,y,58,y,10,team);
-        for(let i=8;i<=56;i+=12)line(i,y-4,i,y+4,4,trim);
+      if(pose>=2){oval(0,9,4.3,2.7,dark);line(-2.6,8,2.6,8,1.1,white);}
+      else line(-3.5,9,3.5,9,1.45,dark);
+      ctx.restore();
+      if(pose===1)for(const s of [-1,1]){
+        line(cuff(s),top+13,palm(s),height(s),6.6,skin);
+        oval(palm(s),height(s),4.4,4.8,skin);
+      }
+      if(scarf){
+        const y=height(1);
+        line(7,y+5,7,y+11,4,trim);line(57,y+5,57,y+11,4,trim);
+        line(7,y,57,y,10,team);
+        for(let i=8;i<=56;i+=12)line(i,y-3,i,y+3,4,trim);
       }
       ctx.restore();
     }
@@ -112,8 +113,8 @@ export function supporterAtlas(home:string,away:string,size:1024|2048=1024){
       ctx.fillStyle=i%2?team:trim;
       for(const sign of [-1,1])for(let j=0;j<3;j++){
         const w=sign*6,origin=x+(sign===1?7:249);
-        ctx.fillRect(origin+j*w,28+j*17,w,14);
-        ctx.fillRect(origin+j*w,92-j*17,w,14);
+        ctx.fillRect(origin+j*w,y+28+j*17,w,14);
+        ctx.fillRect(origin+j*w,y+92-j*17,w,14);
       }
       for(const dy of [7,112])ctx.fillRect(x,y+dy,256,8);
       ctx.save();ctx.translate(x+128,y+91);ctx.scale(1,1.7);
