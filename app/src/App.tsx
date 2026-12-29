@@ -1,4 +1,7 @@
-import {pending,schedulePress} from './engine/press/session'
+import { Deadline, PresidentNotice, type Guard } from './components/press/Attendance'
+import { atRisk } from './engine/press/attendance'
+import { addDays } from './engine/clubWeek'
+import {pending,schedulePress,skipPress} from './engine/press/session'
 import {observePressEvents} from './engine/press/events'
 import {collectMail,mailPending} from './engine/mail';
 import {promiseStatus} from './engine/diary';
@@ -79,6 +82,7 @@ import {
   formatBrDate,
   getNextUserFixture,
   startNextSeason,
+  advanceBreak,
 } from './engine/seasonEngine';
 import {
   loadCommunityPacks,
@@ -244,6 +248,7 @@ export default function App() {
   const [subTab, setSubTab] = useState<string>('visao');
   const [marketQuery,setMarketQuery]=useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [warning,setDeadline]=useState<Guard|null>(null);
   const [preMatch,setPreMatch]=useState<'live'|'quick'|null>(null);
   const [liveMatch, setLiveMatch] = useState<LiveMatchState | null>(null);
   const [showOffersModal, setShowOffersModal] = useState(false);
@@ -552,20 +557,20 @@ export default function App() {
     </>;
   }
 
-  const startLiveMatch = () => {
+  const startLiveMatch = (source:GameSave) => {
     setPreMatch(null);
     if (!nextFixture) return;
-    const home = activeSave.clubs.find((c) => c.id === nextFixture.homeClubId) ?? resolveContinentalClub(activeSave, nextFixture.homeClubId);
-    const away = activeSave.clubs.find((c) => c.id === nextFixture.awayClubId) ?? resolveContinentalClub(activeSave, nextFixture.awayClubId);
+    const home = source.clubs.find((c) => c.id === nextFixture.homeClubId) ?? resolveContinentalClub(source, nextFixture.homeClubId);
+    const away = source.clubs.find((c) => c.id === nextFixture.awayClubId) ?? resolveContinentalClub(source, nextFixture.awayClubId);
     if (!home || !away) return;
     try {
       setLiveMatch(
         createLiveMatch(nextFixture, home, away, {
           userClubId: userClub.id,
-          fanConfidence: activeSave.fanConfidence,
-          pressEffect: activeSave.activePressEffect ?? null,
-          showEngineAuditLog: activeSave.showEngineAuditLog,
-          bonusM:promisedBonus(activeSave,nextFixture),leagueClubCount:activeSave.clubs.length,save:activeSave,
+          fanConfidence: source.fanConfidence,
+          pressEffect: source.activePressEffect ?? null,
+          showEngineAuditLog: source.showEngineAuditLog,
+          bonusM:promisedBonus(source,nextFixture),leagueClubCount:source.clubs.length,save:source,
         })
       );
     } catch (e) {
@@ -573,12 +578,18 @@ export default function App() {
     }
   };
 
-  const advance = async (until: string, mode?: 'live'|'quick') => {
+  const advance = async (until: string, mode?: 'live'|'quick',approved?:GameSave) => {
     if (!nextFixture || busy.current) return;
-    if (nextFixture.dateIso <= activeSave.currentDateIso) {
+    const source=approved??activeSave
+    const items=atRisk(source,until<nextFixture.dateIso?until:nextFixture.dateIso)
+    if(!approved&&items.length){
+      setDeadline({items,proceed:next=>void advance(until,mode,next)})
+      return
+    }
+    if (nextFixture.dateIso <= source.currentDateIso) {
       if (mode) {
-        const prepared=beforeLegacyGame(activeSave,nextFixture);
-        if(prepared!==activeSave)commitSave(prepared);
+        const prepared=beforeLegacyGame(source,nextFixture);
+        if(prepared!==source)commitSave(prepared);
         setPreMatch(mode);
       }
       return;
@@ -587,17 +598,17 @@ export default function App() {
     setProcessing(true);
     setAdvancing(true);
     try {
-      const {save:advanced} = await runSeasonTaskWithAudit({save:activeSave,until});
+      const {save:advanced} = await runSeasonTaskWithAudit({save:source,until});
       const save=mode&&advanced.currentDateIso===nextFixture.dateIso?beforeLegacyGame(advanced,nextFixture):advanced;
       commitSave(save);
-      if (save.currentDateIso.slice(0,7) !== activeSave.currentDateIso.slice(0,7)) {
+      if (save.currentDateIso.slice(0,7) !== source.currentDateIso.slice(0,7)) {
         await checkpoint(save, 'Virada do mês ' + save.currentDateIso.slice(0,7));
       }
       if (save.incomingBids?.some(b => b.expires === save.currentDateIso)) {
         setSection('transferencias');
         setSubTab('propostas');
       } else if (save.pauseForRequests !== false && save.playerMessages.some(m =>
-        !m.resolved && !activeSave.playerMessages.some(old => old.id === m.id))) {
+        !m.resolved && !source.playerMessages.some(old => old.id === m.id))) {
         setSection('social');
         setSubTab('mensagens');
       } else if (mode && save.currentDateIso === nextFixture.dateIso && !save.needsEmergencyMeeting) {
@@ -613,14 +624,20 @@ export default function App() {
   };
   const handleGoToMatch = () => { if(nextFixture) void advance(nextFixture.dateIso,'live'); };
   const handleQuickSimulateMatch = () => { if(nextFixture) void advance(nextFixture.dateIso,'quick'); };
-  const confirmPreMatch = async () => {
+  const confirmPreMatch = async (approved?:GameSave) => {
     if(!nextFixture||busy.current)return;
+    const source=approved??activeSave
+    const items=atRisk(source,nextFixture.dateIso,true)
+    if(!approved&&items.length){
+      setDeadline({items,proceed:next=>void confirmPreMatch(next)})
+      return
+    }
     const mode=preMatch;
     busy.current=true;
     setPreMatch(null);
     try {
       await Promise.race([
-        checkpoint(activeSave,`Antes de ${nextFixture.id}`),
+        checkpoint(source,`Antes de ${nextFixture.id}`),
         new Promise<void>(r=>setTimeout(r,2500)),
       ]);
     } catch {
@@ -628,8 +645,8 @@ export default function App() {
     } finally {
       busy.current=false;
     }
-    if(mode==='live')startLiveMatch();
-    else if(mode==='quick')void processRound({save:activeSave,fixture:nextFixture});
+    if(mode==='live')startLiveMatch(source);
+    else if(mode==='quick')void processRound({save:source,fixture:nextFixture});
   };
 
   const handleUpdateTactic = (tactic: TeamTactic) => {
@@ -847,6 +864,7 @@ export default function App() {
   const handleAcceptEmergencyChallenge = (challenge: EmergencyChallenge) => {
     const next = structuredClone(activeSave);
     next.emergencyChallenge = challenge;
+    if(next.newsroom?.attendance?.ultimatum)next.newsroom.attendance.ultimatum.meeting=false;
     next.lastEmergency={clubId:next.userClubId,year:next.seasonYear,round:next.currentRound};
     next.needsEmergencyMeeting = false;
     if(supportersCutsceneConfig) next.cutsceneSeen={...next.cutsceneSeen,supporters_meeting:(next.cutsceneSeen?.supporters_meeting??0)+1};
@@ -939,19 +957,56 @@ export default function App() {
     setSubTab('visao');
   };
 
-  const handleStartNextSeason = async () => {
-    if(activeSave.incomingBids?.length&&!window.confirm('Ao virar a temporada, as propostas sem resposta expiram. Continuar?'))return;
-    if(busy.current)return;busy.current=true;try{await checkpoint(activeSave,'Antes da nova temporada');}finally{busy.current=false;}
-    const next = startNextSeason(activeSave);
+  const handleBreak = (approved?:GameSave) => {
+    const source=approved??activeSave
+    const items=atRisk(source,[addDays(source.currentDateIso,7),source.seasonYear+'-12-31'].sort()[0])
+    if(!approved&&items.length){
+      setDeadline({items,proceed:handleBreak})
+      return
+    }
+    const next=advanceBreak(source)
+    commitSave(next)
+    if(next.incomingBids?.length)handleNavigate('clube','mercado')
+  }
+
+  const handleStartNextSeason = async (approved?:GameSave) => {
+    const source=approved??activeSave
+    const items=atRisk(source,'',false,true)
+    if(!approved&&items.length){
+      setDeadline({items,proceed:next=>void handleStartNextSeason(next)})
+      return
+    }
+    if(source.incomingBids?.length&&!window.confirm('Ao virar a temporada, as propostas sem resposta expiram. Continuar?'))return;
+    if(busy.current)return;busy.current=true;try{await checkpoint(source,'Antes da nova temporada');}finally{busy.current=false;}
+    const next = startNextSeason(source);
     commitSave(next);
     setSection('inicio');
     setSubTab('visao');
   };
 
+  const approveDeadline=(delegate:boolean)=>{
+    if(!warning)return
+    setDeadline(null)
+    const source=delegate?warning.items.reduce((s,p)=>skipPress(s,p.id,true),activeSave):activeSave
+    if(delegate){
+      commitSave(source)
+      if(source.needsEmergencyMeeting){setPreMatch(null);return}
+    }
+    warning.proceed(source)
+  }
   const currentNav = NAV_ITEMS.find((n) => n.id === section) ?? NAV_ITEMS[0];
 
   return (
     <div className="career-safe-shell h-full w-full bg-[#090D16] text-slate-100 flex overflow-hidden">
+      {warning&&<Deadline save={activeSave} items={warning.items} onBack={()=>setDeadline(null)}
+        onAttend={()=>{setDeadline(null);setPreMatch(null);handleNavigate('social','coletivas')}}
+        onSkip={()=>approveDeadline(false)} onDelegate={()=>approveDeadline(true)}/>}
+      {activeSave.newsroom?.attendance?.ultimatum?.meeting&&!activeSave.needsEmergencyMeeting&&!activeSave.needsBoardMeeting&&!activeCutscene&&!activeSave.firedFromClubName&&
+        <PresidentNotice save={activeSave} onAccept={()=>{
+          const copy=structuredClone(activeSave)
+          copy.newsroom!.attendance!.ultimatum!.meeting=false
+          commitSave(copy)
+        }}/>}
       {!activeCutscene && !activeSave.needsBoardMeeting && !activeSave.needsEmergencyMeeting &&
         (activeSave.stories?.length || (activeSave.trip && !activeSave.trip.hotel)) ?
         <CareerScenes key={activeSave.stories?.[0]?.id??'booking'} save={activeSave} club={userClub} commit={commitSave}/> : null}
@@ -997,7 +1052,7 @@ export default function App() {
           {activeSave.playerMessages.filter(m=>m.chosenPromise==='play_next'||m.chosenPromise==='rest_next').map(m=>
             <p className="prematch-warning" key={m.id}>Promessa a {m.playerName} · {m.chosenPromise==='play_next'?'começar como titular':'começar no banco'} · {promiseStatus(prepared,nextFixture,m.playerId,m.chosenPromise==='play_next')}.</p>)}
           <h3>Escalação atual</h3><LineupPresetBar active={userClub.activeLineupPreset} onChange={handleLineupPreset}/><div className="prematch-lineup">{starters.map(({slot,player},i)=><div key={i}><small>{slot.label}</small><span>{player ? `#${player.shirtNumber ?? '—'} ${player.name}` : 'Sem atleta'}</span><b>{player?player.injuryDays>0?'Lesionado':!canBeSelected(player)?'Poupado':suspended(player,nextFixture.competition)?'Suspenso':`${Math.round(player.stamina-travel)}%`:'—'}</b></div>)}</div></div>
-          <footer><button onClick={()=>{setPreMatch(null);handleNavigate('taticas','campinho');}}>Revisar escalação</button><button className="prematch-primary" onClick={confirmPreMatch}>{unavailable.length?'Substituir só neste jogo e iniciar':preMatch==='live'?'Iniciar partida ao vivo':'Confirmar simulação'}</button></footer>
+          <footer><button onClick={()=>{setPreMatch(null);handleNavigate('taticas','campinho');}}>Revisar escalação</button><button className="prematch-primary" onClick={()=>void confirmPreMatch()}>{unavailable.length?'Substituir só neste jogo e iniciar':preMatch==='live'?'Iniciar partida ao vivo':'Confirmar simulação'}</button></footer>
         </section></div>;
       })()}
 
@@ -1239,11 +1294,11 @@ export default function App() {
               userClub={userClub}
               subTab={subTab}
               nextFixture={nextFixture}
-              onAdvance={advance} onUpdate={commitSave}
+              onAdvance={advance} onUpdate={commitSave} onBreak={()=>handleBreak()}
               onGoToMatch={handleGoToMatch}
               onQuickSimulateMatch={handleQuickSimulateMatch}
               onNavigate={handleNavigate}
-              onStartNextSeason={handleStartNextSeason}
+              onStartNextSeason={()=>void handleStartNextSeason()}
               onOpenClubOffers={() => setShowOffersModal(true)}
             />
           )}

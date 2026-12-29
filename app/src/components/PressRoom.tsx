@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { Deadline, Pressure, History } from './press/Attendance'
+import { levels, pressure, vowLabel, visitPromise, roundOf, official } from '../engine/press/attendance'
 import { OnAir, TrialInterview } from './press/PressInterview'
 import { Mic } from 'lucide-react'
 import type { GameSave, PressTone, PressConferenceItem } from '../engine/types'
@@ -134,6 +136,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
   const [tab, go] = useState(0),
     [search, filter] = useState(''),
     [paused, pause] = useState(false),
+    [confirm, askForChoice] = useState<PressConferenceItem>(),
     [intro, showIntro] = useState(false),
     [last, remember] = useState(() => pending(s).find((p) => p.session?.start)?.id ?? ''),
     [guest, bring] = useState(false),
@@ -141,7 +144,12 @@ export function PressRoom({ save: s, update, legacy }: Props) {
     [error, tell] = useState('')
   const c = myClub(s),
     d = s.newsroom ?? desk({ ...s }),
-    queue = pending(s),
+    queue = pending(s).sort(
+      (x, y) =>
+        Number(!!y.session?.start) - Number(!!x.session?.start) ||
+        Number(!!y.session?.duty) - Number(!!x.session?.duty) ||
+        (x.session?.due ?? '').localeCompare(y.session?.due ?? ''),
+    ),
     active = queue.find((p) => p.session?.start)
   const cap = c.players.find((p) => p.id === c.tactic.setPieces.captainId)
   const canJoin = cap && cap.intimacy >= 55 && cap.morale >= 45
@@ -151,6 +159,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
     ''
   const option = (opts: Partial<Desk>) => update({ ...s, newsroom: structuredClone({ ...d, ...opts }) })
   const close = (id: string, delegate = false) => {
+    askForChoice(undefined)
     update(skipPress(s, id, delegate))
     remember(id)
     pause(false)
@@ -217,6 +226,20 @@ export function PressRoom({ save: s, update, legacy }: Props) {
     )
   return (
     <section className={'pr pr-room ' + (d.large ? 'pr-big' : '')}>
+      {confirm && (
+        <Deadline
+          direct
+          save={s}
+          items={[confirm]}
+          onBack={() => askForChoice(undefined)}
+          onAttend={() => {
+            askForChoice(undefined)
+            start(confirm)
+          }}
+          onDelegate={() => close(confirm.id, true)}
+          onSkip={() => close(confirm.id)}
+        />
+      )}
       <nav className="pr-row">
         {tabs.map((t, i) => (
           <button key={t} aria-pressed={tab === i} onClick={() => go(i)}>
@@ -234,6 +257,9 @@ export function PressRoom({ save: s, update, legacy }: Props) {
               <article>
                 <div className="pr-row">
                   <strong>{recent.closed}</strong>
+                  <small>
+                    Pressão {pressure(s)}/6 · {levels[pressure(s)]}
+                  </small>
                   <button className="pr-end" onClick={() => remember('')}>
                     Fechar resumo
                   </button>
@@ -256,7 +282,11 @@ export function PressRoom({ save: s, update, legacy }: Props) {
                         <strong>
                           {p.contextLabel} {clubName(a?.opponent)}
                         </strong>
-                        {a && <small className="pr-end">Até {dayBR(a.due)}</small>}
+                        {a && (
+                          <small className="pr-end">
+                            {official(a.format) ? 'Oficial' : 'Opcional'} · até {dayBR(a.due)}
+                          </small>
+                        )}
                       </div>
                       <p>
                         {p.journalistName} · {p.outletName} {a && ' · até ' + a.max + ' falas'}
@@ -270,8 +300,32 @@ export function PressRoom({ save: s, update, legacy }: Props) {
                           >
                             {a.start ? 'Retomar' : 'Entrar na coletiva'}
                           </button>
-                          <button onClick={() => close(p.id, true)}>Delegar</button>
-                          <button onClick={() => close(p.id)}>{a.start ? 'Encerrar' : 'Recusar'}</button>
+                          <button
+                            onClick={() => {
+                              if (
+                                a.duty &&
+                                visitPromise(s) &&
+                                !a.turns.some((t) => t.key === visitPromise(s)?.key) &&
+                                !window.confirm(
+                                  'O auxiliar cobre a falta, mas delegar quebra sua promessa pessoal. Perde 5 de torcida e 3 de diretoria. Delegar mesmo assim?',
+                                )
+                              )
+                                return
+                              close(p.id, true)
+                            }}
+                          >
+                            Delegar
+                          </button>
+                          <button
+                            disabled={!!active && active.id !== p.id}
+                            onClick={() => (a.duty && !a.turns.length ? askForChoice(p) : close(p.id))}
+                          >
+                            {a.turns.length ? 'Encerrar' : a.duty ? 'Faltar' : 'Recusar'}
+                          </button>
+                          {roundOf(s, p)?.charged && <small>Falta já cobrada neste jogo</small>}
+                          {a.duty && !!a.turns.length && (
+                            <small>Encerrar agora · participação parcial, sem recuperação de pressão</small>
+                          )}
                         </div>
                       ) : (
                         <>
@@ -288,6 +342,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
                 })}
               </main>
               <aside className="pr-col">
+                <Pressure save={s} />
                 <article>
                   <small>Assessoria</small>
                   {cap && (
@@ -332,7 +387,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
                     .filter((v) => !v.status)
                     .map((v) => (
                       <p key={v.key}>
-                        {v.label} · {dayBR(v.due)}
+                        {v.label} · {vowLabel(v)}
                       </p>
                     ))}
                 </article>
@@ -436,6 +491,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
         )}
         {tab === 2 && (
           <div className="pr-col">
+            <History save={s} archive />
             <input
               type="search"
               aria-label="Buscar no arquivo"

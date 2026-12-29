@@ -368,7 +368,7 @@ export function workForecast(s: GameSave, c: Club, w: Plan) {
   const ticks = s.fixtures.filter((g) => !g.played && belongs(c, g) && f && g.dateIso < f.dateIso).length
   return { f, ticks, ready: ticks >= w.rem }
 }
-function settle(s: GameSave, v: Vow, ok: boolean, why: string, alreadyScored = false) {
+export function settle(s: GameSave, v: Vow, ok: boolean, why: string, alreadyScored = false) {
   if (v.status) return
   v.status = (ok ? 'Cumprida' : 'Descumprida') + ' · ' + why
   if (!alreadyScored) recordConfidence(s, 'palavra/' + v.key, v.label + ' · ' + why, ok ? 1 : -3, ok ? 3 : -5)
@@ -556,7 +556,7 @@ export function updateSources(s: GameSave) {
     if (
       !v.status &&
       v.due < s.currentDateIso &&
-      !['start', 'minutes', 'win', 'deliver', 'price', 'youth'].includes(v.kind)
+      !['start', 'minutes', 'win', 'deliver', 'price', 'youth', 'attend'].includes(v.kind)
     )
       settle(s, v, false, 'Prazo encerrado')
   for (const w of d.observed.filter((o) => !o.closed)) {

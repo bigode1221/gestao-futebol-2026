@@ -1,5 +1,6 @@
 import {availableCash} from '../engine/transferMarket';
 import {getDefaultSeasonObjective} from '../engine/careerEvents';
+import {commitment} from '../engine/press/attendance';
 import {crisisSource} from '../engine/confidence';
 import React, { useMemo, useState } from 'react';
 import { AlertTriangle, Briefcase, CheckCircle2, Handshake, ShieldAlert, Star } from 'lucide-react';
@@ -523,7 +524,7 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
 
   const content = scene?<div>
     <div className="dialogue-by"><ClubBadge club={userClub} size={24}/><b>{challenge.source}</b><span>{userClub.name}</span></div>
-    <p className="dialogue-quote">Precisamos de 6 pontos nos próximos 3 jogos. Você assume o compromisso, {save.managerName}?</p>
+    <p className="dialogue-quote">{commitment(save)} Precisamos de 6 pontos nos próximos 3 jogos. Você assume o compromisso, {save.managerName}?</p>
     <div className="dialogue-pair">
       <button onClick={onResign}>Pedir demissão<small>Encerrar o ciclo e ouvir propostas</small></button>
       <button className="dialogue-confirm" onClick={()=>onAcceptChallenge(challenge)}>Assumir a responsabilidade<small>Se a meta não for cumprida, você perde o cargo</small></button>
@@ -562,7 +563,7 @@ export const EmergencyMeetingModal: React.FC<EmergencyMeetingModalProps> = ({
           <div className="col-span-8 space-y-3">
             <div className="bg-[#090D16] border border-rose-500/40 rounded-xl p-3.5 text-xs text-slate-100 leading-relaxed">
               &ldquo;Mister {save.managerName}, {challenge.source==='Torcida Organizada'?'viemos ao treino cobrar uma reação. A arquibancada perdeu a paciência!':'a diretoria exige uma reação.'} A campanha está muito abaixo do que o{' '}
-              <strong>{userClub.name}</strong> merece. A meta de recuperação é clara: ou você entrega{' '}
+              <strong>{userClub.name}</strong> merece. {commitment(save)} A meta de recuperação é clara: ou você entrega{' '}
               <strong className="text-amber-300">6 pontos nos próximos 3 jogos</strong>, ou o ciclo acaba aqui. Você
               banca a pressão ou prefere entregar o boné agora?&rdquo;
             </div>

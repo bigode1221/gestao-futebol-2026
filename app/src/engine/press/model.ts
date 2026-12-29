@@ -42,6 +42,7 @@ export type Action =
   | 'visit'
   | 'quote'
   | 'listen'
+  | 'attend'
 export type Option = {
   line: string
   act: Action
@@ -81,6 +82,7 @@ export type Lead = {
   renew?: string
   callback?: string
   clue?: number
+  absence?: { serial: number; variant: number; comicReturn?: boolean }
 }
 export type Question = Lead & {
   who: number
@@ -128,6 +130,7 @@ export type Session = {
   closed?: string
   guest?: string
   guestName?: string
+  duty?: string
 }
 export type RecordLine = Turn & {
   club: string
@@ -222,6 +225,7 @@ export type Vow = {
   scope?: string
   original?: string
   changed?: boolean
+  completedVisits?: number
   match?: string
 }
 export type Memory = {
@@ -245,6 +249,7 @@ export type Memory = {
 }
 export type Desk = {
   version: 1
+  attendance?: import('./attendance').Attendance
   club: string
   stint: number
   pace: 'completo' | 'essencial' | 'delegado'

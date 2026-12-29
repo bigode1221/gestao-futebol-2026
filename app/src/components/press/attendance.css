@@ -1,0 +1,117 @@
+.duty-line,
+.duty-alert div,
+.duty-alert button,
+.duty-alert small {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.duty-line {
+  justify-content: space-between;
+}
+.duty-line b,
+.duty-alert small,
+.duty-log summary {
+  color: #c5adff;
+}
+.duty-meter {
+  display: flex;
+  gap: 4px;
+  margin: 9px 0;
+}
+.duty-meter i {
+  height: 5px;
+  border-radius: 2px;
+  flex: 1;
+  background: #39425a;
+}
+.duty-meter i.on {
+  background: #b391ff;
+}
+.duty-meter i.on:nth-child(n + 4) {
+  background: #ffab74;
+}
+.duty-meter i.on:nth-child(n + 5) {
+  background: #ff627f;
+}
+.duty-card details,
+.duty-log {
+  margin-top: 6px;
+}
+.duty-log > div {
+  padding: 9px 0;
+  border-top: 1px solid #ffffff29;
+}
+.duty-log span {
+  display: block;
+  font-size: 0.95em;
+  color: #beb9d2;
+}
+.duty-log p {
+  margin: 4px 0;
+}
+dialog.duty-alert {
+  border-radius: 18px;
+  border: 1px solid #655487;
+  background: linear-gradient(125deg, #201c38, #14142a);
+  color: white;
+  width: min(95vw, 640px);
+  max-height: 92dvh;
+  padding: clamp(14px, 3vw, 26px);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  font:
+    500 clamp(13px, 2.2vh, 16px)/1.45 system-ui,
+    sans-serif;
+  box-shadow: 0 18px 90px #05041499;
+}
+.duty-alert::backdrop {
+  background: #040314db;
+}
+.duty-alert small {
+  font-weight: 800;
+  letter-spacing: 0.1em;
+}
+.duty-alert h2 {
+  font-weight: 800;
+  font-size: 1.48em;
+  letter-spacing: -0.03em;
+  margin: 6px 0;
+}
+.duty-alert ul,
+.duty-alert p {
+  margin: 0.8em 0;
+  color: #e0dcf6;
+}
+.duty-alert p svg {
+  display: inline;
+  vertical-align: text-bottom;
+  color: #ffb86b;
+}
+.duty-alert li {
+  padding: 4px 0;
+  border-bottom: 1px solid #ffffff24;
+}
+.duty-alert button {
+  border: 1px solid #675889;
+  color: #fff;
+  min-height: 39px;
+  border-radius: 10px;
+  padding: 7px 12px;
+  justify-content: center;
+  font-weight: 700;
+}
+.duty-alert button:first-child {
+  background: #7341cf;
+  border-color: #be9ffc;
+}
+.duty-alert button:nth-child(3) {
+  color: #ffb8c7;
+}
+.duty-alert button:hover,
+.duty-alert button:focus-visible {
+  border-color: #e7d9ff;
+  outline: 1px solid #b698ff;
+}

@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.39.0',date:'2026-12-28',title:'A cadeira vazia',changes:[
+    'Faltar a uma coletiva oficial sem delegar aumenta a pressão. Torcida e diretoria podem cobrar explicações e o presidente pode convocar uma reunião de emergência. Cada partida gera no máximo uma cobrança por ausência.',
+    'A agenda mostra quais entrevistas são opcionais e avisa antes de deixar vencer um compromisso. Use Delegar para enviar o auxiliar. Conclua as coletivas para recuperar a confiança da imprensa.',
+    'Ao voltar, confira em Consultar → Presenças quais jogos ficaram sem representante. Conteste versões erradas, responda às provocações e cumpra o que prometer diante das câmeras.'
+  ]},
   {version:'0.38.0',date:'2026-12-28',title:'Coletivas na visão do técnico',changes:[
     'Em Social → Coletivas, veja a sala pelos olhos do técnico. Cada um dos 24 repórteres tem seu próprio visual e aparece no centro quando faz uma pergunta.',
     'Confira o placar, consulte a súmula e escolha sua resposta. Antes de confirmar a fala, você pode trocar a opção ou pedir a fonte ao repórter.',

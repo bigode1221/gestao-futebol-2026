@@ -23,6 +23,8 @@ import { clubToBrandInfo } from '../Avatar3D'
 import { CutsceneStage } from '../CutsceneStage'
 import { ClubBadge } from '../ClubBadge'
 import { PressAudience } from './PressAudience'
+import { History } from './Attendance'
+import { vowLabel } from '../../engine/press/attendance'
 import './interview.css'
 
 const fontLicenses = [
@@ -79,7 +81,16 @@ function Sources({ save: s, pc, update }: Pick<Live, 'save' | 'pc' | 'update'>) 
       <strong>
         {q.source.origin} · {q.source.access} · {dayBR(q.source.day)}
       </strong>
-      <p>{q.source.public}</p>
+      {q.absence ? (
+        <details>
+          <summary>Registros citados pelo repórter</summary>
+          {q.source.public.split(' • ').map((line, i) => (
+            <p key={i}>{line}</p>
+          ))}
+        </details>
+      ) : (
+        <p>{q.source.public}</p>
+      )}
       {q.answerSource ? (
         <blockquote>
           {reporters[q.who].name} · {q.answerSource}
@@ -87,6 +98,7 @@ function Sources({ save: s, pc, update }: Pick<Live, 'save' | 'pc' | 'update'>) 
       ) : (
         <button onClick={() => update(askSource(s, pc.id, q.token))}>Pedir a fonte ao repórter</button>
       )}
+      <History save={s} expanded={!!q.absence} />
       {sheet && (
         <details open={!!q.clue && [2, 9, 11, 18].includes(q.clue)}>
           <summary>
@@ -106,7 +118,7 @@ function Sources({ save: s, pc, update }: Pick<Live, 'save' | 'pc' | 'update'>) 
         .filter((v) => !v.status)
         .map((v) => (
           <p key={v.key}>
-            Compromisso · {v.label} · {dayBR(v.due)}
+            Compromisso · {v.label} · {vowLabel(v)}
           </p>
         ))}
     </>

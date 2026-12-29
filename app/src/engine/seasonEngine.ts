@@ -1198,6 +1198,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
 
 export function startNextSeason(save: GameSave): GameSave {
   const nextSave = structuredClone(save);
+  expireSessions(nextSave,null,undefined,true);
   for(const c of nextSave.clubs)for(const p of c.players)if(!p.contract)p.contract=contractOf(p,nextSave.seasonYear);
 
   // Etapa 4/5: Concluir jogos continentais/copa pendentes do ano antes de fechar a temporada

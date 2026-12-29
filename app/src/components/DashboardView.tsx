@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { getBargainingPower } from '../engine/careerEvents';
 import { getRivalScoutReport } from '../engine/facilities';
-import { advanceBreak,calculateStandings, formatBrDate } from '../engine/seasonEngine';
+import { calculateStandings, formatBrDate } from '../engine/seasonEngine';
 import { resolveContinentalClub } from '../engine/continentalEngine';
 import { buildOpponentDossier } from '../engine/tacticalIntel';
 import {
@@ -48,6 +48,7 @@ interface DashboardViewProps {
   subTab: string;
   nextFixture: Fixture | null;
   onAdvance: (date:string)=>void;
+  onBreak:()=>void;
   onUpdate: (save:GameSave)=>void;
   onGoToMatch: () => void;
   onQuickSimulateMatch: () => void;
@@ -61,7 +62,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   userClub,
   subTab,
   nextFixture,
-  onGoToMatch, onAdvance, onUpdate,
+  onGoToMatch, onAdvance, onUpdate, onBreak,
   onQuickSimulateMatch,
   onNavigate,
   onStartNextSeason,
@@ -746,7 +747,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <Trophy className="w-4 h-4 text-amber-400" />
               Temporada {save.seasonYear} concluída! ({userRank}º lugar)
             </div>
-            {save.currentDateIso<save.seasonYear+'-12-31'&&<button className="block mx-auto text-xs text-emerald-200 border border-emerald-600 rounded p-2" onClick={()=>{const n=advanceBreak(save);onUpdate(n);if(n.incomingBids?.length)onNavigate('clube','mercado')}}>Mercado nas férias · avançar até 7 dias</button>}
+            {save.currentDateIso<save.seasonYear+'-12-31'&&<button className="block mx-auto text-xs text-emerald-200 border border-emerald-600 rounded p-2" onClick={onBreak}>Mercado nas férias · avançar até 7 dias</button>}
             {save.incomingBids?.length?<button className="text-amber-200 text-xs block" onClick={()=>onNavigate('clube','mercado')}>Ver propostas antes da virada do ano</button>:null}
             {onStartNextSeason && (
               <button

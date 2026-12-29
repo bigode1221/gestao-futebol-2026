@@ -28,6 +28,8 @@ import {
 } from './model'
 import { bulletin, projectData, nextHome } from './events'
 import { leads } from './facts'
+import { registerDuty, resetAttendance, closeDuty, finishMatchAgenda, state, official } from './attendance'
+import { absenceLead, absenceReply, rememberAbsence, humourEffect } from './absenceQuestions'
 // A resposta só edita o clube do técnico e os dados de imprensa. Uma cópia
 // do universo inteiro a cada toque é cara em aparelhos com pouca memória.
 function editPress(s: GameSave): GameSave {
@@ -59,7 +61,17 @@ const bounds: Record<Format, number> = {
   farewell: 6,
   note: 2,
 }
-const commitments: Action[] = ['win', 'deliver', 'price', 'start', 'minutes', 'submit', 'visit', 'youth']
+const commitments: Action[] = [
+  'win',
+  'deliver',
+  'price',
+  'start',
+  'minutes',
+  'submit',
+  'visit',
+  'youth',
+  'attend',
+]
 const errors: Action[] = ['blame', 'double', 'deny', 'expose', 'reveal']
 const toneOf = (act: Action): PressTone =>
   errors.includes(act) || act === 'taunt'
@@ -89,19 +101,30 @@ function finish(pc: PressConferenceItem, reason: string) {
   pc.summary = a.turns.at(-1)?.change ?? reason
   if (!a.turns.length) pc.expired = true
 }
-export function expireSessions(s: GameSave, next: Fixture | null, played?: Fixture) {
+export function expireSessions(s: GameSave, next: Fixture | null, played?: Fixture, seasonEnd = false) {
   for (const p of s.pressConferences) {
     const a = p.session
     if (!a || p.answered) continue
     const pre = a.format === 'pre' || a.format === 'debut'
     if (
+      seasonEnd ||
       !sessionOpen(s, p) ||
       p.seasonYear !== s.seasonYear ||
       (pre && next?.id !== p.fixtureId) ||
       (played && p.fixtureId !== played.id) ||
       s.firedFromClubName
-    )
-      finish(p, 'Prazo encerrado')
+    ) {
+      const stillUpcoming =
+        pre &&
+        !seasonEnd &&
+        next?.id !== p.fixtureId &&
+        !fixtures(s).some((f) => f.id === p.fixtureId && f.competition === a.match && f.played)
+      const cancel =
+        p.seasonYear !== s.seasonYear || stillUpcoming || a.club !== s.userClubId || !!s.firedFromClubName
+      const reason = cancel ? 'Agenda cancelada' : 'Prazo encerrado'
+      closeDuty(s, p, cancel ? 'Cancelada' : a.turns.length ? 'Parcial' : 'Falta', reason)
+      finish(p, reason)
+    }
   }
 }
 function journalist(s: GameSave, l: Lead, pc: PressConferenceItem) {
@@ -161,6 +184,13 @@ function choose(s: GameSave, pc: PressConferenceItem) {
   const a = pc.session!,
     d = desk(s),
     f = fixtures(s).find((x) => x.id === pc.fixtureId && x.competition === a.match)
+  if (!a.turns.length && official(a.format)) {
+    const lead = absenceLead(s)
+    if (lead) {
+      attach(s, pc, lead)
+      return true
+    }
+  }
   const pool = leads(s, a.format, f)
   const stamp = d.serial + (a.start ? 0 : 1)
   const used = d.recent.filter((t) => stamp - t.session < 6)
@@ -197,7 +227,7 @@ function choose(s: GameSave, pc: PressConferenceItem) {
   attach(s, pc, selected)
   return true
 }
-function create(s: GameSave, format: Format, f?: Fixture, important = false) {
+function create(s: GameSave, format: Format, f?: Fixture, important = false, linked?: Fixture) {
   const d = desk(s),
     c = myClub(s),
     day = s.currentDateIso
@@ -234,11 +264,15 @@ function create(s: GameSave, format: Format, f?: Fixture, important = false) {
   if (format === 'pre' && important) session.max = 3
   if (!choose(s, pc)) return
   if (!important && d.pace !== 'completo' && !['note', 'exclusive'].includes(format)) {
-    if (d.pace === 'delegado')
+    if (d.pace === 'delegado') {
+      registerDuty(s, pc, linked ?? f)
+      closeDuty(s, pc, 'Auxiliar', 'Delegação automática', true)
       note(s, id, 'O auxiliar atendeu a imprensa sem assumir compromissos · ' + title)
+    }
     return
   }
-  s.pressConferences = [pc, ...s.pressConferences].slice(0, 22)
+  registerDuty(s, pc, linked ?? f)
+  s.pressConferences = [pc, ...s.pressConferences].filter((p, i) => i < 22 || !p.answered)
   rememberPressQuestion(s, pc.questionId)
   return pc
 }
@@ -253,6 +287,7 @@ export function schedulePress(s: GameSave, next: Fixture | null, played?: Fixtur
     for (const v of d.vows) if (!v.status) v.status = 'Encerrada · mudança de clube'
     d.club = s.userClubId
     d.stint++
+    resetAttendance(s)
     d.observed = []
     d.rumors = []
     d.projects = []
@@ -299,12 +334,14 @@ export function schedulePress(s: GameSave, next: Fixture | null, played?: Fixtur
         d.rumors.some((r) => r.fixture === played.id && r.source)
       ),
     )
-  if (!next && played) create(s, 'farewell', undefined, true)
-  if (crisis && !pending(s).some((p) => p.session?.format === 'crisis')) create(s, 'crisis', undefined, true)
+  if (!next && played) create(s, 'farewell', undefined, true, played)
+  if (crisis && !pending(s).some((p) => p.session?.format === 'crisis'))
+    create(s, 'crisis', undefined, true, played)
   else if (played && seed(s, played.id) % 4 === 0 && next) {
     const format = (['tv', 'radio', 'training', 'flash', 'mixed'] as Format[])[seed(s, played.id + '/ar') % 5]
     create(s, format, format === 'flash' || format === 'mixed' ? played : undefined)
   }
+  if (played) finishMatchAgenda(s, played)
   s.pressConferences.sort(
     (x, y) =>
       Number(x.answered) - Number(y.answered) ||
@@ -328,6 +365,7 @@ export function openPress(s: GameSave, id: string, guest?: string) {
   const a = p.session,
     d = desk(n)
   if (!choose(n, p)) {
+    closeDuty(n, p, 'Cancelada', 'Sem novidades nesta pauta')
     finish(p, 'Sem novidades nesta pauta')
     return n
   }
@@ -363,6 +401,9 @@ export function askSource(s: GameSave, id: string, token: string) {
       : source.access === 'aberto'
         ? 'Minha referência é esta. ' + source.public
         : 'Foi o que chegou à redação. ' + source.public + ' Ainda estamos apurando.'
+  if (q.absence)
+    q.answerSource =
+      'A escala de representantes e os avisos estão no registro de Presenças. Podemos conferir cada data juntos.'
   if (q.clue === 14) q.answerSource = 'As outras matérias citam a primeira entrevista. Temos uma fonte.'
   if (q.clue === 13) q.answerSource = 'A gravação diz “jogaram em espaço pequeno”. Posso reformular.'
   if (q.clue === 2) q.answerSource = 'A produção trouxe o replay. É melhor conferir os minutos na súmula.'
@@ -373,7 +414,16 @@ export function skipPress(s: GameSave, id: string, delegate = false) {
     p = n.pressConferences.find((x) => x.id === id)
   if (!p?.session || !sessionOpen(n, p)) return s
   p.session.delegate = delegate
-  finish(p, delegate ? 'Auxiliar sem autorização para revelar ou prometer' : 'Entrevista encerrada')
+  const partial = p.session.turns.length > 0
+  const reason = delegate
+    ? 'Auxiliar sem autorização para revelar ou prometer'
+    : partial
+      ? 'Participação parcial'
+      : p.session.duty
+        ? 'Falta sem representante'
+        : 'Convite recusado'
+  closeDuty(n, p, delegate ? 'Auxiliar' : partial ? 'Parcial' : 'Falta', reason)
+  finish(p, reason)
   if (delegate) note(n, p.id, 'O auxiliar encerrou a pauta sem assumir compromissos.')
   return n
 }
@@ -394,7 +444,10 @@ function promise(s: GameSave, q: Question, op: Option, a: Session, key: string) 
     person: q.person,
     name: player?.name,
   }
-  if (kind === 'win') {
+  if (kind === 'attend') {
+    v.label = 'Comparecer pessoalmente às próximas duas coletivas oficiais'
+    v.completedVisits = 0
+  } else if (kind === 'win') {
     const game = fixtures(s)
       .filter((x) => !x.played && (x.homeClubId === c.id || x.awayClubId === c.id))
       .sort((a, b) => a.dateIso.localeCompare(b.dateIso))[0]
@@ -436,6 +489,7 @@ function promise(s: GameSave, q: Question, op: Option, a: Session, key: string) 
   return v.label
 }
 function reply(q: Question, op: Option, who: number): Lead {
+  if (q.absence) return absenceReply(q, op, who)
   const risk = errors.includes(op.act) || op.act === 'taunt'
   const safe = q.options.find((x) => ['explain', 'support', 'admit', 'correct'].includes(x.act))
   const claim = commitments.includes(op.act)
@@ -562,7 +616,13 @@ export function respond(s: GameSave, id: string, token: string, choice: number) 
   let reaction = 'O repórter confere as anotações.',
     news = op.headline ?? '“' + op.line + '”',
     priv = ''
-  if (commitments.includes(act)) {
+  if (q.absence && !q.follow) rememberAbsence(n, q)
+  if (q.absence && act === 'joke') {
+    const outcome = humourEffect(n)
+    fans = outcome.fans
+    reaction = outcome.reaction
+    news = outcome.news
+  } else if (commitments.includes(act)) {
     effects.push(promise(n, q, op, a, key))
     fans = 2
     reaction = 'A rádio guarda a gravação. A promessa entra na agenda.'
@@ -683,6 +743,30 @@ export function respond(s: GameSave, id: string, token: string, choice: number) 
             ? 'O jornalista pede à produção que confira a premissa.'
             : 'A próxima pergunta vem do outro lado da sala.'
     }
+  if (q.absence) {
+    if (act === 'blame') {
+      reaction = 'O assessor abre o histórico dos avisos e pede que você corrija a acusação.'
+      const proof = state(n).history.find((h) => h.stint === d.stint && h.entries.some((e) => e.warning))
+      const warning = proof?.entries.find((e) => e.warning)?.warning
+      if (warning) {
+        note(n, key + '/assessor', 'Assessoria · “Enviei este aviso. Por que a culpa é nossa?” ' + warning)
+        bulletin(
+          n,
+          key + '/avisos',
+          'Assessoria rebate o técnico',
+          'Mensagem enviada pela assessoria · ' + warning,
+        )
+      }
+    }
+    if (act === 'challenge') {
+      reaction = 'O repórter consulta o registro e corrige a pergunta no ar.'
+      news = 'Redação retifica a versão sobre as ausências'
+    }
+    if (act === 'double') {
+      reaction = 'O registro desmente a versão. A diretoria pede uma retratação pública.'
+      bulletin(n, key + '/contradição', 'Versão do técnico entra em crise', q.source.public)
+    }
+  }
   if (act === 'taunt' && pc.contextKind === 'derby' && a.opponent && ['pre', 'debut'].includes(a.format)) {
     n.activePressEffect = {
       round: n.currentRound,
@@ -821,7 +905,8 @@ export function respond(s: GameSave, id: string, token: string, choice: number) 
   else if (
     !a.followed &&
     !q.follow &&
-    (q.trap ||
+    (q.absence ||
+      q.trap ||
       q.comic ||
       errors.includes(act) ||
       commitments.includes(act) ||
@@ -839,8 +924,10 @@ export function respond(s: GameSave, id: string, token: string, choice: number) 
       for (const opt of next.options) if (opt.act === 'expose') opt.line = 'Foi com ' + p.name + '.'
     attach(n, pc, next, act)
   } else if (!choose(n, pc)) finish(pc, 'Pauta encerrada')
-  if (pc.answered)
+  if (pc.answered) {
+    closeDuty(n, pc, a.turns.every((t) => t.act === 'refuse') ? 'Parcial' : 'Técnico', 'Coletiva concluída')
     n.cutsceneSeen = { ...n.cutsceneSeen, press_arrival: (n.cutsceneSeen?.press_arrival ?? 0) + 1 }
+  }
   checkCrisis(n)
   return n
 }
