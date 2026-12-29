@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.38.0',date:'2026-12-28',title:'Coletivas na visão do técnico',changes:[
+    'Em Social → Coletivas, veja a sala pelos olhos do técnico. Cada um dos 24 repórteres tem seu próprio visual e aparece no centro quando faz uma pergunta.',
+    'Confira o placar, consulte a súmula e escolha sua resposta. Antes de confirmar a fala, você pode trocar a opção ou pedir a fonte ao repórter.',
+    'Em Ensaiar, escolha uma história e toque em Ensaiar na sala para testar a entrevista sem afetar a carreira.'
+  ]},
   {version:'0.37.0',date:'2026-12-28',title:'Arbitragem, imprensa e torcida em 3D',changes:[
     'O juiz e os bandeirinhas correm de frente para a direção em que se deslocam. O juiz para diante do jogador para mostrar o cartão.',
     'Árbitros, repórteres, fotógrafos, operadores de câmera e torcedores ganharam o mesmo estilo de recorte dos jogadores.',

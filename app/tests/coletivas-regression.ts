@@ -26,6 +26,7 @@ import {
   pending,
   openPress,
   skipPress,
+  expireSessions,
   respond,
   invite,
   schedulePress,
@@ -304,6 +305,49 @@ schedulePress(s, getNextUserFixture(s))
 assert.equal(desk(s).stint, session + 1)
 assert(!pending(s).some((t) => t.session?.club === c.id))
 s = fresh()
+// Faltar, delegar e recusar uma pergunta são decisões diferentes.
+{
+  let skipped = fresh()
+  const status = (state: GameSave) => ({
+    board: state.boardConfidence,
+    fans: state.fanConfidence,
+    writers: desk(state).writers,
+    vows: desk(state).vows,
+    archive: desk(state).archive,
+  })
+  const initial = structuredClone(status(skipped))
+  for (let i = 0; i < 6; i++) {
+    const item = pending(skipped)[0]
+    if (i % 2) {
+      skipped.currentDateIso = addDays(item.session!.due, 1)
+      expireSessions(skipped, null)
+    } else {
+      skipped = skipPress(skipped, item.id)
+    }
+    assert(skipped.pressConferences.find((p) => p.id === item.id)?.expired)
+    assert.deepEqual(status(skipped), initial)
+    skipped.currentDateIso = addDays(skipped.currentDateIso, 1)
+    skipped = invite(skipped, 'radio')
+  }
+  const paused = skipPress(after, pc.id)
+  assert.deepEqual(desk(paused).vows, desk(after).vows)
+  assert.equal(desk(paused).archive.length, 1)
+
+  const refusal = openPress(fresh(), pc.id)
+  const question = current(refusal)
+  question.options[0] = { line: 'Sem comentários.', act: 'refuse' }
+  question.source.access = 'aberto'
+  const refuse = () => respond(refusal, pc.id, question.token, 0)
+  const once = refuse()
+  assert.equal(desk(once).writers[question.who].access, 48)
+  assert.equal(once.fanConfidence, refusal.fanConfidence)
+  const record = desk(once).archive[0]
+  desk(refusal).archive = [record, { ...record, key: 'anterior' }]
+  const third = refuse()
+  assert.equal(desk(third).writers[question.who].trust, 48)
+  assert.equal(third.fanConfidence, refusal.fanConfidence - 1)
+  assert.equal(third.boardConfidence, refusal.boardConfidence)
+}
 desk(s).pace = 'delegado'
 s = skipPress(s, pc.id, true)
 assert(!desk(s).vows.length)

@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import { createPortal } from 'react-dom'
-import { Mic, NotebookPen, Radio } from 'lucide-react'
+import { OnAir, TrialInterview } from './press/PressInterview'
+import { Mic } from 'lucide-react'
 import type { GameSave, PressTone, PressConferenceItem } from '../engine/types'
 import { PRESS_REPORTERS as reporters } from '../engine/pressBank'
 import { pressReply } from '../engine/pressReplies'
@@ -16,33 +16,34 @@ import {
   type Example,
   type Turn,
 } from '../engine/press/model'
-import {
-  askSource,
-  invite,
-  openPress,
-  pending,
-  repair,
-  respond,
-  skipPress,
-  warning,
-} from '../engine/press/session'
+import { invite, openPress, pending, repair, skipPress } from '../engine/press/session'
 import { investigate, trackWatch } from '../engine/press/events'
 import rehearsals from '../engine/press/rehearsals.json'
-import { buildCutsceneConfig } from '../engine/cutscene/scenes'
-import { clubToBrandInfo } from './Avatar3D'
-import { CutsceneStage } from './CutsceneStage'
 import './press-room.css'
 type Props = { save: GameSave; update: (s: GameSave) => void; legacy: (id: string, tone: PressTone) => void }
 const tabs = ['Agenda', 'Bastidores', 'Arquivo', 'Repórteres', 'Ensaiar', 'Ajustes']
 const trials = rehearsals as unknown as Example[]
 const pressFormats: Format[] = ['exclusive', 'radio', 'tv', 'training', 'note', 'mixed', 'flash']
-function Rehearse() {
+function Rehearse({ save, update }: Pick<Props, 'save' | 'update'>) {
+  const [room, enter] = useState(false)
   const [story, pick] = useState(0),
     [index, answer] = useState(-1),
     [result, finish] = useState(-1)
   const scene = trials[story],
     path = scene.paths[index],
     out = path?.[2][result]
+  if (room && !out)
+    return (
+      <TrialInterview
+        scene={scene}
+        index={index}
+        answer={answer}
+        finish={finish}
+        exit={() => enter(false)}
+        save={save}
+        update={update}
+      />
+    )
   return (
     <div className="pr-grid pr-trials">
       <aside className="pr-col">
@@ -62,7 +63,14 @@ function Rehearse() {
         ))}
       </aside>
       <article key={story + '-' + index + '-' + result}>
-        <small>{scene.by}</small>
+        <div className="pr-row">
+          <small>{scene.by}</small>
+          {!out && (
+            <button className="pr-primary pr-end" onClick={() => enter(true)}>
+              Ensaiar na sala
+            </button>
+          )}
+        </div>
         <p>{scene.note}</p>
         <h3>{scene.q}</h3>
         {!path ? (
@@ -122,161 +130,11 @@ function Recap({ t }: { t: Turn }) {
     </article>
   )
 }
-function OnAir({
-  save: s,
-  pc,
-  update,
-  exit,
-}: {
-  save: GameSave
-  pc: PressConferenceItem
-  update: Props['update']
-  exit: () => void
-}) {
-  const a = pc.session!,
-    q = a.current!,
-    r = reporters[q.who]
-  const [selection, setSelection] = useState({ token: q.token, draft: -1, facts: false }),
-    [flat, hide] = useState(false)
-  const { draft, facts } = selection.token === q.token ? selection : { draft: -1, facts: false }
-  const select = (draft: number) => setSelection({ token: q.token, draft, facts })
-  const show = (facts: boolean) => setSelection({ token: q.token, draft, facts })
-  const sheet =
-    s.newsroom?.memory.find(
-      (g) => g.team === s.userClubId && (g.id === q.event || g.id === pc.seasonYear + '/' + pc.fixtureId),
-    ) ??
-    s.newsroom?.memory.find((g) => g.team === s.userClubId && g.rival === a.opponent) ??
-    s.newsroom?.memory.find((g) => g.team === s.userClubId)
-  const op = q.options[draft],
-    prev = a.turns.at(-1)
-  const config =
-    !flat && s.cutsceneMode !== 'desligadas'
-      ? buildCutsceneConfig({
-          id: 'press_arrival',
-          mode: s.cutsceneMode ?? 'completas',
-          seenCount: s.cutsceneSeen?.press_arrival ?? 0,
-          seasonYear: s.seasonYear,
-          round: s.currentRound,
-          isImportantPress: a.importance,
-          boardConfidence: s.boardConfidence,
-          saveId: s.id,
-          context: { eventId: pc.id, mood: pc.contextKind === 'crise' ? 'pressured' : 'neutral' },
-        })
-      : null
-  const dialog = (
-    <div
-      key={q.token}
-      ref={(node) => {
-        if (node?.parentElement?.classList.contains('dialogue-panel')) node.parentElement.scrollTop = 0
-      }}
-      className={'pr-dialog pr ' + (s.newsroom?.large ? 'pr-big' : '')}
-    >
-      <div className="pr-row">
-        <small>
-          <Radio size={14} /> {q.follow ? 'RÉPLICA' : formats[a.format]} · {a.turns.length + 1}/{a.max}
-        </small>
-        <b>{r.name}</b>
-        <span>{r.outlet.name}</span>
-        <button className="pr-end" onClick={() => show(!facts)}>
-          <NotebookPen size={14} /> {facts ? 'Voltar' : 'Consultar'}
-        </button>
-        {config && <button onClick={() => hide(true)}>Sem cena</button>}
-        <button onClick={exit}>Pausar</button>
-      </div>
-      {prev && (
-        <div className="pr-reaction" aria-live="polite">
-          {prev.reaction} {prev.change}
-        </div>
-      )}
-      <h3>{q.question}</h3>
-      {facts ? (
-        <article>
-          <small>
-            {q.source.origin} · {q.source.access} · {dayBR(q.source.day)}
-          </small>
-          <p>{q.source.public}</p>
-          {q.answerSource ? (
-            <blockquote>
-              {r.name} · {q.answerSource}
-            </blockquote>
-          ) : (
-            <button onClick={() => update(askSource(s, pc.id, q.token))}>Pedir a fonte ao repórter</button>
-          )}
-          {sheet && (
-            <details open={!!q.clue && [2, 9, 11, 18].includes(q.clue)}>
-              <summary>
-                Súmula · {dayBR(sheet.day)} · {sheet.competition} · {sheet.score} contra {sheet.opponent}
-              </summary>
-              <p>{sheet.notes}</p>
-            </details>
-          )}
-          <strong className="block mt-2">Minhas notas · particular</strong>
-          {q.notes
-            .filter((line) => line !== q.source.public || q.notes.length === 1)
-            .map((line, i) => (
-              <p key={i}>{line}</p>
-            ))}
-          {prev && <blockquote>Sua última fala · {prev.line}</blockquote>}
-          {s.newsroom?.vows
-            .filter((v) => !v.status)
-            .map((v) => (
-              <p key={v.key}>
-                Compromisso · {v.label} · {dayBR(v.due)}
-              </p>
-            ))}
-          <button onClick={() => show(false)}>Voltar às respostas</button>
-        </article>
-      ) : op ? (
-        <>
-          <blockquote>{op.line}</blockquote>
-          <div className="pr-row">
-            <em>{warning(op)}</em>
-            <button className="pr-end" onClick={() => select(-1)}>
-              Trocar
-            </button>
-            <button className="pr-primary" onClick={() => update(respond(s, pc.id, q.token, draft))}>
-              Confirmar fala
-            </button>
-          </div>
-        </>
-      ) : (
-        <div className="pr-options">
-          {q.options.map((o, i) => (
-            <button key={i} onClick={() => select(i)}>
-              {o.line}
-              {warning(o) && <em>{warning(o)}</em>}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-  if (config)
-    return (
-      <CutsceneStage
-        filmOptions={s.filmOptions}
-        config={config}
-        coachAvatar={s.managerAvatar}
-        coachName={s.managerName}
-        brand={clubToBrandInfo(myClub(s))}
-        soundEnabled={s.soundEnabled ?? true}
-        onToggleSound={() => update({ ...s, soundEnabled: !(s.soundEnabled ?? true) })}
-        onDone={exit}
-        conversationMood={pc.contextKind === 'crise' ? 'pressured' : 'neutral'}
-        conversation={dialog}
-      />
-    )
-  return createPortal(
-    <div className="pr-overlay" role="dialog" aria-label="Sala de imprensa" aria-modal="true">
-      {dialog}
-    </div>,
-    document.body,
-  )
-}
 export function PressRoom({ save: s, update, legacy }: Props) {
   const [tab, go] = useState(0),
     [search, filter] = useState(''),
     [paused, pause] = useState(false),
+    [intro, showIntro] = useState(false),
     [last, remember] = useState(() => pending(s).find((p) => p.session?.start)?.id ?? ''),
     [guest, bring] = useState(false),
     [fmt, choose] = useState<Format>('exclusive'),
@@ -299,6 +157,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
   }
   const start = (p: PressConferenceItem) => {
     remember(p.id)
+    showIntro(!p.session?.start)
     pause(false)
     tell('')
     if (!p.session?.start) update(openPress(s, p.id, guest && canJoin ? cap.id : undefined))
@@ -343,7 +202,19 @@ export function PressRoom({ save: s, update, legacy }: Props) {
     }
   }
   if (active?.session?.current && !paused)
-    return <OnAir key={active.id} save={s} pc={active} update={update} exit={() => pause(true)} />
+    return (
+      <OnAir
+        key={active.id}
+        save={s}
+        pc={active}
+        intro={intro}
+        update={update}
+        exit={() => {
+          showIntro(false)
+          pause(true)
+        }}
+      />
+    )
   return (
     <section className={'pr pr-room ' + (d.large ? 'pr-big' : '')}>
       <nav className="pr-row">
@@ -654,7 +525,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
             })}
           </div>
         )}
-        {tab === 4 && <Rehearse />}
+        {tab === 4 && <Rehearse save={s} update={update} />}
         {tab === 5 && (
           <div className="pr-grid">
             <article>

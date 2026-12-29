@@ -44,8 +44,7 @@
   padding-right: 3px;
 }
 .pr-grid,
-.pr-profiles,
-.pr-options {
+.pr-profiles {
   display: grid;
   align-items: start;
   grid-template-columns: minmax(0, 1.7fr) minmax(225px, 1fr);
@@ -53,10 +52,6 @@
 }
 .pr-profiles {
   grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
-}
-.pr-options {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  align-items: stretch;
 }
 .pr article,
 .pr details {
@@ -159,8 +154,7 @@
   height: 18px;
   flex-shrink: 0;
 }
-.pr em,
-.pr .pr-reaction {
+.pr em {
   color: #f7cf82;
   font-style: normal;
   font-size: 0.95em;
@@ -199,17 +193,9 @@
   border-radius: 14px;
   border: 1px solid #28435c;
 }
-.pr-dialog .pr-options button {
-  display: block;
-}
 .pr-dialog .pr-row button {
   min-height: 32px;
   padding: 5px 9px;
-}
-.dialogue-panel:has(.pr-dialog) {
-  max-height: 68dvh;
-  overflow: auto;
-  width: min(96vw, 1000px);
 }
 .pr.pr-big {
   font-size: 16px;
@@ -240,53 +226,12 @@
   }
 }
 @media (max-width: 630px) {
-  .pr-grid,
-  .pr-options {
+  .pr-grid {
     grid-template-columns: 1fr;
   }
 }
 @media (min-width: 631px) {
   .pr-grid.pr-trials {
     grid-template-columns: minmax(180px, 1fr) minmax(0, 1.7fr);
-  }
-}
-@media (orientation: landscape) and (min-width: 760px) {
-  .phase3-press-layout:has(.pr-dialog) .phase3-press-canvas {
-    right: 54%;
-    overflow: hidden;
-  }
-  .phase3-press-layout:has(.pr-dialog) .phase3-press-canvas canvas {
-    object-fit: cover;
-  }
-  .phase3-press-layout:has(.pr-dialog) .dialogue-bar {
-    right: 55%;
-  }
-  .phase3-press-layout .dialogue-panel:has(.pr-dialog) {
-    right: 1vw;
-    top: 2dvh;
-    bottom: 2dvh;
-    max-height: 96dvh;
-    width: 52.5vw;
-    display: flex;
-    align-items: safe center;
-    padding: 10px;
-  }
-  .dialogue-panel .pr-options {
-    grid-template-columns: 1fr;
-    gap: 5px;
-  }
-  .dialogue-panel .pr-options button {
-    padding: 7px 9px;
-  }
-  .dialogue-panel .pr-dialog .pr-row {
-    justify-content: start;
-  }
-  .dialogue-panel .pr-dialog .pr-end {
-    margin-left: 0;
-  }
-}
-@media (max-height: 480px) {
-  .pr-dialog .pr-options button {
-    min-height: 37px;
   }
 }
