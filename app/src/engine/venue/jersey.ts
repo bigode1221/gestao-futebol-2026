@@ -2,7 +2,7 @@ import { color, tint, type RGB, type V3 } from './mesh';
 import type { RigMesh } from './rig';
 
 // Traçados dos algarismos esportivos em uma grade de 10 × 16.
-const figures=[
+export const figures=[
   [2,0,8,0,10,2,10,14,8,16,2,16,0,14,0,2,2,0],
   [1,3,5,0,5,16], [0,4,0,2,2,0,8,0,10,2,10,6,0,14,0,16,10,16],
   [0,0,8,0,10,2,10,6,8,8,3,8,8,8,10,10,10,14,8,16,0,16],

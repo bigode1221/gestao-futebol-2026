@@ -1,0 +1,232 @@
+import type { Person } from './actors';
+import { statureScale,type PlayerLook } from './athlete';
+import type { CampusLight } from '../fixtureTime';
+import { type Mesh,type V3,sub } from './mesh';
+import { HEAD,EYES,MOUTH,joint,limbs,segment,setBone } from './rig';
+import { paperCadence } from './locomotion';
+import { castPart,groundShadow,footShadow } from './shadows';
+import { TURF_Y as turf } from './scale';
+
+const {sin,cos,PI,abs,min,max,hypot}=Math;
+const turn=2*PI;
+const clamp=(t:number)=>min(1,max(0,t));
+const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
+const ease=(n:number)=>{const t=clamp(n);return t*t*(3-2*t);};
+const blend=(a:V3,b:V3,t:number):V3=>[mix(a[0],b[0],t),mix(a[1],b[1],t),mix(a[2],b[2],t)];
+const mul=(a:V3,k:number):V3=>[k*a[0],k*a[1],k*a[2]];
+const add=(a:V3,b:V3):V3=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+
+// Um ciclo por par de passadas. Na fase de apoio o pé recua na velocidade
+// do gramado. O trote salta mais e a corrida mantém o tronco baixo.
+export function paperStride(speed:number,step:number,size:number,freedom:number){
+  const jog=ease((speed-1.57)/1.05),run=ease((speed-3.87)/1.8);
+  const moving=ease((speed-.075)/.62)*freedom;
+  const phase=step/turn-Math.floor(step/turn);
+  const rate=max(.15,paperCadence(speed));
+  const stance=min(.583-.238*jog-.143*run,.74*rate*size/max(.1,speed));
+  const span=speed*stance/(rate*size)*moving;
+  const swing=cos(step+.23)*moving;
+  const bounce=moving*((.016-.058*jog+.014*run)*cos((2*phase-stance)*turn)-.016+.022*jog-.02*run);
+  const roll=sin(step+.5)*moving*(.083-.023*jog+.02*run);
+  return {phase,stance,span,moving,jog,run,swing,bounce,roll};
+}
+
+export function paperFoot(g:ReturnType<typeof paperStride>,side:number){
+  const phase=(g.phase+(side>0?0:.5))%1;
+  const swing=clamp((phase-g.stance)/(1-g.stance)),lift=sin(PI*swing);
+  const push=ease((phase/g.stance-.72)/.28)*(1-ease(swing/.29));
+  const heel=lift*lift*(1.48-.96*swing);
+  const land=g.span*(.48-.065*g.jog-.03*g.run);
+  const reach=phase<g.stance?land-g.span*phase/g.stance
+    :land-g.span*(1-ease(swing))-min(.112,g.span*.35)*sin(swing*turn);
+  const rise=g.moving*(heel*(.083+.093*g.jog+.087*g.run)+push*.057);
+  const toe=g.moving*(.119*cos(phase*turn)*(1-g.jog)-.34*push-(.32+.30*g.jog+.17*g.run)*heel);
+  return {reach,rise,toe};
+}
+
+// A simulação fornece alvos e tempo. A pose é calculada diretamente nesse
+// instante, sem guardar o quadro anterior nem consultar o relógio do aparelho.
+export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,shadow:Mesh,
+  light:CampusLight,camera:Float32Array|undefined,throwingArm:(t:number)=>V3){
+  const s=statureScale(look),length=hypot(p.dx,p.dz);
+  const fx=length?p.dx/length:1,fz=length?p.dz/length:0;
+  const local=(u:number,y:number,v:number):V3=>[p.x+s*(v*fx-u*fz),turf+s*y,p.z+s*(v*fz+u*fx)];
+  const shot=p.shot,kick=shot?0:p.kick??0,header=p.header??0,volley=p.volley??0;
+  const effort=p.action?.strength??0;
+  const slide=p.action?.kind==='slide'?effort:0,stand=p.action?.kind==='standing'?effort:0;
+  const save=p.action?.kind==='save'?effort:0,smother=p.action?.kind==='smother'?effort:0;
+  const dive=save+smother;
+  const high=save*ease((ball[1]-turf-.35)/1.24);
+  const ready=p.ready??0,lift=p.lift??0,jump=p.jump??0;
+  const overhead=p.overhead?.strength??0,handling=p.handPhase!==undefined;
+  const miss=p.gesture?.kind==='miss'?p.gesture.amount:0;
+  const reach=p.action?hypot(p.action.at.x-52.5-p.x,p.action.at.y-34-p.z)/s:0;
+  const weight=shot?.weight??min(1,abs(kick)*1.9);
+  const freedom=(1-weight)*(1-effort)*(1-header)*(1-overhead)*(1-.8*miss)*(handling?.17:1);
+  const g=paperStride(p.speed,p.step,s,freedom);
+  const sway=g.roll*.43;
+  const dip=.302*slide+.122*stand+.255*dive-.635*high+.091*ready+.089*volley;
+  const hipH=.478+g.bounce+jump-dip-(shot?.crouch??0)*weight;
+  const lunge=stand*min(.195,reach*.28)+slide*min(.16,reach*.21);
+  const hip=local(sway,hipH,lunge-.35*dive);
+  const lean=g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-.78*slide+1.19*dive-.83*high
+    +(shot?.tilt??0)*weight-.18*kick-.132*lift+.104*ready-.23*miss+.148*header;
+  const yaw=-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide;
+  // Inclinação, rotação dos ombros e balanço lateral independentes.
+  const right:V3=[-fz,0,fx],ahead:V3=[fx,0,fz];
+  const axis=add(mul(ahead,cos(yaw)),mul(right,sin(yaw)));
+  const side=add(mul(right,cos(yaw)),mul(ahead,-sin(yaw)));
+  const front:V3=[axis[0]*cos(lean),-sin(lean),axis[2]*cos(lean)];
+  const up:V3=[axis[0]*sin(lean),cos(lean),axis[2]*sin(lean)];
+  const vertical=add(mul(up,cos(g.roll)),mul(side,sin(g.roll)));
+  const lateral=add(mul(side,cos(g.roll)),mul(up,-sin(g.roll)));
+  const body=(u:number,y:number,v:number):V3=>add(hip,add(mul(vertical,y*s),add(mul(front,v*s),mul(lateral,u*s))));
+  setBone(pose,0,hip,mul(front,s),mul(vertical,s),mul(lateral,s));
+
+  // Cabeça de papel com contrapeso na arrancada, mergulho e aterrissagem.
+  // A orientação relativa à câmera só suaviza o perfil. A bola define o olhar.
+  const dx=ball[0]-p.x,dz=ball[2]-p.z;
+  const distance=max(.1,hypot(dx,dz));
+  const toward=(dz*fx-dx*fz)/distance;
+  const profile=camera?(camera[3]*fz-camera[11]*fx)/max(.01,hypot(camera[3],camera[11])):0;
+  const glance=.16*toward*(1-lift)*(1-dive)+.79*profile+.22*yaw;
+  const gaze=add(mul(ahead,cos(glance)),mul(right,sin(glance)));
+  const ear=add(mul(right,cos(glance)),mul(ahead,-sin(glance)));
+  const nod=lean*.42-.22*max(0,-(camera?.[7]??0))+.034*g.moving*sin(2*p.step)+.29*header-.19*lift-.16*overhead;
+  const face:V3=[gaze[0]*cos(nod),-sin(nod),gaze[2]*cos(nod)];
+  const crown:V3=[gaze[0]*sin(nod),cos(nod),gaze[2]*sin(nod)];
+  const head=body(-.12*dive,.851,.016-.057*g.run*g.moving);
+  head[1]=max(head[1],turf+s*.435);
+  if(header){
+    // A testa encosta na bola que já foi posicionada pelo motor do cabeceio.
+    const meet=local(0,1.367+jump,.147);
+    for(let i=0;i<3;i++)head[i]=mix(head[i],meet[i],header);
+  }
+  if(handling||p.grip||overhead){
+    const pull=p.grip?1:overhead||ease(1.2-(p.handPhase??0));
+    head[0]-=.105*s*fx*pull;head[2]-=.105*s*fz*pull;
+  }
+  const tilt=g.roll*.62+.19*slide+.18*miss;
+  const headUp=add(mul(crown,cos(tilt)),mul(ear,sin(tilt)));
+  const headSide=add(mul(ear,cos(tilt)),mul(crown,-sin(tilt)));
+  const x=mul(face,s),y=mul(headUp,s),z=mul(headSide,s);
+  setBone(pose,HEAD,head,x,y,z);
+  const blink=1-.935*ease((cos(p.step*.19+look.seed)-.994)/.006)*g.moving;
+  setBone(pose,EYES,head,x,mul(y,blink),z);
+  const open=max(.14+.14*g.moving*g.run,lift,miss,.68*effort,.7*header,p.gesture?.amount??0);
+  setBone(pose,MOUTH,add(head,add(mul(x,.316),mul(y,-.21))),x,mul(y,open),z);
+
+  groundShadow(shadow,light,p.x,p.z,s,jump);
+  castPart(shadow,light,hip,body(0,.372,0),.291*s);
+  castPart(shadow,light,head,add(head,mul(gaze,.018*s)),.389*s);
+  for(const l of limbs){
+    const sign=l.side,leg=paperFoot(g,sign);
+    const striking=shot?shot.foot===sign:sign===1;
+    const strike=striking?kick:0;
+    let forward=mix(leg.reach,striking?strike*.605:.013,weight);
+    let rise=mix(leg.rise,abs(strike)*.278,weight);
+    let toe=leg.toe+.32*max(0,strike);
+    let width=sign*(.153+.048*ready);
+    if(shot){
+      // Preserva o apoio e a velocidade tangencial da finalização de cada pé.
+      forward=mix(leg.reach,striking?shot.reach:shot.plant,weight);
+      rise=mix(leg.rise,striking?shot.rise:shot.heel,weight);
+      toe=mix(leg.toe,striking?shot.toe:-shot.heel*5,weight);
+      width=mix(width,sign*.128*.91,weight);
+    }
+    if(volley&&striking){
+      forward=mix(forward,.653,volley);
+      rise=mix(rise,.58,volley);toe=mix(toe,.14,volley);
+    }
+    if(header){
+      forward=mix(forward,sign*.182-.08,header);
+      rise+=header*(sign>0?.11:.023);toe-=.38*header;
+    }
+    if(effort){
+      const missBy=p.action?.result==='miss'?.22:0;
+      const target=max(.06,min(1.03,reach-.218-missBy));
+      const attack=dive?-.55-sign*.096:sign===1?target:slide?.26:-.186;
+      forward=mix(forward,attack,effort);
+      width=mix(width,sign===1&&!dive?.02:sign*(slide?.235:.196),effort);
+      rise=mix(rise,dive&&sign===1?.13:slide&&sign<0?.068:.013,effort);
+      toe=mix(toe,dive?-.41:slide?.28:.077,effort);
+    }
+    const top=body(sign*.129,0,0);
+    const height=.082+max(rise,-.2*sin(toe)-.009)+jump+.34*high;
+    const ankle=local(width,height,forward);
+    const end=local(width,height+.177*sin(toe),forward+.177*cos(toe));
+    // Flexão do joelho no plano da passada, com limite para pernas curtas.
+    const verticalGap=(top[1]-ankle[1])/s,horizontal=forward-lunge+.35*dive;
+    const length=max(.01,hypot(verticalGap,horizontal));
+    const bend=Math.sqrt(max(0,.232**2-length*length*.25))*(1-.75*effort);
+    const knee=add(blend(top,ankle,.5),mul(ahead,s*verticalGap*bend/length));
+    knee[1]=max(turf+.092*s,knee[1]+s*horizontal*bend/length);
+    if(slide&&sign<0)knee[1]+=.097*s*slide;
+    segment(pose,l.thigh,top,knee,s,fx,fz);
+    joint(pose,l.knee,knee,s);segment(pose,l.shin,knee,ankle,s,fx,fz);
+    segment(pose,l.boot,ankle,end,s,fx,fz);joint(pose,l.toe,end,s);
+    castPart(shadow,light,top,knee,.136*s);castPart(shadow,light,knee,ankle,.097*s);
+    footShadow(shadow,ankle,end,s);
+
+    // Antebraços em oposição às pernas. O ombro fica fora da cabeça
+    // mesmo com a guarda alta, o pedido de passe ou as mãos na comemoração.
+    const shoulder=body(sign*.312,.349,0);
+    const arm=-sign*g.swing*(.47+.225*g.jog+.18*g.run)-.17*g.moving;
+    const lower=arm+.23+g.moving*(.21+.68*g.jog+.18*g.run);
+    let elbow=body(sign*(.379+.045*g.moving),.349-.205*cos(arm),.205*sin(arm));
+    let hand=body(sign*(.391+.032*g.moving),.349-.205*cos(arm)-.189*cos(lower),
+      .205*sin(arm)+.189*sin(lower));
+    function aim(e:V3,h:V3,w:number){
+      elbow=blend(elbow,e,w);hand=blend(hand,h,w);
+    }
+    if(weight){
+      const swing=shot?(striking?-shot.arm:shot.arm):sign*-.56*kick;
+      const outward=striking?.48:.571;
+      aim(body(sign*outward,.24,.15*sin(swing)),body(sign*(outward+.136),.177+.22*abs(swing),.352*sin(swing)),weight);
+    }
+    if(header)aim(body(sign*.485,.29,0),body(sign*.599,.178,-.138),header);
+    if(ready)aim(body(sign*.455,.181,.098),body(sign*.513,.239,.279),ready);
+    if(effort){
+      if(dive){
+        const depth=min(1.14,reach);
+        const contact=p.action!.result!=='miss'&&hypot(ball[0]-p.x,ball[2]-p.z)<1.36;
+        const gloveHeight=save?max(.192,min(1.99,(ball[1]-turf)/s)):.137;
+        const handAt=contact?add(ball,mul(right,sign*.132)):local(sign*.135,gloveHeight,depth);
+        const elbowAt=add(blend(shoulder,handAt,.52),mul(right,sign*.153*s));
+        aim(elbowAt,handAt,dive);
+      }else if(slide){
+        aim(local(sign*.398,.314,-.143),local(sign*.45,sign>0?.108:.215,sign>0?-.345:.18),slide);
+      }else{
+        aim(local(sign*.459,.496,-.088),local(sign*.578,.439,sign>0?-.238:.251),stand);
+      }
+    }
+    if(handling){
+      const t=p.handPhase!,[u,h,v]=throwingArm(t);
+      const release=ease((t+1.42)/.97);
+      const far=local(-.134-.34*release,1.22-.16*release,.389-.19*release);
+      const near=local(u-.04,h,v+.02);
+      aim(local(sign*(.392+.146*release),sign>0?h-.297:.844,v*.43),sign>0?near:far,1);
+    }
+    if(p.grip)aim(add(blend(p.grip,shoulder,.47),mul(right,sign*.245*s)),add(p.grip,mul(right,sign*.132)),1);
+    if(p.overhead){
+      const {strength,reach,y}=p.overhead;
+      aim(local(sign*.509,(y-turf-.395)/s,reach/s-.1),local(sign*.142/s,(y-turf-.04)/s,reach/s),strength);
+    }
+    if(p.gesture){
+      const {kind,amount}=p.gesture;
+      if(kind==='miss')aim(body(sign*.558,.584,.22),body(sign*.394,1.017,.181),amount);
+      if(kind==='call'&&sign>0)aim(body(.54,.561,.078),body(.542+.08*sin(p.step),.931,.17),amount);
+      if(kind==='appeal')aim(body(sign*.529,.249,.121),body(sign*.706,.414,.202),amount);
+    }
+    if(lift){
+      const wave=sin(p.step*1.29+sign*.81)*.083;
+      aim(body(sign*.537,.275+.237*lift,.121),body(sign*(.771-.207*lift+wave),.294+.601*lift,.246),lift);
+    }
+    segment(pose,l.arm,shoulder,elbow,s,fx,fz);
+    segment(pose,l.forearm,elbow,hand,s,fx,fz);
+    joint(pose,l.shoulder,shoulder,s);joint(pose,l.elbow,elbow,s);
+    const direction=sub(elbow,hand);
+    segment(pose,l.hand,hand,add(hand,mul(direction,s/max(.001,hypot(...direction)))),s,fx,fz);
+    castPart(shadow,light,shoulder,elbow,.121*s);castPart(shadow,light,elbow,hand,.09*s);
+  }
+}

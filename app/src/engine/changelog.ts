@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.36.0',date:'2026-12-28',title:'Jogadores em estilo de recorte no 3D',changes:[
+    'No ao vivo e nos replays, os jogadores ganharam cabeças grandes, expressões e uniformes com número na frente e nas costas.',
+    'A passada muda entre caminhada, trote e corrida. Braços, tronco e cabeça acompanham o ritmo e a direção da jogada.',
+    'Confira os novos movimentos de chute, cabeçada, carrinho, desarme em pé, defesa e reposição, além das reações e comemorações.'
+  ]},
   {version:'0.35.0',date:'2026-12-28',title:'O estádio do clube no Ao Vivo 3D',changes:[
     'Em Ver em 3D, veja as arquibancadas, a cobertura, o gramado e as melhorias do estádio do mandante com o visual da Infraestrutura.',
     'Escolha Auto HD, 4K em aparelhos compatíveis ou Leve na transmissão e nos replays. A Vista geral enquadra o campo e as arquibancadas.',

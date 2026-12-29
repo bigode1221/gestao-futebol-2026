@@ -1,4 +1,5 @@
 import { color, tint, type RGB, type V3 } from './mesh';
+import { paperModel } from './paperPlayer';
 import { shirtDetails, shirtNumber } from './jersey';
 import { limbs, RigMesh } from './rig';
 import type { playerLook } from '../playerLook';
@@ -6,7 +7,7 @@ import type { playerLook } from '../playerLook';
 export type PlayerLook = ReturnType<typeof playerLook> & { stature:number; boot:string };
 export type Detail='far'|'medium'|'near'|'close';
 export type Appearance={
-  look:PlayerLook; kit:RGB; number?:number; official:boolean; captain:boolean; keeper:boolean; detail:Detail;
+  paper?:boolean; look:PlayerLook; kit:RGB; number?:number; official:boolean; captain:boolean; keeper:boolean; detail:Detail;
 };
 export type AthleteDraw={key:string; appearance:Appearance; pose:Float32Array};
 
@@ -21,11 +22,12 @@ export const statureScale=(look:PlayerLook)=>look.stature/modelHeight(look);
 // entram nas matrizes, permitindo compartilhar modelos idênticos.
 export function modelKey(a:Appearance){
   const l=a.look;
-  return [a.detail,a.kit.join(','),a.number,a.official,a.captain,a.keeper,l.skin,l.hair,l.hairStyle,
+  return [a.paper?'papel':'classico',a.detail,a.kit.join(','),a.number,a.official,a.captain,a.keeper,l.skin,l.hair,l.hairStyle,
     l.hasBeard,l.boot,l.seed%3===1,l.seed%4].join('/');
 }
 
 export function athleteModel(a:Appearance){
+  if(a.paper)return paperModel(a);
   const {kit,look}=a,close=a.detail==='close',far=a.detail==='far';
   const detail=close||a.detail==='near';
   const mesh=new RigMesh(close?10500:detail?5400:far?1100:2200),hairHeight=hairSize(look.hairStyle);

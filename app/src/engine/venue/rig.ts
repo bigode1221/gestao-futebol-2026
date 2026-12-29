@@ -1,7 +1,8 @@
 import { Mesh, type RGB, type V3 } from './mesh';
 
-// Tronco + dez articulações de cada lado. As matrizes cabem no WebGL 1.
-export const BONE_COUNT=21;
+// Tronco, dez articulações por lado e três controles de expressão. 24 matrizes cabem no WebGL 1.
+export const HEAD=21, EYES=22, MOUTH=23;
+export const BONE_COUNT=24;
 export const STRIDE=10;
 export const limbs=[
   {side:-1,thigh:1,shin:2,boot:3,arm:4,forearm:5,knee:6,toe:7,shoulder:8,elbow:9,hand:10},

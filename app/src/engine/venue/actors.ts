@@ -1,5 +1,6 @@
 import { athleteModel, fallback, modelKey, statureScale, type Appearance, type AthleteDraw, type Detail, type PlayerLook } from './athlete';
 import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
+import { posePaper } from './paperMotion';
 import { shotPose } from './finishing';
 import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
 import { ballShadow, castPart, footShadow, groundShadow } from './shadows';
@@ -16,7 +17,7 @@ import { playerLook } from '../playerLook';
 import { Mesh, color, sub, type RGB, type V3 } from './mesh';
 
 type Playback = { frames: MatchMicroStep[]; cursor: number };
-type Person = {
+export type Person = {
   id: string; x:number; z:number; dx:number; dz:number; speed:number; step:number;
   team: PitchDotState['team'] | 'official';
   carrier?:boolean; kick?:number; number?:number; flag?:boolean; flagRaised?:boolean;
@@ -642,7 +643,11 @@ export class MatchActors {
       this.lastDetail.set(p.id,detail);
       const model=appearance(p,kit,look,detail);
       const pose=this.poses[athletes.length]??=new Float32Array(BONE_COUNT*16);
-      poseAthlete(mesh,p,look,light,pose,this.shadows);
+      if(model.official)poseAthlete(mesh,p,look,light,pose,this.shadows);
+      else{
+        model.paper=true;
+        posePaper(p,look,scene.ball,pose,this.shadows,light,matrix,throwingArm);
+      }
       athletes.push({key:modelKey(model),appearance:model,pose});
     }
     ballShadow(this.shadows,light,scene.ball);

@@ -16,6 +16,13 @@ function cadence(speed:number){
   return Math.min(2.04,1.535+(speed-4.5)*.123);
 }
 
+// A perna curta troca de apoio com mais frequência, inclusive ao acelerar.
+export function paperCadence(speed:number){
+  if(speed<2)return Math.min(.57+speed*.48,speed*1.36);
+  if(speed<4.5)return 1.53+(speed-2)*.176;
+  return Math.min(2.57,1.97+(speed-4.5)*.168);
+}
+
 type Track={speed:Float32Array; phase:Float32Array};
 const tracks=new WeakMap<MatchMicroStep[],Map<string,Track>>();
 
@@ -45,9 +52,9 @@ export function movementTracks(frames:MatchMicroStep[]){
     }
   }
   for(const {speed,phase} of paths.values()){
-    let rate=cadence(speed[0]);
+    let rate=paperCadence(speed[0]);
     for(let i=1;i<frames.length;i++){
-      const next=cadence(speed[i]);
+      const next=paperCadence(speed[i]);
       phase[i]=phase[i-1]+turn*dt*(rate+next)*.5;
       rate=next;
     }
