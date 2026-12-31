@@ -487,3 +487,20 @@ html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .live-broadcast[data-contrast="true"] :is(button,select):disabled {opacity:.75}
 .live-broadcast[data-contrast="true"] :is(button,select,summary,input):focus-visible {outline:3px solid #ffc600;outline-offset:-3px}
 .live-broadcast[data-contrast="true"] .live-more-menu label:has(input[type=checkbox]) {min-height:36px}
+
+.live-field[data-clean=true] {
+  position:fixed!important; inset:0!important; z-index:9999; width:100vw!important;
+  height:100dvh!important; max-height:none!important; border:0; border-radius:0;
+  background:#071615; cursor:pointer; touch-action:manipulation;
+}
+.live-field[data-clean=true]>:not(canvas,.clean-controls,.clean-score){display:none!important}
+.live-field[data-clean=true]>canvas {pointer-events:none}
+.clean-controls,.clean-score {
+  position:absolute; z-index:42; left:50%; transform:translateX(-50%); width:max-content;
+  max-width:98%; display:flex; gap:6px; align-items:center; justify-content:center;
+  padding:7px; border-radius:12px; background:#061624ee; font-weight:700; color:white;
+}
+.clean-controls{bottom:max(16px,env(safe-area-inset-bottom))}
+.clean-controls button{padding:8px 12px; min-height:42px; font-size:13px; border-radius:7px; background:#203844}
+.clean-controls button:last-child{background:#076653}
+.clean-score{top:max(10px,env(safe-area-inset-top)); font-size:13px; padding:6px 12px}

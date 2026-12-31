@@ -656,6 +656,7 @@ function manageRestart(s:LiveMatchState,z:SpatialState,all:Context[],events:Matc
         accounted:same?prev.accounted:injury?70:incident||signal?.card?.color==='red'?35:signal?.card?10:0};
     if(same){
         z.control.card=prev.card;
+        z.control.booked=prev.booked;
         z.control.injury=prev.injury;
         z.control.reason=prev.reason;
         z.control.reviewed=prev.reviewed;
@@ -663,6 +664,10 @@ function manageRestart(s:LiveMatchState,z:SpatialState,all:Context[],events:Matc
         if(['decision','card','review','treatment','mark','wall','check'].includes(prev.phase)){
             z.control.phase=prev.phase;z.control.since=prev.since;
         }
+    }
+    if(z.control.card&&!z.control.booked){
+        const offender=all.find(o=>o.a.id===z.control!.offender)?.a;
+        if(offender)z.control.booked={at:{x:offender.x,y:offender.y},side:offender.side,slot:offender.slot};
     }
     if(!z.control.controlled)b.wait=Math.min(.75,b.wait);
 }
@@ -674,8 +679,26 @@ function positionReferee(z:SpatialState,all:Context[]){
         refereeStep(ref,refereeTarget(control),STEP);
         return;
     }
-    const side=dir(teamOwner(z,all)),wing=b.y<34?1:-1;
-    const target={x:c(b.x-7*side,4,101),y:c(b.y+wing*9,4,64)};
+    const side=dir(teamOwner(z,all));
+    const wing=b.y<30?1:b.y>38?-1:side;
+    const projected=b.x+c((b.flight?.vx??0)*.45,-8,8);
+    const target={x:c(projected-9*side,18.2,86.8),y:c(b.y+wing*10,9,59)};
+    for(const {a} of all){
+        const dx=target.x-a.x,dy=target.y-a.y;
+        if(dx*dx+dy*dy<5)target.y=c(a.y+(dy<0?-2.5:2.5),4,64);
+    }
+    function avoidKeeper(){
+        for(const {a,slot} of all){
+            if(slot.macroHint!=='GOL')continue;
+            const dx=ref.x-a.x,dy=ref.y-a.y,dist=Math.hypot(dx,dy);
+            if(dist<3.2){
+                const az=dist>.1?Math.atan2(dy,dx):a.x<52?0:Math.PI;
+                ref.x=c(a.x+3.2*Math.cos(az),1,104);
+                ref.y=c(a.y+3.2*Math.sin(az),1,67);
+                if(d(ref,a)<2)ref.x=a.x+(a.x<52?3.2:-3.2);
+            }
+        }
+    }
     // Sair da linha de passe e acompanhar a sobra sem cruzar a bola.
     const f=b.flight;
     if(f){
@@ -684,11 +707,13 @@ function positionReferee(z:SpatialState,all:Context[]){
         if(gap.dist<2 && gap.t>0 && gap.t<1){
             const length=Math.hypot(f.vx,f.vy)||1;
             const sign=Math.sign((ref.y-b.y)*f.vx-(ref.x-b.x)*f.vy)||1;
-            refereeStep(ref,{x:c(ref.x-sign*f.vy*2/length,0,105),y:c(ref.y+sign*f.vx*2/length,0,68)},STEP);
+            refereeStep(ref,{x:c(ref.x-sign*f.vy*2/length,1,104),y:c(ref.y+sign*f.vx*2/length,1,67)},STEP);
+            avoidKeeper();
             return;
         }
     }
-    refereeStep(ref,{x:ref.x+(target.x-ref.x)*.08,y:ref.y+(target.y-ref.y)*.08},STEP);
+    refereeStep(ref,{x:ref.x+(target.x-ref.x)*.12,y:ref.y+(target.y-ref.y)*.12},STEP);
+    avoidKeeper();
 }
 
 function restartReady(s:LiveMatchState,z:SpatialState,q:Context,all:Context[]){
@@ -1277,6 +1302,11 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
     }
     for (const q of all) {
         const a = q.a, t = targets.get(q.p.id) ?? a;
+        if(b.restart && z.control?.booked && z.control.offender===a.id &&
+            ['decision','review','card'].includes(z.control.phase)){
+            q.previous={x:a.x,y:a.y};a.vx=a.vy=0;
+            continue;
+        }
         const member=b.restart||z.control?.phase==='released'&&z.time-z.control.since<=.8
             ?z.control?.wall.find(w=>w.id===a.id):undefined;
         const staged=z.control && q===taker && b.restart;
@@ -3870,6 +3900,8 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
                 }
             }
         }
+        const dismissal=s.events.length>beforeEvents?s.events.slice(beforeEvents).find(e=>e.type==='red'):undefined;
+        const dismissed=dismissal?all.find(q=>q.a.id===dismissal.playerId)?.a:undefined;
         const sentOff=all.some(q => sent(s, q.a.side).includes(q.p.id));
         if(s.clock&&!z.ball.restart)delete s.clock.window;
         const pending=!!z.ball.restart&&!!s.changesDue?.length;
@@ -3886,6 +3918,8 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
         applyEdits(i + 1);
         const incidents=s.events.length>beforeEvents?s.events.slice(beforeEvents):[];
         manageRestart(s,z,all,incidents);
+        if(dismissed && z.control?.offender===dismissed.id)
+            z.control.booked={at:{x:dismissed.x,y:dismissed.y},side:dismissed.side,slot:dismissed.slot};
         if (boundary && i+1<FRAMES_PER_MINUTE) {
             periodStart=i+1;
             finishPairs=startPairPeriod(s);

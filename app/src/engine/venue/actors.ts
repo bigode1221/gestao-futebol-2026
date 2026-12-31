@@ -139,6 +139,10 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     ?command.offender:a?.signal?.card?a.signal.offender:undefined;
   let dismissed:PitchDotState|undefined;
   if(offender&&!active.some(p=>p.playerId===offender)){
+    const card=command?.booked;
+    if(card) dismissed={playerId:offender,team:card.side,slotIndex:card.slot,
+      shortName:command?.card?.name??'',shirtNumber:command?.card?.number??0,roleShort:'',
+      x:card.at.x/1.05,y:card.at.y/.68,hasBall:false,stamina:0};
     for(let n=i-1;n>=0&&!dismissed;n--)dismissed=frames[n].dots.find(p=>p.playerId===offender);
   }
   const current=dismissed&&!active.some(p=>p.playerId===dismissed.playerId)?[...active,dismissed]:active;
@@ -188,8 +192,8 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
       if(t<=r){kick=lerp(from,to,(t-l)/(r-l));break;}
     }
     if(frame.passTrailKind!=='shot')kick*=.72;
-    aimX=(pitchX(frame.ballX)-pitchX(before.ballX));
-    aimZ=(pitchZ(frame.ballY)-pitchZ(before.ballY));
+    aimX=frame.ballMotion?.vx??pitchX(frame.ballX)-pitchX(before.ballX);
+    aimZ=frame.ballMotion?.vy??pitchZ(frame.ballY)-pitchZ(before.ballY);
     break;
   }
   const tracks=playback?movementTracks(frames):undefined;
@@ -215,6 +219,13 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     return {ready:cover?(a?.passTrailKind==='shot'?.86:.56):0,captain:captains.includes(p.playerId),id:p.playerId,x,z,action,overhead,dx:overhead?0:reaching?reachX:fx,dz:overhead?throwing!.inward:reaching?reachZ:fz,speed,step,team:p.team,carrier:carrier===p.playerId,kick:kicker===p.playerId?kick:0,number:p.shirtNumber,name:p.shortName,keeper:p.slotIndex===0};
   });
   separateBodies(people);
+  if(command?.taker && ['run','whistle','quick'].includes(command.phase)){
+    const p=people.find(a=>a.id===command.taker);
+    if(p && !p.kick){
+      p.dx=command.spot.x-52.5-p.x;
+      p.dz=command.spot.y-34-p.z;
+    }
+  }
   if(command?.wall.length && (command.phase!=='released'||command.age<.8)){
     for(const member of command.wall){
       const player=people.find(p=>p.id===member.id);

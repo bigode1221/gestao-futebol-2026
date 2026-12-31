@@ -18,6 +18,7 @@ import {timeLabel,windowCount} from '../engine/matchClock';
 import { MatchVenue3D, MatchQualityPicker, type MatchQuality } from './Venue3D';
 import { venuePlan } from '../engine/venue/model';
 import {LiveDiscipline,cautionsInPlay} from './LiveDiscipline';
+import {useCleanPitch} from './useCleanPitch';
 import { LiveTacticsHud } from './LiveTacticsHud';
 import { matchAttributes, matchReadiness } from '../engine/matchSkills';
 import { RatingBadge } from './RatingBadge';
@@ -793,6 +794,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
 
   const goalOverlay=goalReplayIndex!==null&&goalReplays[goalReplayIndex]?<GoalReplayPlayer key={goalReplays[goalReplayIndex].id} goals={automaticGoalReplay?goalReplays.slice(0,goalReplayIndex+1):goalReplays} index={goalReplayIndex} match={future??base} userClubId={userClubId} initialCamera={camera} initialQuality={quality} automatic={automaticGoalReplay} onSelect={i=>openGoalReplay(i)} onClose={closeGoalReplay}/>:null;
   if(match.finished&&!match.needsPenalties){return <div data-contrast={contrast} className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 relative overflow-hidden"><PostMatchSummary clips={[...goalArchive.analysis,...goalArchive.tactical.filter(x=>x.teamSide===(match.homeClubId===userClubId?'home':'away'))]} save={save} onScout={onScout} match={base} home={homeClub} away={awayClub} userClubId={userClubId} seasonYear={seasonYear} goals={goalReplays} onReplay={i=>openGoalReplay(i)} onSaveVariation={onSaveVariation?applyNow=>onSaveVariation(base,applyNow):undefined} onFinish={()=>onFinishMatch({...base,microSteps:[],matchMoments:shownMoments.current})}/>{goalOverlay}</div>;}
+  const screen=useCleanPitch(!!(scene||radioChoice||match.isHalftime||match.finished||match.needsPenalties||goalOverlay));
   return (
     <div data-contrast={contrast} className="live-broadcast h-full w-full bg-[#090D16] text-slate-100 flex flex-col overflow-hidden relative">
       {scene&&<CareerScenes key={scene.id} preview club={userClubRef} save={{...save,soundEnabled:filmSound,stories:[scene]}} commit={finishFilm}/>}
@@ -913,13 +915,22 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       <main className="live-main flex-1 grid grid-cols-12 gap-2 p-1 overflow-hidden relative">
         {/* Esquerda (7 cols): Campo 2D Dinâmico ("Botões") + Gráfico de Momento + Stats + Duelos 1v1 */}
         <div className={`${fullPitch?'col-span-12':'col-span-8'} live-pitch-column flex flex-col gap-1 overflow-hidden`}>
-          <div className="live-field flex-1 fm-pitch-horizontal rounded-lg border border-emerald-700/80 relative overflow-hidden">
+          <div ref={screen.field} data-clean={screen.clean} onClick={screen.clean?screen.show:undefined}
+            className="live-field flex-1 fm-pitch-horizontal rounded-lg border border-emerald-700/80 relative overflow-hidden">
             {camera==='3d'?<>
               <MatchVenue3D celebration={replayOpen?undefined:celebration} match={match} plan={venue} light={match.venueLight??'day'} playback={playback} view={venueView}
                 quality={quality} playing={!goalOverlay&&!scene&&(replayOpen?replayPlaying:!paused)}
-                selectedId={selectedId} onSelect={setSelectedId} onUnavailable={onCameraFailure}/>
+                clean={screen.clean} selectedId={selectedId} onSelect={screen.clean?undefined:setSelectedId} onUnavailable={onCameraFailure}/>
               {!focusPlay(frame)&&<div className="live-venue-chip" title={venue.name}>{venue.name} · {venue.capacity.toLocaleString('pt-BR')} lugares</div>}
-            </>:<SpatialPitch match={match} playback={playback} homeColor={match.homeColor} awayColor={match.awayColor} userClubId={userClubId} ghosts={showBaseGhosts} analysis={analysis} selectedId={selectedId} onSelect={setSelectedId}/>}
+            </>:<SpatialPitch match={match} playback={playback} homeColor={match.homeColor} awayColor={match.awayColor} userClubId={userClubId} clean={screen.clean} ghosts={!screen.clean&&showBaseGhosts} analysis={!screen.clean&&analysis} selectedId={screen.clean?'':selectedId} onSelect={screen.clean?undefined:setSelectedId}/>}
+            {screen.clean&&<>
+              {screen.score&&<div className="clean-score">{match.homeShort} {frame?.homeGoals??match.homeGoals} × {frame?.awayGoals??match.awayGoals} {match.awayShort}</div>}
+              {screen.controls&&<div className="clean-controls">
+                <button onClick={()=>setPaused(p=>!p)}>{paused?'Retomar':'Pausar'}</button>
+                <button aria-pressed={screen.score} onClick={()=>screen.setScore(!screen.score)}>{screen.score?'Ocultar placar':'Mostrar placar'}</button>
+                <button onClick={e=>{e.stopPropagation();screen.close()}}>Sair da tela cheia</button>
+              </div>}
+            </>}
             {cameraFailed&&<div role="status" className="venue3d-fallback">3D indisponível neste aparelho · campo 2D ativo</div>}
             {selectedPlayer && selectedDot && <div className="live-player-detail">
               <b>#{selectedDot.shirtNumber} {selectedPlayer.name}</b>
@@ -959,6 +970,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                 Base
               </button>
               <button onClick={()=>{setFullPitch(v=>!v);setDrawer(null)}} className="px-2 py-0.5 rounded bg-slate-800 text-[9px]">{fullPitch?'Dividir tela':'Campo inteiro'}</button>
+              <button type="button" onClick={screen.open} title="Tela cheia sem painéis" className="px-2 rounded bg-emerald-800">⛶ Tela limpa</button>
               {camera==='3d'&&<MatchQualityPicker quality={quality} onChange={setQuality}/>}
               {camera==='3d'&&<select className="venue3d-camera" aria-label="Câmera do Ao Vivo 3D" value={venueView}
                 onChange={e=>setVenueView(e.target.value as MatchView)}>

@@ -69,7 +69,11 @@ export function broadcastCamera(ball:V3,aspect:number,time:number,previous:Track
   let formation=0;
   if(setup?.cue.controlled && setup.cue.phase!=='released'){
     const ref=setup.official;
-    if(ref && Math.hypot(ref.x-bx,ref.z-bz)<26)formation=fit([ref.x,2.1,ref.z],.84);
+    if(setup.cue.phase==='card' && setup.cue.booked){
+      const {x,y}=setup.cue.booked.at;
+      formation=fit([x-52.5,2.1,y-34],.82);
+    }
+    if(ref && Math.hypot(ref.x-bx,ref.z-bz)<26)formation=Math.max(formation,fit([ref.x,2.1,ref.z],.84));
     for(const member of setup.cue.wall)
       formation=Math.max(formation,fit([member.at.x-52.5,2.5,member.at.y-34],.86));
     if(Math.abs(bx)>22)for(const z of [-3.66,3.66])

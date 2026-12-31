@@ -1,3 +1,4 @@
+import {OpenTraining} from './OpenTraining';
 import { useState } from 'react'
 import { Deadline, Pressure, History } from './press/Attendance'
 import { levels, pressure, vowLabel, visitPromise, roundOf, official } from '../engine/press/attendance'
@@ -382,6 +383,7 @@ export function PressRoom({ save: s, update, legacy }: Props) {
                 </article>
                 <article>
                   <small>Compromissos</small>
+                  {d.vows.some(v=>!v.status&&v.kind==='visit')&&<OpenTraining save={s} update={update}/>}
                   {!d.vows.some((v) => !v.status) && <p>Nenhuma cobrança pendente.</p>}
                   {d.vows
                     .filter((v) => !v.status)

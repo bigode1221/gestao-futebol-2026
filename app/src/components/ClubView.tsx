@@ -1,3 +1,4 @@
+import {OpenTraining} from './OpenTraining';
 import {marketClubs,divisionOf} from '../engine/marketClubs';
 import {exitBlock,exitCapacity} from '../engine/transferMarket';
 import {watchPlayer} from '../engine/phase2Market';
@@ -627,6 +628,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
       <div className="h-full grid grid-cols-12 gap-3 overflow-hidden">
         {/* Esquerda (5 cols): Foco Coletivo + Ensaio Pré-Jogo + Luz Acesa no CT + Base */}
         <div className="col-span-5 flex flex-col gap-2.5 overflow-y-auto pr-1">
+          <OpenTraining save={save} update={onUpdateSave}/>
           <ClubPreparation club={userClub} fixture={nextFx} onIntensity={weekIntensity => {
             const updated={...userClub,weekIntensity};
             onUpdateSave({...save,clubs:save.clubs.map(c=>c.id===updated.id?updated:c)});

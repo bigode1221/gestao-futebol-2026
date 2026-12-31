@@ -124,7 +124,12 @@ export function addOfficials(people:Person[],frames:MatchMicroStep[],i:number,f:
     const aim=(x:number,z:number)=>{if(!ref.speed){ref.dx=x-ref.x;ref.dz=z-ref.z;}};
     if(phase==='card'&&cue.card){
       const player=people.find(p=>p.id===cue.offender);
-      aim(player?.x??spot.x,player?.z??spot.z);
+      const at=cue.booked?.at;
+      if(player || at){
+        ref.dx=(player?.x??at!.x-52.5)-ref.x;
+        ref.dz=(player?.z??at!.y-34)-ref.z;
+        if(player){player.dx=-ref.dx;player.dz=-ref.dz;player.speed=0;}
+      }else aim(spot.x,spot.z);
       ref.lift=ease(age/.25);
       if(age>=.18)ref.card=cue.card.color==='second'?(age<.82?'yellow':'red'):cue.card.color;
     }else if(phase==='advantage'||phase==='decision'&&cue.kind==='free_kick'){

@@ -470,6 +470,8 @@ export interface Club {
   extraSpecialistSession?: import('./tacticalIntel').ExtraSpecialistSession;
   tacticalMemory?: import('./tacticalIntel').ClubTacticalMemory;
   standMemory?:import('./stadiumStories').StandMemory;
+  trainingVisit?:import('./press/training').TrainingVisit;
+  lastTrainingVisit?:import('./press/training').TrainingVisit;
   lastOpenTraining?: {year:number;round:number};
   sponsoredStands?: Partial<Record<import('./clubCampus').StadiumProjectKey,number>>;
   openIdleSectorForPopular?: boolean;

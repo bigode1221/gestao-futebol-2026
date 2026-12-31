@@ -660,7 +660,9 @@ export function restoreNationalCup(save:GameSave) {
   playCupWithoutUser(save,save.currentDateIso);
 }
 
+import {holdVisit} from './press/training'
 function prepareDay(save:GameSave,day:string){
+  holdVisit(save,day);
   const schedule=[...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])]
     .filter(f=>!f.played&&f.dateIso>=day).sort((a,b)=>a.dateIso.localeCompare(b.dateIso));
   for(const club of save.clubs){

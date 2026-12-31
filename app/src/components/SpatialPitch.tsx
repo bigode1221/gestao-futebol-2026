@@ -10,6 +10,7 @@ export interface PitchPlayback {
     cursor: number;
 }
 interface Props {
+    clean?:boolean;
     match: LiveMatchState;
     playback: React.RefObject<PitchPlayback | null>;
     homeColor: string;
@@ -316,7 +317,7 @@ export function SpatialPitch(props: Props) {
                 ctx.lineWidth = 2;
                 ctx.fillText(String(dot.shirtNumber), x, perspective ? y - r * 1.29 * (.72 + dot.y * .004) : y);
                 if(dot.yellow){ctx.fillStyle='#facc15';ctx.fillRect(x+r*.6,y-r,4,6);}
-                if (dot.playerId === carrier || dot.playerId === selectedId) {
+                if (!latest.current.clean && (dot.playerId === carrier || dot.playerId === selectedId)) {
                     ctx.fillStyle = '#fff';
                     ctx.font = 'bold 9px system-ui';
                     ctx.strokeText(dot.shortName, x, y + r + 7);

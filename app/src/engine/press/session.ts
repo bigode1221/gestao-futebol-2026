@@ -472,7 +472,10 @@ function promise(s: GameSave, q: Question, op: Option, a: Session, key: string) 
   } else if (kind === 'submit') {
     v.label = 'Levar ' + data.title + ' ao conselho'
     v.project = project
-  } else if (kind === 'visit') v.label = 'Realizar treino aberto'
+  } else if (kind === 'visit') {
+    v.scope=q.id==='069'?'media':'fans'
+    v.label=v.scope==='media'?'Abrir treino à imprensa':'Realizar treino aberto'
+  }
   else if (kind === 'youth') v.label = 'Usar a base no próximo jogo'
   else if (player) {
     v.label =

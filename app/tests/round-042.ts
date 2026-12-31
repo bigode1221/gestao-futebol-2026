@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createNewGameSave} from '../src/engine/seasonEngine';
 import {preparedClub} from '../src/engine/clubWeek';
 import {createLiveMatch,stepMatchMinute} from '../src/engine/matchEngine';
+import {readMatchScene} from '../src/engine/venue/actors';
 type Reference={fixture:string;seed:number;homeId:string;awayId:string;eleven:string[][];kickoff:number[][]};
 const file='tests/round-041.jsonl';
 const refs:Reference[]=readFileSync(file,'utf8').trim().split('\n').map(s=>JSON.parse(s));
@@ -27,18 +28,29 @@ const states=refs.map(ref=>{
     return {s,basis:{seed,fixture,homeId,awayId,eleven,kickoff,homeName:home.name,awayName:away.name,rng:s.rngSeed}};
 });
 for(const {s,basis} of states.filter((_,i)=>!process.argv[2]||i%3===Number(process.argv[2]))){
- const results={seed:basis.seed,frames:0,area:0,tres:0,um:0,menor:100,passes:0,recuos:0,vinte:0,longo:0,cartoes:0,infratorAusente:0};
+ const results={seed:basis.seed,frames:0,area:0,tres:0,um:0,menor:100,passes:0,recuos:0,vinte:0,longo:0,cartoes:0,infratorAusente:0,longe:0,virado:0,cobrancas:0,deCostas:0};
 
  while(!s.finished&&!s.needsPenalties){
   s.diceLogs=[];
   stepMatchMinute(s,null,{skipMicroSteps:false});
   const frames=s.microSteps.slice(1);
-  for (const f of frames) {
+  for (const [idx,f] of frames.entries()) {
    const ref=f.referee;
    const cue=f.officiating;
-   if(cue?.phase==='card'&&cue.card&&cue.age===0){
+   if(cue?.phase==='card'&&cue.card&&cue.age===.75){
     results.cartoes++;
-    if(!f.dots.find(p=>p.playerId===cue.offender)) results.infratorAusente++;
+    const {people}=readMatchScene(s,{frames:s.microSteps,cursor:idx+1});
+    const r=people.find(p=>p.id==='referee')!,p=people.find(p=>p.id===cue.offender);
+    if(!p)results.infratorAusente++;
+    else {
+        if(Math.hypot(r.x-p.x,r.z-p.z)>4.05)results.longe++;
+        if((p.x-r.x)*r.dx+(p.z-r.z)*r.dz<=0||!r.card)results.virado++;
+    }
+   }
+   if(cue?.phase==='released' && !cue.age && f.ballMotion && cue.kind!=='penalty'){
+     results.cobrancas++;
+     const p=readMatchScene(s,{frames:s.microSteps,cursor:idx+1}).people.find(p=>p.id===cue.taker);
+     if(!p||p.dx*f.ballMotion.vx+p.dz*f.ballMotion.vy<0)results.deCostas++;
    }
    if(!ref||f.ballRestart)continue;
    results.frames++;

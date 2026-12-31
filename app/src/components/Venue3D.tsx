@@ -247,8 +247,8 @@ export function CampusVenue3D({ultra=false,photo=false,project,preview,plan,ligh
     }} onSelect={id=>onSelect(id as FacilityKey)} onUnavailable={onUnavailable}/>;
 }
 
-export function MatchVenue3D({celebration,match,plan,light,playback,view,selectedId,onSelect,onUnavailable,quality='auto',playing=true}:{
-  quality?:MatchQuality;playing?:boolean;
+export function MatchVenue3D({clean,celebration,match,plan,light,playback,view,selectedId,onSelect,onUnavailable,quality='auto',playing=true}:{
+  clean?:boolean;quality?:MatchQuality;playing?:boolean;
   celebration?:React.RefObject<GoalRun|null>;match:LiveMatchState;plan:VenuePlan;light:CampusLight;playback:React.RefObject<PitchPlayback|null>;
   view:MatchView;selectedId:string;onSelect?:(id:string)=>void;onUnavailable:()=>void;
 }){
@@ -306,7 +306,7 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
         target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,trail:scene.trail,fov:tv?.fov??(follow&&!close?48:49),
         actors,
         cheer,home:plan.primary,away:match.awayColor,
-        labels:[
+        labels:clean?[]:[
           ...scene.people.map(p=>({
             key:p.id, at:[p.x,(looks.get(p.id)?.stature??1.8)+.18+(p.jump??0),p.z] as V3,
             shirt:true,text:p.id===key&&p.number?String(p.number):'',

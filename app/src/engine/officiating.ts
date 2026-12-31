@@ -7,13 +7,16 @@ import { attackDirection, fieldPoint, type Period } from './pitchOrientation';
 export type ManagedKick='free_kick'|'indirect'|'penalty';
 export type Phase='decision'|'review'|'card'|'treatment'|'mark'|'wall'|'check'|'clear'|'whistle'|'run'|'quick'|'released';
 type Member={id:string;at:Point;lift:number;delay:number};
+type Booking={at:Point;side:Side;slot:number};
 export type Management={
+    booked?:Booking;
     kind:ManagedKick;side:Side;spot:Point;taker:string;name:string;keeper?:string;
     phase:Phase;since:number;start:number;wall:Member[];correcting?:boolean;
     injury?:boolean;card?:Signal['card'];offender?:string;reason?:string;recall?:boolean;
     reviewed?:boolean;offside?:boolean;controlled:boolean;accounted:number;
 };
 export type FieldSignal={
+    booked?:Booking;
     phase:Phase|'advantage';kind:ManagedKick;side:Side;age:number;spot:Point;
     taker?:string;keeper?:string;wall:Member[];card?:Signal['card'];offender?:string;
     controlled:boolean;offside?:boolean;message:string;reason?:string;
@@ -60,6 +63,12 @@ export function refereeExit(c:Management) {
 }
 export function refereeTarget(c:Management) {
     const sign=attackDirection(c.side,1),p=c.spot;
+    if(c.card && c.booked && ['decision','review','card'].includes(c.phase)){
+        const a=c.booked.at;
+        // Aproximação lateral, sem se colocar entre o infrator e o cobrador.
+        const wing=a.y<3.5?1:a.y>64.5?-1:a.y>=p.y?1:-1;
+        return {x:clip(a.x-sign*1.5,.4,104.6),y:a.y+wing*2.6};
+    }
     if(c.phase==='wall'&&c.wall.length){
         const end=c.wall[p.y>34?0:c.wall.length-1].at;
         return {x:end.x-1.55*sign,y:end.y};
@@ -125,6 +134,7 @@ function message(c:Management) {
 }
 export function fieldSignal(c:Management,time:number,period:Period):FieldSignal {
     return {kind:c.kind,phase:c.phase,side:c.side,age:time-c.since,spot:fieldPoint(c.spot,period),
+        booked:c.booked?{...c.booked,at:fieldPoint(c.booked.at,period)}:undefined,
         taker:c.taker,keeper:c.keeper,controlled:c.controlled,offside:c.offside,
         card:c.phase==='card'?c.card:undefined,offender:c.offender,message:message(c),
         reason:c.reason,wall:c.wall.map(w=>({...w,at:fieldPoint(w.at,period)}))};

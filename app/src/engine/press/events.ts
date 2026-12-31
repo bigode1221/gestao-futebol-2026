@@ -525,7 +525,9 @@ export function matchNews(
   }
   syncWorks(s, f.dateIso)
 }
+import {holdVisit} from './training'
 export function updateSources(s: GameSave) {
+  holdVisit(s,s.currentDateIso)
   const d = desk(s),
     c = myClub(s)
   syncWorks(s)
@@ -621,7 +623,7 @@ export function observePressEvents(prev: GameSave, s: GameSave) {
       old.lastOpenTraining.round !== c.lastOpenTraining.round)
   ) {
     for (const v of desk(s).vows)
-      if (!v.status && v.kind === 'visit')
+      if (!v.status && v.kind === 'visit' && v.scope!=='media')
         settle(s, v, s.currentDateIso <= v.due, 'Treino aberto para a torcida')
   }
   const talk = s.life?.talk

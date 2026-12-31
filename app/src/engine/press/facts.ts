@@ -45,6 +45,7 @@ type Context = {
 }
 // Capture a public snapshot before the next deadline. Never feed a private
 // diary, hidden player attribute, scouting verdict or future score to wording.
+import {visitDays} from './training'
 export function leads(s: GameSave, fmt: Format, f?: Fixture): Lead[] {
   const d = desk(s),
     c = myClub(s),
@@ -118,7 +119,13 @@ export function leads(s: GameSave, fmt: Format, f?: Fixture): Lead[] {
           reply: 'Você conversou com o garoto?',
         }
       }
-      if (id === '119') options[1].act = 'visit'
+      if(id==='119'){
+        if(!visitDays(s).length)continue
+        options[1].act='visit'
+        options[1].line='Vou abrir o treino à torcida em até sete dias.'
+      }
+      if(id==='069' && visitDays(s).length)
+        options.push({act:'visit',line:'A imprensa poderá acompanhar um treino em até sete dias.',reply:'Quando podemos ir ao CT?'})
       if (id === '015' || id === '016' || id === 'S06' || id === 'S27') options[1].act = 'blame'
       if (['023', '024', '028', 'S01'].includes(id)) options[1].act = 'blame'
       if (id === '097')

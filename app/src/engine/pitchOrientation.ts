@@ -58,6 +58,7 @@ export function orientSpatial(z:SpatialState, period:Period) {
     if(b.carry)b.carry.target=turn(b.carry.target);
     if(z.control){
         z.control.spot=turn(z.control.spot);
+        if(z.control.booked)z.control.booked.at=turn(z.control.booked.at);
         for(const w of z.control.wall)w.at=turn(w.at);
     }
     if(z.advantage)z.advantage.at=turn(z.advantage.at);
