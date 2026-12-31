@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.42.0',date:'2026-12-31',title:'Chuva e novos movimentos no 3D',changes:[
+    'A Vista próxima acompanha os passes com mais suavidade. Os jogadores amortecem a bola no domínio e ganharam novas animações de drible, desarme e finalização.',
+    'A chuva aparece no 3D. O gramado molhado desacelera a bola e aumenta o risco de lesões.',
+    'Use Tela limpa para acompanhar a partida em tela cheia. O árbitro se posiciona melhor e mostra o cartão ao infrator.',
+    'Os atacantes priorizam chances claras na área. Agora é possível abrir o treino à imprensa para cumprir promessas.'
+  ]},
   {version:'0.41.0',date:'2026-12-31',title:'Do primeiro toque à finalização',changes:[
     'O time troca de lado no intervalo. No 3D, acompanhe o árbitro, a barreira e o sinal para cobrar. Acelerar preparo encurta a espera na tela.',
     'A bola perde velocidade depois de um passe errado. Para ver a saída longa do goleiro, escolha Transição → Reposição do Goleiro → Ligação Direta / Pivô.',

@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web 0.41.0 · Android 0.39.0
+# Gestão de Futebol 26 · Web 0.42.0 · Android 0.39.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.39.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.42.0 para navegador**, acompanhe os jogos com chuva, novos dribles e finalizações. Experimente **Vista próxima** para ver o domínio da bola e **Tela limpa** para jogar em tela cheia.
 
 Na **0.41.0 para navegador**, os times invertem o campo no intervalo. O árbitro organiza as cobranças no 3D. Em **Transição → Reposição do Goleiro**, escolha **Ligação Direta / Pivô** para usar o tiro de meta longo. Confira **Passes por posse** e **Finalizações por oportunidade** nas estatísticas ao vivo e no relatório tático.
 
