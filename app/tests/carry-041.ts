@@ -1,4 +1,4 @@
-// Exercícios isolados com a mesma semente. Medimos só até o portador soltar ou perder a bola.
+// Exercícios isolados com sementes fixas. Medimos só até o portador soltar ou perder a bola.
 import assert from 'node:assert/strict';
 import { createNewGameSave } from '../src/engine/seasonEngine';
 import { createLiveMatch } from '../src/engine/matchEngine';
@@ -12,14 +12,14 @@ const fx=save.fixtures[0],home=save.clubs.find(c=>c.id===fx.homeClubId)!,away=sa
 const scenarios=['livre','invertido','atrair','isolado','contrapé','cobertura','driblar menos','infiltração','cansado','atrás'] as const;
 type Scenario=typeof scenarios[number];
 
-function exercise(variant:Scenario){
+function exercise(variant:Scenario,seed=1){
     const m=createLiveMatch(fx,home,away,{userClubId:home.id,showEngineAuditLog:true});
     // Isolar o drible contra o mesmo bloco médio do exercício original.
     // O treinador do Pantanal agora usa um bloco baixo por padrão.
     Object.assign(m.awayTactic.outOfPossession,{defensiveLine:'media',engagementBlock:'bloco_medio',pressingIntensity:'normal'});
     const z=m.spatial!,team=m.homeTactic,period=variant==='invertido'?2:1;
     m.minute=period===2?60:14;
-    m.rngSeed=1-m.minute*997;
+    m.rngSeed=seed-m.minute*997;
     Object.assign(team.inPossession,{creativeFreedom:'equilibrado',passingDirectness:'normal',
         runPreference:'equilibrado',dribbling:variant==='driblar menos'?'menos':'normal',tempo:'normal',timeWasting:'nunca'});
     const player=(slot:number,side='home')=>z.agents.find(p=>p.side===side&&p.slot===slot)!;
@@ -88,14 +88,20 @@ function exercise(variant:Scenario){
     return {choice,pct,end,seconds,progress,peak,totals};
 }
 console.log('lance,tempo,escolha,peso_conduzir_pct,desfecho,segundos,avanço_total_m,conduções,metros_conduzidos,progressão_m,dribles_tentados,marcadores_superados,perdas');
-const [open,reverse,draw,one,turn,double,less,run,tired,hold]=scenarios.map(exercise);
+// A escolha da finta também usa a sequência aleatória. Cobrir o drible
+// bem-sucedido e o desarme na mesma posição, além do rival no contrapé.
+const [open,reverse,draw,one,turn,double,less,run,tired,hold]=scenarios.map(v=>exercise(v,v==='contrapé'?2:1));
+const tackled=exercise('isolado',38);
+assert.equal(tackled.choice,'drible');
+assert.equal(tackled.totals.takeOns,1);
+assert.equal(tackled.totals.losses,1);
 assert.equal(open.choice,'avanço');
 assert.equal(reverse.choice,open.choice);
 assert(Math.abs(reverse.progress-open.progress)<1e-6);
 assert.equal(draw.choice,'avanço');
 assert(draw.seconds<open.seconds && draw.progress>2 && draw.end==='apoio');
 assert.equal(one.choice,'drible');
-assert.equal(one.totals.takeOns,1);assert.equal(one.totals.losses,1);
+assert.equal(one.totals.takeOns,1);assert.equal(one.totals.beaten,1);assert.equal(one.totals.losses,0);
 assert.equal(turn.totals.beaten,1);assert.equal(turn.totals.losses,0);
 assert.equal(double.end,'apoio');assert.equal(double.totals.takeOns,0);
 assert.equal(less.choice,'passe');assert(less.pct<one.pct);

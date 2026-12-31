@@ -81,6 +81,7 @@ import {
   getWeeklyMaintenanceCostM,
   simulateTicketEconomics,
 } from './facilities';
+import {rainRisk} from './weather';
 import { availableLineup, simulateFullMatchFast, type LiveMatchState } from './matchEngine';
 import { PERSONALITIES, resolvePersonality } from './personalities';
 import { createInitialSocialAccounts, createInitialSocialPosts, generatePostMatchSocialPosts } from './socialFeed';
@@ -468,7 +469,7 @@ function postMatchAssessment(state: LiveMatchState, club: Club, date: string) {
     if (p.injuryDays) return;
     const contact = state.events.some(e => e.type === 'injury' && e.playerId === p.id);
     // Um choque pede avaliação. Nem toda pancada afasta o jogador.
-    const risk = contact ? .38 : absenceRisk(p, minutes, hospital, days);
+    const risk = contact ? .38 : rainRisk(absenceRisk(p, minutes, hospital, days),p,minutes,state.weather);
     if (rng() < risk) diagnose(p, date, hospital, contact, rng());
   };
 }
@@ -485,6 +486,16 @@ export function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, f
   const away = resolveContinentalClub(save,state.awayClubId);
   if (!home || !away) return;
 
+  if(state.weather){
+    fixture.pitchReport=structuredClone(state.weather.report);
+    home.pitchCare={date:fixture.dateIso,wear:state.weather.ground.wear.slice()};
+    const repair=state.weather.report.maintenance/1_000_000;
+    if(repair>0){
+      home.budgetMillions-=repair;
+      if(save.userClubId===home.id)save.financeHistory.unshift({id:'pitch-'+fixture.id,round:fixture.round,
+        dateIso:fixture.dateIso,label:'Recuperação do gramado após chuva',amountM:-repair,category:'manutencao'});
+    }
+  }
   fixture.ratings={};
   for(const side of ['home','away'] as const){const club=side==='home'?home:away;for(const p of club.players){const yellow=state.events.filter(e=>e.playerId===p.id&&e.type==='yellow').length,red=state.events.find(e=>e.playerId===p.id&&e.type==='red');settleDiscipline(p,fixture.competition,yellow,!!red,!!red&&yellow<2);if(playedIds(state,side).has(p.id))fixture.ratings[p.id]=finalRating(state,side,p);}}
   commitPartnerships(home,state,'home',fixture.ratings);
@@ -925,7 +936,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
         fanConfidence: nextSave.fanConfidence,
       });
       homeStories(nextSave,userClub,userFixtureCompleted,sectorRep,clubMaintenance(userClub),
-        !!userLiveMatch.matchConditions?.wet,userLiveMatch.homePitchQuality??0);
+        !!userLiveMatch.weather?.report.minutes||!!userLiveMatch.matchConditions?.wet,userLiveMatch.homePitchQuality??0);
       recordSectorMatchHistory(userClub, sectorRep);
       userFixtureCompleted.sectorSummary = sectorRep.rows.map(r => ({
         sector: r.sector, occupancyPct: r.occupancyPct, unmetDemand: r.unmetDemand, revenueM: r.revenueM,

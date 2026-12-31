@@ -63,7 +63,7 @@ varying highp vec3 vWorld;
 varying mediump vec3 vWorld;
 #endif
 uniform sampler2D uFans;
-uniform vec3 uSky;
+uniform vec3 uSky, uWater, uWear;
 uniform float uExposure;
 uniform sampler2D uShadows, uGrass;
 uniform vec3 uShadowMap;
@@ -129,6 +129,18 @@ void main() {
         vec3 sun=mix(vec3(1.04,1.,.94),vec3(1.23,.99,.81),dusk);
         vec3 lights=vec3(1.12,1.04,1.01)*(1.22-.1*uv.y*uv.y);
         rgb*=mix(sun,lights,night)*(1.07-.113*dot(uv,uv));
+        float water=q.y< -11.33?uWater.r:(q.y<11.33?uWater.g:uWater.b);
+        if(water>.001){
+          float damage=q.y< -11.33?uWear.r:(q.y<11.33?uWear.g:uWear.b);
+          float pool=smoothstep(.97,1.21,water*.91+patch*.72+clump*.52+wear*.24);
+          rgb*=mix(vec3(1.),vec3(.61,.76,.83),water);
+          rgb=mix(rgb,vec3(.28,.215,.128),water*damage*clamp(.4+wear+grain,0.,1.));
+          vec3 reflection=mix(vec3(.47,.62,.67),vec3(.51,.72,.82),night);
+          #ifdef DETAILED
+          reflection*=.93+.17*sin(q.x*1.8+q.y*5.+blade*3.)+night*.23*cos(q.x*.5);
+          #endif
+          rgb=mix(rgb,reflection,water*(.085+.52*pool));
+        }
       }
     }else{
       rgb*=1.-night*.37;
@@ -270,6 +282,7 @@ export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false,detaile
   }
   const position=gl.getAttribLocation(program,'aPosition'), tint=gl.getAttribLocation(program,'aColor');
   const camera=gl.getUniformLocation(program,'uCamera'),sky=gl.getUniformLocation(program,'uSky'),exposure=gl.getUniformLocation(program,'uExposure');
+  const water=gl.getUniformLocation(program,'uWater'),wear=gl.getUniformLocation(program,'uWear');
   const shadowMap=gl.getUniformLocation(program,'uShadowMap');
   const shadows=gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D,shadows);
@@ -311,7 +324,7 @@ export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false,detaile
   }
   return {
     maxDimension,animatedCity,
-    draw(view:Frustum,geometry:Float32Array,frame:Float32Array|ActorFrame|null,atmosphere:RGB,expose:number,seconds=0,reaction=0,home='#be2738',away='#2863ab',height=390,light:CampusLight='day',eye:RGB=[0,0,0]){
+    draw(view:Frustum,geometry:Float32Array,frame:Float32Array|ActorFrame|null,atmosphere:RGB,expose:number,seconds=0,reaction=0,home='#be2738',away='#2863ab',height=390,light:CampusLight='day',eye:RGB=[0,0,0],ground?:import('../weather').Ground){
       const matrix=view.matrix;
       gl.useProgram(program);
       gl.enableVertexAttribArray(position);
@@ -367,6 +380,8 @@ export function createVenueRenderer(canvas:HTMLCanvasElement,ultra=false,detaile
       gl.viewport(0,0,canvas.width,canvas.height);
       gl.clearColor(...atmosphere,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
       gl.uniformMatrix4fv(camera,false,matrix);
+      gl.uniform3fv(water,ground?.water??[0,0,0]);
+      gl.uniform3fv(wear,ground?.wear??[0,0,0]);
       gl.uniform3f(sky,...atmosphere);gl.uniform1f(exposure,expose);
       gl.uniform1f(fanDepth,selection?.select(view,height)??-10000);
       bind(world);

@@ -6,7 +6,7 @@ import {pending,schedulePress,skipPress} from './engine/press/session'
 import {observePressEvents} from './engine/press/events'
 import {collectMail,mailPending} from './engine/mail';
 import {promiseStatus} from './engine/diary';
-import {wetPitch} from './engine/stadiumStories';
+import {MatchForecast} from './components/MatchWeather';
 import {beforeLegacyGame} from './engine/legacyStories';
 import {observeMarketStories} from './engine/marketStories';
 import {observeClubStories} from './engine/clubStories';
@@ -1008,6 +1008,7 @@ export default function App() {
       {preMatch&&nextFixture&&!activeSave.stories?.length&&!activeCutscene&&!activeSave.needsBoardMeeting&&!activeSave.needsEmergencyMeeting&&(()=>{
         const rivalId = nextFixture.homeClubId===userClub.id?nextFixture.awayClubId:nextFixture.homeClubId;
         const rival=activeSave.clubs.find(c=>c.id===rivalId) ?? resolveContinentalClub(activeSave, rivalId) ?? undefined;
+        const host=nextFixture.homeClubId===userClub.id?userClub:rival;
         const dossier = rival ? buildOpponentDossier(activeSave, userClub, rival, nextFixture) : null;
         const prepared = preparedClub(userClub, nextFixture.dateIso);
         const travel = rival && nextFixture.awayClubId === userClub.id ? (userClub.flight===nextFixture.id?1:travelLoad(userClub,rival)) : 0;
@@ -1041,7 +1042,9 @@ export default function App() {
             {(['youthSub20','youthSub18'] as const).map(k=><button key={k} className="rounded bg-slate-700 px-2 py-2" onClick={()=>{setPreMatch(null);handleNavigate('plantel',k)}}>Consultar {k==='youthSub20'?'Sub-20':'Sub-18'}</button>)}
           </div>}
           {userClub.players.filter(p=>p.minutesDeal?.club===userClub.id&&!p.minutesDeal.outcome).map(p=><p className="prematch-warning" key={p.id}>{p.name} · faltam {p.minutesDeal!.target-p.minutesDeal!.earned} min em {p.minutesDeal!.remaining} jogos elegíveis</p>)}
-          {wetPitch(nextFixture)&&<p className="prematch-warning">Choveu no estádio. Drenagem {(nextFixture.homeClubId===userClub.id?userClub:rival)?.campus?.pitch?.level??0}/3 · o gramado afeta os dois times.</p>}
+          {host&&<MatchForecast fixture={nextFixture} host={host} active={userClub.rainPlan===nextFixture.id}
+            onChange={()=>commitSave({...activeSave,clubs:activeSave.clubs.map(c=>c.id!==userClub.id?c:
+              {...c,rainPlan:c.rainPlan===nextFixture.id?undefined:nextFixture.id})})}/>}
           {userClub.sleepLoss?.date===nextFixture.dateIso&&<p className="prematch-warning">Madrugada no hotel · −3 de energia já considerados para {prepared.players.filter(p=>userClub.sleepLoss?.ids.includes(p.id)).map(p=>p.name).join(', ')}.</p>}
           <ClubPreparation club={userClub} fixture={nextFixture} opponent={rival} compact/>
           {activeSave.playerMessages.filter(m=>m.chosenPromise==='play_next'||m.chosenPromise==='rest_next').map(m=>

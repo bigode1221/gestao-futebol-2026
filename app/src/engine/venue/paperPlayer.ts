@@ -141,6 +141,13 @@ export function paperModel(a:Appearance){
   ball(0,[.196,.145,.299],shorts,point(-.047));
   const body=[[.005,.197,.333],[.034,.209,.353],[.339,.177,.308],[.437,.153,.244],[.458,.006,.015]];
   m.surface(body.map(([h,x,z])=>circle(sides*2,t=>[x*cos(t),h,z*sin(t)])),[kit,tint(kit,.73),kit,kit,kit]);
+  if(a.mud&&q>0){
+    const mud=color('#64452c');
+    for(let i=0;i<5;i++){
+      const t=look.seed%7+2.4*i,y=.043+.017*i;
+      ball(0,[.012,.019,.026],mud,[.205*cos(t),y,.345*sin(t)]);
+    }
+  }
   // A nuca cobre a união do recorte durante o salto e a rotação do pescoço.
   band(0,.403,.555,.141,.121,skin);
   if(q){

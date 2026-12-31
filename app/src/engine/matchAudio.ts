@@ -14,14 +14,14 @@ export function matchSignal(events:MatchEvent[],penalty:boolean,players:Player[]
     name:player.name,number:player.shirtNumber,
   }:undefined};
 }
-export type Mix={crowd:number,whistle:number};
+export type Mix={crowd:number,whistle:number,rain?:number};
 // Pausa os cantos e a ambiência sem apagar os volumes salvos.
 export const CROWD_AUDIO_ENABLED=false;
 const key='gf-match-volume-1';
 export function savedVolume(enabled:boolean):Mix {
   try {
-    const {crowd,whistle}=JSON.parse(localStorage.getItem(key)??'{}');
-    if([crowd,whistle].every(v=>Number.isFinite(v)&&v>=0&&v<=100))return {crowd,whistle};
+    const {crowd,whistle,rain}=JSON.parse(localStorage.getItem(key)??'{}');
+    if([crowd,whistle].every(v=>Number.isFinite(v)&&v>=0&&v<=100))return Number.isFinite(rain)&&rain>=0&&rain<=100?{crowd,whistle,rain}:{crowd,whistle};
   } catch {/* Storage may be locked. */}
   return enabled?{crowd:44,whistle:46}:{crowd:0,whistle:0};
 }
@@ -30,6 +30,31 @@ export const blasts=(kind:Signal['whistle']|'end')=>kind==='end'?[.16,.16]:kind=
 // Finite, pitched notes only. Each group sings two phrases, then rests.
 export class MatchAudio {
   private ctx?:AudioContext;
+  private shower?:AudioBufferSourceNode;
+  private stopRain(){
+    this.shower?.stop();this.shower?.disconnect();this.shower=undefined;
+  }
+  rain(level:number,roof:number){
+    this.stopRain();
+    if(!level||!this.volume.rain||document.hidden)return;
+    this.unlock();
+    const ctx=this.ctx;
+    if(!ctx?.createBufferSource)return;
+    const src=this.shower=ctx.createBufferSource();
+    const noise=ctx.createBuffer(1,ctx.sampleRate*3,ctx.sampleRate);
+    const data=noise.getChannelData(0);
+    let seed=this.seed,filtered=0;
+    for(let i=0;i<data.length;i++){
+      seed=(Math.imul(1664525,seed)+1013904223)>>>0;
+      const drop=seed/2147483648-1;
+      filtered=.81*filtered+.19*drop;
+      data[i]=filtered+(seed%700===0?drop*(.5+roof*.28):0);
+    }
+    src.loop=true;src.buffer=noise;
+    const gain=ctx.createGain();
+    gain.gain.value=.00014*this.volume.rain*level;
+    src.connect(gain).connect(ctx.destination);src.start();
+  }
   private voices=new Set<OscillatorNode>();
   private readyAt=0;
   private seed:number;
@@ -37,7 +62,7 @@ export class MatchAudio {
     this.seed=[...home].reduce((n,ch)=>(31*n+ch.charCodeAt(0))>>>0,17);
   }
   unlock=()=>{
-    if(!this.volume.whistle&&!(CROWD_AUDIO_ENABLED&&this.volume.crowd))return;
+    if(!this.volume.whistle&&!this.volume.rain&&!(CROWD_AUDIO_ENABLED&&this.volume.crowd))return;
     try{
       const ctx=this.ctx??=new AudioContext();
       if(ctx.state==='suspended')void ctx.resume().catch(()=>{});
@@ -49,6 +74,7 @@ export class MatchAudio {
     this.unlock();
   }
   silence=()=>{
+    this.stopRain();
     for(const o of this.voices){o.disconnect();o.stop();}
     this.voices.clear();
   };

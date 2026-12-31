@@ -1,3 +1,4 @@
+import {forecast} from './weather';
 import {observeSession} from './tacticalIntel';
 import {trainingStory} from './stadiumStories';
 import type { Club, Fixture, GameSave } from './types';
@@ -117,6 +118,9 @@ export function simulateSectorAttendance(params: {
   const state = commerce(home);
   const caps = sectorCapacities(home);
 
+  // Somente a procura por assentos ainda livres. Sócios e reservas continuam garantidos.
+  const rain=fixture?forecast(fixture,home.city).chance/100:0;
+  const roof=projectState(home,'roof').level;
   const comfort = 1 + projectState(home, 'lighting').level * 0.012 + projectState(home, 'roof').level * 0.018;
   const derbyMult = isDerby ? 1.18 : 1.0;
   const compMult = fixture?.competition === 'continental' ? 1.16 : fixture?.competition === 'cup' ? 1.1 : 1.0;
@@ -148,7 +152,8 @@ export function simulateSectorAttendance(params: {
     const members = Math.min(Math.floor(cap * 0.45), membersLeft);
     membersLeft -= members;
 
-    const desiredPaying = Math.round(cap * rawDemandFactor * 0.96);
+    const sheltered=sector==='Camarotes'?1:Math.min(1,roof*.27+(sector==='Cadeiras'?.46:0));
+    const desiredPaying = Math.round(cap * rawDemandFactor * 0.96 * (1+rain*(sheltered*.34-.19)));
     const maxPaying = Math.max(0, cap - members);
     const paying = Math.min(maxPaying, desiredPaying);
     const unmetDemand = Math.max(0, desiredPaying - maxPaying);

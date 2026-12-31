@@ -1,6 +1,6 @@
 // Metros e segundos. O ponto de mira nunca é uma condição de parada.
 export type BallVelocity = { vx:number; vy:number; vz:number; z:number };
-export type BallSurface = { drag:number; wet:boolean };
+export type BallSurface = { drag:number; wet:boolean; water?:number; wind?:number };
 export const GRAVITY = 9.8;
 export const AIR_DRAG = .35;
 
@@ -25,7 +25,8 @@ export function descendingTime(z:number, vz:number, height = 0) {
 export function travelBall(initial:BallVelocity, surface:BallSurface, seconds:number, limit = Infinity) {
     const initialSpeed = Math.hypot(initial.vx, initial.vy);
     let speed = initialSpeed, z = initial.z, vz = initial.vz;
-    let distance = 0, time = 0;
+    let distance = 0, time = 0, airborne=0;
+    const water=surface.water??(surface.wet?1:0);
     while (time < seconds) {
         const flying = z > 0 || vz > 0;
         const drag = flying ? AIR_DRAG : surface.drag;
@@ -41,14 +42,15 @@ export function travelBall(initial:BallVelocity, surface:BallSurface, seconds:nu
         speed = dt >= speed / drag ? 0 : speed - drag * dt;
         time += dt;
         if (flying) {
+            airborne+=dt;
             z = Math.max(0, z + vz * dt - .5 * GRAVITY * dt ** 2);
             vz -= GRAVITY * dt;
             if (dt === landing) {
                 z = 0;
                 // A batida mais vertical dissipa mais velocidade horizontal.
                 // O gramado molhado amortece o salto. Não perpetuar microquiques.
-                speed *= 1 - Math.min(.26, -vz * (surface.wet ? .031 : .024));
-                vz = -vz * (surface.wet ? .30 : .43);
+                speed *= 1 - Math.min(.26, -vz * (.024+.007*water));
+                vz = -vz * (.43-.13*water);
                 if (vz < .85) vz = 0;
             }
         } else vz = 0;
@@ -56,8 +58,11 @@ export function travelBall(initial:BallVelocity, surface:BallSurface, seconds:nu
     }
     const scale = initialSpeed ? distance / initialSpeed : 0;
     const factor = initialSpeed ? speed / initialSpeed : 0;
-    return {dx:initial.vx * scale, dy:initial.vy * scale, vx:initial.vx * factor, vy:initial.vy * factor,
-        z, vz, distance, time, speed};
+    // Vento lateral em km/h. Só há impulso durante o voo.
+    const impulse=(surface.wind??0)*.025*airborne;
+    const vx=initial.vx*factor,vy=initial.vy*factor+(speed?impulse:0);
+    return {dx:initial.vx*scale,dy:initial.vy*scale+impulse*(time-airborne*.5),vx,vy,
+        z,vz,distance,time,speed:impulse?Math.hypot(vx,vy):speed};
 }
 
 // Um domínio mal amortecido conserva parte do movimento relativo da bola.

@@ -77,6 +77,19 @@ export function refereeTarget(c:Management) {
         return {x:clip(p.x-sign*1.1,.3,104.7),y:p.y+(p.y>34?-1.6:1.6)};
     return refereeExit(c);
 }
+// Mesma distância de segurança no motor, na bola parada e na interpolação 3D.
+export function clearKeeper(ref:Point,keeper:Point,radius=3.2){
+    const dx=ref.x-keeper.x,dy=ref.y-keeper.y;
+    if(dx*dx+dy*dy>=radius*radius)return;
+    const distance=Math.hypot(dx,dy);
+    const az=distance>.1?Math.atan2(dy,dx):keeper.x<52.5?0:Math.PI;
+    ref.x=keeper.x+radius*Math.cos(az);
+    ref.y=keeper.y+radius*Math.sin(az);
+    if(ref.x<.3||ref.x>104.7||ref.y<.3||ref.y>67.7){
+        ref.x=keeper.x+(keeper.x<52.5?radius:-radius);
+        ref.y=keeper.y;
+    }
+}
 export function refereeStep(from:Point,target:Point,step:number){
     const gap=metres(from,target);
     const factor=Math.min(1,6.8*step/Math.max(.01,gap));
@@ -91,11 +104,11 @@ export function runUp(c:Management,time:number){
 }
 
 // Uma única transição por passo. Só o motor pode liberar a cobrança.
-export function allowKick(c:Management,now:number,ref:Point,ready:boolean,near:boolean) {
+export function allowKick(c:Management,now:number,ref:Point,ready:boolean,near:boolean,target=refereeTarget(c)) {
     const age=now-c.since;
     const enter=(phase:Phase)=>{c.phase=phase;c.since=now;};
     const afterDecision=()=>enter(c.card?'card':c.injury?'treatment':c.controlled?'mark':'quick');
-    const arrived=metres(ref,refereeTarget(c))<.5;
+    const arrived=metres(ref,target)<.5;
     switch(c.phase){
         case 'decision':
             if(age>=.5 && (!c.card||arrived)) {if(c.reason)enter('review');else afterDecision();}

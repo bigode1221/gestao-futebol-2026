@@ -1,7 +1,7 @@
 import {queueMoment} from './moments';
 import type {Club,Fixture,GameSave} from './types';
 import type {SectorMatchReport} from './sectorAttendance';
-import {hashSeed} from './cutscene/scenes';
+import {forecast,evolve,meanWater,type Ground} from './weather';
 
 export const stadiumTitles={
   opening:'O tapume caiu',gates:'Treino de portões abertos',banner:'A faixa costurada',
@@ -20,8 +20,11 @@ export type StadiumData={
 };
 
 // A mesma partida sempre tem as mesmas condições, inclusive ao refazer um minuto.
-export function wetPitch(f:Fixture){
-  return f.continentalStage!=='Final'&&hashSeed([f.id,f.dateIso,f.homeClubId].join('/'))%5===0;
+export function wetPitch(f:Fixture,home?:Club,level=0){
+  const plan=forecast(f,home?.city);
+  let g:Ground={rain:0,water:[0,0,0],wear:[0,0,0],minute:0,wind:0};
+  for(let m=Math.min(0,plan.start);m<=0;m++)g=evolve(g,plan,m,level);
+  return !!g.rain||meanWater(g)>.02;
 }
 export function rollingDrag(level:number,wet:boolean){
   return 4.95-level*.09+(wet?1.35*(1-level/3):0);

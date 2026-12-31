@@ -1,3 +1,4 @@
+import {clearKeeper} from '../officiating';
 import { attackDirection, framePeriod, type Period } from '../pitchOrientation';
 import type { MatchMicroStep, PitchDotState } from '../matchEngine';
 import type { Person } from './actors';
@@ -77,11 +78,15 @@ function paths(frames:MatchMicroStep[]){
       if(dot){
         const player={x:pitchX(dot.x),z:pitchZ(dot.y)};
         const gap=distance({x:player.x-a.x,z:player.z-a.z});
-        const run=Math.min(7,Math.max(0,gap-1.65))/(gap||1);
+        const run=Math.min(7,Math.max(0,gap-(dot.slotIndex===0?3.2:1.65)))/(gap||1);
         booking={at:i,player,stop:{x:lerp(a.x,player.x,run),z:lerp(a.z,player.z,run)},color:card.color};
       }
     }
     bookings.push(booking);
+    const keepers=frame.dots.filter(d=>d.slotIndex===0).map(d=>{
+      const to=next.dots.find(p=>p.playerId===d.playerId)??d;
+      return {d,to};
+    });
     // Aproximação, parada com o braço erguido e volta ao lance.
     for(let j=0;j<samples;j++){
       const f=j/samples;
@@ -91,7 +96,10 @@ function paths(frames:MatchMicroStep[]){
         x=lerp(lerp(a.x,booking.stop.x,approach),x,leave);
         z=lerp(lerp(a.z,booking.stop.z,approach),z,leave);
       }
-      refs.push({x,z});
+      // Desviar antes de calcular orientação e passada, inclusive nos replays antigos.
+      const ref={x:x+52.5,y:z+34};
+      for(const {d,to} of keepers)clearKeeper(ref,{x:lerp(d.x,to.x,f)*1.05,y:lerp(d.y,to.y,f)*.68},3.1);
+      refs.push({x:ref.x-52.5,z:ref.y-34});
     }
     north.push({x:line(frame.dots,frame.ballX,true,framePeriod(frame)),z:-34.65});
     south.push({x:line(frame.dots,frame.ballX,false,framePeriod(frame)),z:34.65});
@@ -110,6 +118,10 @@ export function addOfficials(people:Person[],frames:MatchMicroStep[],i:number,f:
   const ref:Person={id:'referee',team:'official',...(path
     ?locate(path.ref,time*samples,booking?.player??focus)
     :{x,z,dx:ball[0]-x,dz:ball[2]-z,speed:0,step:0})};
+  // O árbitro e o goleiro podem se cruzar entre dois quadros do motor.
+  const at={x:ref.x+52.5,y:ref.z+34};
+  for(const p of people)if(p.keeper)clearKeeper(at,{x:p.x+52.5,y:p.z+34},3);
+  ref.x=at.x-52.5;ref.z=at.y-34;
   if(booking){
     const age=time-booking.at;
     ref.lift=ease((age-.35)/.25)*(1-ease((age-1.5)/.55));

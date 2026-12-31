@@ -49,6 +49,7 @@ import {
   type LiveMatchState,
   type MatchMicroStep,
 } from '../engine/matchEngine';
+import {projectState as stadiumProject} from '../engine/clubCampus';
 import { CROWD_AUDIO_ENABLED, MatchAudio, savedVolume, type Mix } from '../engine/matchAudio';
 import { restartFrameMs, technicalTempo, broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
 import type { Club, Mentality, Player } from '../engine/types';
@@ -76,10 +77,11 @@ function livePlanStatus(m: LiveMatchState, side:'home'|'away'){
   return 'Plano base em uso. O placar ou o número de jogadores ainda não atende às condições.';
 }
 
-const soundControls:readonly (keyof Mix)[]=CROWD_AUDIO_ENABLED?['crowd','whistle']:['whistle'];
+const soundControls:readonly (keyof Mix)[]=CROWD_AUDIO_ENABLED?['crowd','rain','whistle']:['rain','whistle'];
 
 interface LiveMatchViewProps {
   save: GameSave;
+  initialCamera?:'2d'|'3d';
   initialState: LiveMatchState;
   homeClub: Club;
   awayClub: Club;
@@ -114,13 +116,13 @@ function useBroadcastOption(name:'contraste'|'decisao'|'cartao'|'parada'){
 }
 
 export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
-  save,initialState,soundEnabled=true,
+  save,initialState,initialCamera='2d',soundEnabled=true,
   homeClub,
   awayClub,
   userClubId,
   onFinishMatch,seasonYear,autoGoalReplay,onAutoGoalReplayChange,onSaveVariation,onScout,
 }) => {
-  const [mix,setMix]=useState(()=>savedVolume(soundEnabled));
+  const [mix,setMix]=useState<Mix>(()=>({rain:soundEnabled?34:0,...savedVolume(soundEnabled)}));
   const [audio]=useState(()=>new MatchAudio(homeClub.id,mix));
   const [showAudio,setShowAudio]=useState(false);
   useEffect(()=>{
@@ -149,7 +151,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const [tacticOpen,setTacticOpen]=useState(false);
   const [tacticTab,setTacticTab]=useState('campinho');
   const [analysis,setAnalysis]=useState(false);
-  const [camera,setCamera]=useState<'2d'|'3d'>('2d');
+  const [camera,setCamera]=useState<'2d'|'3d'>(initialCamera);
   const [venueView,setVenueView]=useState<MatchView>('tv');
   const [quality,setQuality]=useState<MatchQuality>('auto');
   const [cameraFailed,setCameraFailed]=useState(false);
@@ -189,7 +191,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const visibleEvents = frame && future ? future.events.slice(0, frame.eventCount ?? base.events.length) : base.events;
   const goalReplays=(pendingRef.current?.goals ?? goalArchive.goals).filter(g=>g.eventIndex<visibleEvents.length);
   const sentForTeam = (teamId: string, baseSent: string[]) => [...new Set([...baseSent, ...visibleEvents.filter(e => e.type === 'red' && e.teamId === teamId && e.playerId).map(e => e.playerId!)])];
-  const match:LiveMatchState=frame&&future?{...base,scoreResponses:frame.scoreResponses,homeSubsUsed:visibleEvents.filter(e=>e.type==='sub'&&e.teamId===base.homeClubId).length,awaySubsUsed:visibleEvents.filter(e=>e.type==='sub'&&e.teamId===base.awayClubId).length,homeTactic:frame.homeTactic??base.homeTactic,awayTactic:frame.awayTactic??base.awayTactic,homeSentOff:sentForTeam(base.homeClubId,base.homeSentOff),awaySentOff:sentForTeam(base.awayClubId,base.awaySentOff),liveDisplayedRatings:frame.liveDisplayedRatings??base.liveDisplayedRatings,autoChanges:frame.autoChanges,changesDue:frame.changesDue,timedOrder:frame.timedOrder,bench:frame.bench,clock:frame.clockAtFrame??base.clock,minute:frame.minuteAtFrame??base.minute,homeGoals:frame.homeGoals??base.homeGoals,awayGoals:frame.awayGoals??base.awayGoals,homeStats:frame.homeStats??base.homeStats,awayStats:frame.awayStats??base.awayStats,phaseLabel:frame.phaseLabel,ballX:frame.ballX,ballY:frame.ballY,ballCarrierId:frame.ballCarrierId,ballOwnerTeamId:frame.ownerTeamId??base.ballOwnerTeamId,attackStage:frame.attackStage??base.attackStage,dots:frame.dots,activeBanner:frame.banner??null,activeDuel:frame.activeDuel??null,duelSummary:frame.duelSummary??base.duelSummary,events:visibleEvents,diceLogs:future.diceLogs.filter(v=>v.id<=(frame.logSeq??0)),isHalftime:false}:base;
+  const match:LiveMatchState=frame&&future?{...base,weather:base.weather&&frame.ground?{...base.weather,ground:frame.ground}:base.weather,scoreResponses:frame.scoreResponses,homeSubsUsed:visibleEvents.filter(e=>e.type==='sub'&&e.teamId===base.homeClubId).length,awaySubsUsed:visibleEvents.filter(e=>e.type==='sub'&&e.teamId===base.awayClubId).length,homeTactic:frame.homeTactic??base.homeTactic,awayTactic:frame.awayTactic??base.awayTactic,homeSentOff:sentForTeam(base.homeClubId,base.homeSentOff),awaySentOff:sentForTeam(base.awayClubId,base.awaySentOff),liveDisplayedRatings:frame.liveDisplayedRatings??base.liveDisplayedRatings,autoChanges:frame.autoChanges,changesDue:frame.changesDue,timedOrder:frame.timedOrder,bench:frame.bench,clock:frame.clockAtFrame??base.clock,minute:frame.minuteAtFrame??base.minute,homeGoals:frame.homeGoals??base.homeGoals,awayGoals:frame.awayGoals??base.awayGoals,homeStats:frame.homeStats??base.homeStats,awayStats:frame.awayStats??base.awayStats,phaseLabel:frame.phaseLabel,ballX:frame.ballX,ballY:frame.ballY,ballCarrierId:frame.ballCarrierId,ballOwnerTeamId:frame.ownerTeamId??base.ballOwnerTeamId,attackStage:frame.attackStage??base.attackStage,dots:frame.dots,activeBanner:frame.banner??null,activeDuel:frame.activeDuel??null,duelSummary:frame.duelSummary??base.duelSummary,events:visibleEvents,diceLogs:future.diceLogs.filter(v=>v.id<=(frame.logSeq??0)),isHalftime:false}:base;
   const [paused, setPaused] = useState<boolean>(false);
   const tacticsDialog=useRef<HTMLDivElement>(null);
   const adviceDialog=useRef<HTMLDivElement>(null);
@@ -234,6 +236,13 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
     if(paused||replayOpen||goalReplayIndex!==null||match.finished)audio.silence();
     if(match.finished)audio.whistle('end');
   },[audio,paused,replayOpen,goalReplayIndex,match.finished]);
+  const intensity=(paused||match.finished||replayOpen||goalReplayIndex!==null)?0:match.weather?.ground.rain??0;
+  useEffect(()=>{
+    const start=()=>audio.rain(intensity,stadiumProject(homeClub,'roof').level);
+    start();
+    document.addEventListener('visibilitychange',start);
+    return ()=>document.removeEventListener('visibilitychange',start);
+  },[audio,intensity,homeClub,mix]);
   const [speedMode, setSpeedMode] = useState<SpeedMode>('normal');
   const pace=useRef({ms:75,remaining:0});
   const visibleStep=useRef<MatchMicroStep|null>(null);
@@ -945,7 +954,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               data-quiet={camera==='3d' && !paused && !showAudio && !replayOpen && focusPlay(frame)}>
               <button aria-expanded={showAudio} className="rounded bg-slate-900 px-2" onClick={()=>setShowAudio(!showAudio)}>Som</button>
               {showAudio&&<section className="absolute right-0 top-full mt-1 w-48 rounded-lg bg-slate-950 p-3 text-xs text-white">
-                {soundControls.map(key=><label key={key} className="block">{key==='crowd'?'Torcida da casa':'Apitos'} · {mix[key]}%
+                {soundControls.map(key=><label key={key} className="block">{key==='crowd'?'Torcida da casa':key==='rain'?'Chuva':'Apitos'} · {mix[key]}%
                   <input className="block w-full" type="range" min={0} max={100} value={mix[key]} onChange={e=>{
                     const next={...mix,[key]:Number(e.target.value)};setMix(next);audio.change(next);
                   }}/>
@@ -953,9 +962,9 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
                 <button type="button" className="mt-2 min-h-8 rounded bg-slate-700 px-2" disabled={!mix.whistle}
                   onClick={()=>{audio.unlock();audio.whistle('short');}}>Testar apito</button>
                 <button className="mt-1 min-h-8 rounded bg-slate-700 px-2" onClick={()=>{
-                  const next={crowd:CROWD_AUDIO_ENABLED?0:mix.crowd,whistle:0};
+                  const next={crowd:CROWD_AUDIO_ENABLED?0:mix.crowd,whistle:0,rain:0};
                   setMix(next);audio.change(next);
-                }}>{CROWD_AUDIO_ENABLED?'Silenciar tudo':'Silenciar apitos'}</button>
+                }}>Silenciar tudo</button>
               </section>}
               <button
                 onClick={() => setShowBaseGhosts((v) => !v)}
@@ -1106,6 +1115,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               home={match.homeShort} away={match.awayShort}/>
             <PossessionPanel live counts={frame?frame.possessions:base.spatial?.telemetry.possessions?.counts}
               home={match.homeShort} away={match.awayShort}/>
+          </div>}
+          {drawer!=='stats'&&!showSubs&&!!match.weather?.alerts.length&&<div className="p-2 rounded text-sky-100 bg-sky-950 text-xs">
+            <b>Auxiliar · Gramado</b>
+            {match.weather.alerts.slice(-3).map((msg,i)=><p key={i}>{msg}</p>)}
           </div>}
           {/* Painel do Auxiliar Técnico no Intervalo (1★–5★ + Retrato 3D Único!) */}
           {drawer!=='stats' && match.isHalftime && match.assistantTip && (

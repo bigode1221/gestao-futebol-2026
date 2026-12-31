@@ -462,7 +462,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
   addOfficials(people,frames,i,f,ball,current,a?.ballX??match.ballX,flag,period,match.spatial?.referee);
   const trail=a?.ballFlight&&b?.ballFlight&&ball[1]>.7&&!b.ballRestart
     ?touchPosition(a,b,match,f-.24):undefined;
-  return { people, ball, net, command, danger:chanceLevel(a), trail, time, reviewing: (a?.banner??match.activeBanner)?.title?.includes('VAR')??false, carrier };
+  return { ground:a?.ground??match.weather?.ground,moving:!!a?.ballMotion||!!carrier&&!a?.ballRestart,people, ball, net, command, danger:chanceLevel(a), trail, time, reviewing: (a?.banner??match.activeBanner)?.title?.includes('VAR')??false, carrier };
 }
 
 // A CPU resolve apenas as articulações. Cartão, bandeirinha e sombras são
@@ -699,6 +699,11 @@ export class MatchActors {
       const model=appearance(p,kit,look,detail);
       const pose=this.poses[athletes.length]??=new Float32Array(BONE_COUNT*16);
       model.paper=true;
+      if(scene.ground){
+        const water=scene.ground.water[p.z< -11.33?0:p.z<11.33?1:2];
+        if(water>.12||scene.ground.rain)model.kit=kit.map(c=>.82*c) as RGB;
+        model.mud=water>.55&&!model.official;
+      }
       posePaper(p,look,scene.ball,pose,this.shadows,light,matrix,throwingArm);
       if(model.official)drawSignal(mesh,p,pose);
       athletes.push({key:modelKey(model),appearance:model,pose});

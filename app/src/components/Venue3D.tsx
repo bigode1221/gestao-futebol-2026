@@ -1,5 +1,6 @@
 import {sides,type Stand} from '../engine/venue/arena'
 import type {StadiumProjectKey} from '../engine/clubCampus'
+import {rainLayer,type Shower} from '../engine/venue/rain';
 import { drawMatchBall } from '../engine/venue/ball';
 import { crowdResponse, broadcastCamera, type Tracking, type MatchView } from '../engine/venue/broadcast';
 import { coaches } from '../engine/venue/touchline';
@@ -17,7 +18,7 @@ import { venueFocus, venueMesh, venuePoints, type VenuePlan } from '../engine/ve
 import type { PitchPlayback } from './SpatialPitch';
 
 type Label = { key:string; at:V3; text:string; detail?:string; tone?:string; select?:boolean; shirt?:boolean };
-type Frame = { eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; actors?:(frustum:Frustum)=>ActorFrame; ball?:V3; trail?:V3; cheer?:number; home?:string; away?:string };
+type Frame = { shower?:Shower; eye:V3; target:V3; fov:number; labels:Label[]; dynamic?:Float32Array; actors?:(frustum:Frustum)=>ActorFrame; ball?:V3; trail?:V3; cheer?:number; home?:string; away?:string };
 type Dimensions = { width:number; height:number; ambientTime:number; time:number };
 type ViewportProps = {
   quality?:MatchQuality;
@@ -102,9 +103,10 @@ function VenueViewport(props:ViewportProps){
         const scene=p.frame({width,height,ambientTime:ambience,time:now/1000});
         const matrix=cameraMatrix(scene.eye,scene.target,width/height,scene.fov);
         const frustum=new Frustum(matrix);
-        renderer.draw(frustum,p.world,scene.actors?.(frustum)??scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away,height,p.light,scene.eye);
+        renderer.draw(frustum,p.world,scene.actors?.(frustum)??scene.dynamic??null,color(sky[p.light]),p.light==='night'?.91:p.light==='dusk'?.98:1.05,ambience,scene.cheer,scene.home,scene.away,height,p.light,scene.eye,scene.shower?.ground);
         labels.setTransform(scaling,0,0,scaling,0,0);
         labels.clearRect(0,0,width,height);
+        if(scene.shower)rainLayer(labels,matrix,width,height,scene.shower,p.quality??'auto',p.light==='night');
         if(scene.ball)drawMatchBall(labels,matrix,scene.ball,width,height,scene.fov,reduce.matches?undefined:scene.trail);
         const positions=scene.labels.flatMap(marker=>{
           const at=project(matrix,marker.at,width,height);
@@ -287,7 +289,8 @@ export function MatchVenue3D({clean,celebration,match,plan,light,playback,view,s
         if(!shot)coaches(extras,scene.ball,scene.time,home,away,frustum,light);
         return squad.prepare(scene,home,away,looks,extras,light,frustum,height);
       };
-      if(shot)return {...shot,labels:[],actors,
+      const shower={ground:scene.ground,time:ambientTime,people:scene.people,ball:scene.ball,moving:scene.moving};
+      if(shot)return {...shot,labels:[],actors,shower,
         cheer:run.goal.teamSide==='home'?1:-1,home:plan.primary,away:match.awayColor};
       const key=scene.carrier||selectedId;
       const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current,scene.danger,
@@ -304,7 +307,7 @@ export function MatchVenue3D({clean,celebration,match,plan,light,playback,view,s
       const eye:V3=close?[Math.min(55,actionX+6),Math.hypot(7.5*narrow,13*narrow-sideDistance),actionZ+(opposite?-sideDistance:sideDistance)]:follow?[Math.min(54,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[8,88*narrow,62*narrow];
       return {
         target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,trail:scene.trail,fov:tv?.fov??(follow&&!close?48:49),
-        actors,
+        actors,shower,
         cheer,home:plan.primary,away:match.awayColor,
         labels:clean?[]:[
           ...scene.people.map(p=>({

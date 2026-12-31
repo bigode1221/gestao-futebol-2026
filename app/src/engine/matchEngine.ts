@@ -2,7 +2,7 @@ import {chooseResponse,currentResponse,responseText,type ScoreResponses} from '.
 import {planFor} from './conditionalPlan';
 import {readBuildUp,type PressingReads} from './touchlineRead';
 import {limits,rulesFor,knockoutAtFullTime} from './matchRules';
-import {wetPitch} from './stadiumStories';
+import {initWeather,meanWater,weatherStep,weatherTactic,stress,type Weather} from './weather';
 import { preparedRoleFit } from './matchSkills';
 import {applyChanges,requestChange} from './substitutions';
 import { beginMinute,endMinute,elapsed,activeStamina,windowCount } from './matchClock';
@@ -62,6 +62,7 @@ export interface PitchDotState {
 }
 
 export interface MatchMicroStep {
+  ground?:import('./weather').Ground;
   runOut?:boolean;
   technique?:import('./technique').Gesture;
   officiating?:import('./officiating').FieldSignal;
@@ -171,6 +172,7 @@ export interface LiveMatchState {
   continentalTier?: Fixture['continentalTier'];
   continentalStage?: Fixture['continentalStage'];
   isDerby: boolean;
+  weather?:Weather;
   matchConditions?: { wet?:boolean; homeRest: number|null; awayRest: number|null; awayTravel: number; pitch: number; occupancy: number };
   matchPrep?: MatchPreparationContext;
   matchMoments?:import('./careerScenes').CareerScene[];
@@ -739,6 +741,7 @@ export function createLiveMatch(
 
   const isDerby = Boolean(fixture.isDerby) || home.rivalClubIds?.includes(away.id);
   const homeFan = options?.userClubId === home.id ? (options.fanConfidence ?? 72) : 72;
+  const weather=initWeather(fixture,home,away,projectState(home,'pitch').level,options?.userClubId);
   const sectorReport = simulateSectorAttendance({
     home,
     away,
@@ -799,7 +802,8 @@ export function createLiveMatch(
     awayManagerStars: away.manager.stars,
     homeAdvantageBonus: 1 + (sectorReport.homeAdvantageBonusPct * (isDerby ? 1.35 : 1)) / 100,
     homePitchQuality: projectState(home,'pitch').level,
-    matchConditions: { wet:wetPitch(fixture), homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
+    weather,
+    matchConditions: { wet:!!weather.ground.rain||meanWater(weather.ground)>.02, homeRest, awayRest, awayTravel, pitch: projectState(home,'pitch').level, occupancy: sectorReport.occupancyPct },
     userAcademy:options?.userClubId?Object.fromEntries((options.userClubId===home.id?home:away).players
       .filter(p=>(p.academyClubId??p.promotedAtClub)===options.userClubId&&p.academyCohortYear).map(p=>[p.id,p.academyCohortYear!])):undefined,
     initialHomeIds:homeLineup.slots.flatMap(s=>s.playerId?[s.playerId]:[]),
@@ -1255,6 +1259,7 @@ function stepLegacyMinute(
   if (state.finished) return state;
 
   beginMinute(state);
+  weatherStep(state);
   state.activeBanner = null;
   state.ballFromX = state.ballX;
   state.ballFromY = state.ballY;
@@ -1267,6 +1272,9 @@ function stepLegacyMinute(
   }
 
   const finishPairs=startPairPeriod(state);
+  const summaryHome=weatherTactic(state,'home',applyPlan(state,'home'),true);
+  const summaryAway=weatherTactic(state,'away',applyPlan(state,'away'),true);
+  const water=meanWater(state.weather?.ground);
   // Desgaste físico reduzido pela Academia nos últimos 15 minutos!
   const drainTeam = (tactic: TeamTactic, stamina: Record<string, number>, sentOff: string[], gymLv: number, players:Player[]) => {
     const lateShield = state.minute >= 75 ? Math.max(0.65, 1 - gymLv * 0.06) : 1.0;
@@ -1282,14 +1290,15 @@ function stepLegacyMinute(
     for (const s of tactic.slots) {
       if (!s.playerId || sentOff.includes(s.playerId)) continue;
       const p=players.find(p=>p.id===s.playerId);
-      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - .76 * intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
+      if(state.weather&&water)stress(state.weather,s.playerId,water*intensityMult*2);
+      stamina[s.playerId] = Math.max(0, (stamina[s.playerId] ?? 85) - .76 * (1+.14*water) * intensityMult * workloadFactor(tactic,s.roleId,s.macroHint) * (1.4-(p?.attributes.resistencia??12)/35));
     }
   };
-  drainTeam(state.homeTactic, state.homeStamina, state.homeSentOff, state.homeGymLv,state.homePlayers);
-  drainTeam(state.awayTactic, state.awayStamina, state.awaySentOff, state.awayGymLv,state.awayPlayers);
+  drainTeam(water?summaryHome:state.homeTactic, state.homeStamina, state.homeSentOff, state.homeGymLv,state.homePlayers);
+  drainTeam(water?summaryAway:state.awayTactic, state.awayStamina, state.awaySentOff, state.awayGymLv,state.awayPlayers);
 
   // CAMADA 1 (MACRO — TIME × TIME / SETOR × SETOR)
-  const summaryHome=applyPlan(state,'home'),summaryAway=applyPlan(state,'away');
+
   const homeStr = computeTeamStrengths(
     summaryHome,
     state.homePlayers,
@@ -1403,7 +1412,7 @@ function stepLegacyMinute(
     0.94,
     Math.max(
       0.57,
-      0.73 + cohesion(atkSide) +
+      0.73 - water*(atkStyle.isDirect?.015:.055) + cohesion(atkSide) +
         atkStyle.possessionBias * 0.14 +
         (atkStr.buildup / Math.max(1, atkStr.buildup + defStr.pressing)) * 0.22
     )
@@ -2071,6 +2080,7 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
   state.spatial ??= initSpatial(state);
   const resume=state.isHalftime;
   beginMinute(state);
+  weatherStep(state);
   if(resume)secondHalf(state);
   if([30,55,62,70,76,82].includes(state.minute)){runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);}
   playSpatialMinute(state,!options?.skipMicroSteps,options?.edits);

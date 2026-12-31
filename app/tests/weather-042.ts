@@ -1,0 +1,111 @@
+import assert from 'node:assert/strict';
+import {createNewGameSave,getNextUserFixture,applyMatchResultToClubs} from '../src/engine/seasonEngine';
+import {createLiveMatch,stepMatchMinute} from '../src/engine/matchEngine';
+import {forecast,initWeather,weatherStep,meanWater,rainRisk,weatherTactic} from '../src/engine/weather';
+import {travelBall} from '../src/engine/ballPhysics';
+import {readMatchScene} from '../src/engine/venue/actors';
+import {GoalReplayArchive} from '../src/engine/goalReplay';
+import {ballSurface} from '../src/engine/spatialMatch';
+import {leads} from '../src/engine/press/facts';
+import {matchNews} from '../src/engine/press/events';
+import {coveredTraining,bookVisit,visitDays} from '../src/engine/press/training';
+import {addDays} from '../src/engine/clubWeek';
+import {migrateSave} from '../src/engine/storage';
+
+const save=createNewGameSave({managerName:'Teste',managerNationality:'Brasil',userClubId:''});
+const fixture=getNextUserFixture(save)!;
+const home=save.clubs.find(c=>c.id===fixture.homeClubId)!,away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
+const f=forecast(fixture,home.city);
+assert.deepEqual(f,forecast(fixture,home.city));
+home.rainPlan=fixture.id;
+const test=createLiveMatch(fixture,home,away,{userClubId:home.id});
+const initial={vx:14,vy:0,vz:0,z:0};
+const coverage:number[][]=[];
+for(const peak of [0,1,2,3] as const){
+ const range:number[]=[];
+ for(const level of [0,1,2,3]){
+    const m=structuredClone(test);
+    m.homePitchQuality=level;
+    const w=m.weather=initWeather(fixture,home,away,level,home.id,{...f,start:4,end:49,peak,wind:25});
+    const next=()=>{m.minute++;if(m.clock)m.clock.elapsed++;weatherStep(m)};
+    for(let i=0;i<40;i++)next();
+    const surface=ballSurface(m);
+    range.push(+travelBall(initial,surface,6).dx.toFixed(3));
+    const air=travelBall({...initial,vz:6},surface,.9);
+    assert.equal(air.dy>0,!!peak);
+    const bounce=travelBall({...initial,vz:-5,z:.1},surface,.14);
+    if(surface.water)assert(bounce.z<travelBall({...initial,vz:-5,z:.1},{wet:false,drag:5},.14).z);
+    const q=meanWater(w.ground);
+    for(let i=40;i<51;i++)next();
+    assert.equal(w.ground.rain,0);
+    if(peak===3)assert(meanWater(w.ground)>.05);
+    for(let i=51;i<90;i++)next();
+    if(q>.08)assert(meanWater(w.ground)<q);
+    assert(!w.report.minutes===!peak);
+    assert(w.report.wear[1]>w.report.wear[0]);
+ }
+ coverage.push(range);
+ console.log('Intensidade',peak,'· alcance em metros por drenagem',range);
+ assert(range.every((v,i)=>!i||v>=range[i-1]));
+}
+for(let i=0;i<4;i++)assert(coverage[3][i]<coverage[2][i]&&coverage[2][i]<coverage[0][i]);
+const storm={...f,start:-28,end:66,peak:3 as const,wind:21};
+test.weather=initWeather(fixture,home,away,0,home.id,storm);
+test.matchConditions!.wet=true;
+for(const t of [test.homeTactic,test.awayTactic])t.outOfPossession.pressingIntensity="alta";
+const fast=structuredClone(test);
+const archive=new GoalReplayArchive();
+for(let n=1;n<=4;n++){
+ stepMatchMinute(test,home.id);
+ stepMatchMinute(fast,home.id,{skipMicroSteps:true});
+ const old=structuredClone(test.weather);
+ const frames=test.microSteps;
+ assert.equal(frames[0].ground?.minute,n);
+ readMatchScene(test,{frames,cursor:20.4});
+ assert.deepEqual(test.weather,old);
+ assert.deepEqual(test.weather,fast.weather);
+ assert.deepEqual(test.spatial?.ball,fast.spatial?.ball);
+ assert.equal(test.rngSeed,fast.rngSeed);
+ assert.equal(JSON.stringify(test.events),JSON.stringify(fast.events));
+ if(n===2)Object.assign(fast,JSON.parse(JSON.stringify({...fast,microSteps:[]})));
+}
+const w=test.weather;
+assert(w.report.changed.home&&w.report.changed.away);
+assert.equal(weatherTactic(test,'home',test.homeTactic).inPossession.passingDirectness,'direto');
+w.auto.home=false;
+assert.equal(weatherTactic(test,'home',test.homeTactic),test.homeTactic);
+const p=home.players[0];
+w.stress[p.id]=90;
+assert(rainRisk(.02,p,90,w)>.02);
+assert.equal(rainRisk(.085,p,90,w),.085);
+assert.equal(rainRisk(.02,p,0,w),.02);
+const frame=test.microSteps.at(-1)!;
+const fake={...test,microSteps:test.microSteps.slice(-6).map((f,i)=>({...f,eventCount:i===5?1:0})),
+ events:[{minute:4,teamId:home.id,type:'goal' as const,text:'gol'}]};
+archive.ingest(fake);
+assert.deepEqual(archive.goals[0].frames.at(-1)?.ground,frame.ground);
+const legacy=structuredClone(test);delete legacy.weather;
+stepMatchMinute(legacy,home.id);
+assert(Number.isFinite(legacy.ballX));
+save.currentDateIso=fixture.dateIso;
+const cash=home.budgetMillions;
+fixture.events=test.events;
+fixture.played=true;
+applyMatchResultToClubs(test,save,fixture);
+assert(home.budgetMillions<cash);
+const paid=home.budgetMillions;
+applyMatchResultToClubs(test,save,fixture);
+assert.equal(paid,home.budgetMillions);
+assert.deepEqual(fixture.pitchReport,w.report);
+matchNews(save,fixture,test,new Set(),new Set());
+assert(leads(save,'post',fixture).some(q=>q.id==='chuva-plano'));
+delete fixture.pitchReport;
+assert(!leads(save,'post',fixture).some(q=>q.id==='chuva-plano'));
+for(let i=0;i<500;i++){
+ if(coveredTraining(save,save.currentDateIso)&&visitDays(save).includes(save.currentDateIso))break;
+ save.currentDateIso=addDays(save.currentDateIso,1);
+}
+const booked=bookVisit(save,{day:save.currentDateIso,audience:'media',duration:'quarter'});
+const restored=migrateSave(JSON.parse(JSON.stringify(booked)));
+assert(restored.clubs.find(c=>c.id===save.userClubId)?.lastTrainingVisit?.covered);
+console.log('OK · 16 cenários, simulação rápida, 3D, replay, retomada, carreiras antigas, manutenção, coletiva e CT.');

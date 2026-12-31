@@ -419,6 +419,8 @@ export interface AssistantCoach {
 export type LineupPreset = 'titular' | 'misto' | 'reserva';
 
 export interface Club {
+  rainPlan?:string;
+  pitchCare?:{date:string;wear:number[]};
   delegation?:import('./clubLife').Delegation;
   flight?:string;
   partnerships?: Record<string,import('./partnerships').PairHistory>;
@@ -546,6 +548,7 @@ export interface MatchTeamStats {
 }
 
 export interface Fixture {
+  pitchReport?:import('./weather').PitchReport;
   rules?: import('./matchRules').MatchRules;
   settled?: boolean;
   id: string;

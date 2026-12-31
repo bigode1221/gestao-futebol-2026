@@ -281,6 +281,19 @@ export function leads(s: GameSave, fmt: Format, f?: Fixture): Lead[] {
       b = home ? f.awayStats : f.homeStats
     const data = { ...base, s: last.score, notes: [score, last.notes] }
     add('1', 76, score, data, 'Súmula')
+    const switched = f.pitchReport?.changed[home?'home':'away']
+    if(switched){
+      const fact='Ajuste aos '+switched+'′ com o gramado pesado'
+      out.push({id:'chuva-plano',group:1,rank:98,event:matchId,family:'chuva-plano',
+        source:{key:matchId,origin:'Análise da partida',public:fact,day,access:'aberto'},
+        notes:[score,fact],rival:foe,
+        question:'Aos '+switched+' minutos, com o gramado pesado, o time ajustou a saída. O que você buscava?',
+        options:[
+          {act:'explain',line:'Queríamos evitar o passe preso na água e disputar a segunda bola.'},
+          {act:'support',line:'Os jogadores leram bem o campo. Precisávamos preservar as pernas.'},
+          {act:'admit',line:'A decisão foi minha. Podíamos ter adaptado a saída mais cedo.'}
+        ]})
+    }
     if (a) {
       add(
         '17',

@@ -1,4 +1,5 @@
 import type {GameSave} from '../types';
+import {forecast} from '../weather';
 import {addDays} from '../clubWeek';
 import {observeSession} from '../tacticalIntel';
 import {fixtures,myClub,belongs,desk,type Vow} from './model';
@@ -16,6 +17,11 @@ export function visitDays(s:GameSave){
   if(c.lastTrainingVisit)busy.add(c.lastTrainingVisit.day);
   return Array.from({length:8},(_,i)=>addDays(s.currentDateIso,i)).filter(day=>!busy.has(day));
 }
+export function coveredTraining(s:GameSave,day:string){
+  const c=myClub(s);
+  const plan=forecast({id:'ct',competition:'league',dateIso:day,kickoffTime:'10:00',homeClubId:c.id,awayClubId:c.id},c.city);
+  return plan.peak===3&&plan.start<60;
+}
 export function holdVisit(s:GameSave,day:string){
   const c=myClub(s),v=c?.trainingVisit;
   if(!v||v.day>day)return;
@@ -28,6 +34,7 @@ export function holdVisit(s:GameSave,day:string){
     }
     return;
   }
+  v.covered=coveredTraining(s,v.day);
   c.lastTrainingVisit=v;
   delete c.trainingVisit;
   if(v.duration==='all')observeSession(c,v.day,games.find(f=>f.dateIso>v.day)?.dateIso??v.day,'treino');
@@ -39,7 +46,7 @@ export function holdVisit(s:GameSave,day:string){
 export function bookVisit(save:GameSave,v:TrainingVisit){
   if(!visitDays(save).includes(v.day)||!Object.hasOwn(audiences,v.audience)||!Object.hasOwn(durations,v.duration))return save;
   const s=structuredClone(save);
-  myClub(s).trainingVisit={...v};
+  myClub(s).trainingVisit={...v,covered:coveredTraining(s,v.day)};
   holdVisit(s,s.currentDateIso);
   return s;
 }
