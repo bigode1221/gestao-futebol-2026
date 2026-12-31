@@ -128,6 +128,18 @@ contact(1);
 contact(100);
 contact(1,true);
 
+// Mesmo marcado como preciso, um passe fora do alcance não pode mudar
+// de rumo na última amostra para encontrar o destinatário.
+for(const precise of [true,false]){
+    const m=setup(precise),z=m.spatial!;
+    const receiver=z.agents.find(p=>p.id===z.ball.flight!.target)!;
+    Object.assign(receiver,{x:26.45,y:13.42,vx:0,vy:0,recoverUntil:undefined});
+    const frames=clip(m,'fora-do-alcance',1);
+    assert(!frames[1].ballCarrierId&&frames[1].ballFlight);
+    near(frames[1].ballX*1.05,25+travelBall(ground,dry,STEP).dx);
+    near(frames[1].ballY*.68,12);
+}
+
 const m=setup();
 Object.assign(m.spatial!.ball.flight!,falling);
 const frames=clip(m,'quique',8);

@@ -86,7 +86,7 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
     const ms=kind==='bar'||kind==='post'?1000:kind==='net'?(live3D&&speed!=='ultra'?1050:760):kind==='out'?460:kind==='catch'?640:420;
     return [{frame,ms}];
   }
-  if(frame.strike && speed!=='ultra') return [{frame,ms:speed==='rapido'?125:165}];
+  if(frame.strike && speed!=='ultra') return [{frame,ms:live3D?(speed==='rapido'?162:250):(speed==='rapido'?125:165)}];
   if(frame.keeperHands && previous.keeperHands!==frame.keeperHands)return [{frame,ms:320}];
   if (frame.throwMotion?.phase==='release') {
     return [{frame,ms:speed==='ultra'?300:180}];
@@ -107,6 +107,18 @@ export function technicalTempo(last:Tempo,at:MatchMicroStep,minute:number,homeId
   const hold=!at.ballRestart&&focus?6:last.remaining;
   const target=at.isHighlight?250:hold>0?150:75;
   return {ms:last.ms+Math.max(-25,Math.min(25,target-last.ms)),remaining:Math.max(0,hold-1)};
+}
+
+// Dar tempo para ler o apoio, o contato e a recuperação sem congelar
+// o lance ou mudar o ritmo da simulação e das outras câmeras.
+export function actionFrameMs(at:MatchMicroStep|undefined,next:MatchMicroStep|undefined,speed:SpeedMode,ms:number){
+  if(speed==='ultra')return ms;
+  const quick=speed==='rapido';
+  const slide=(f?:MatchMicroStep)=>f?.dots.some(p=>p.intervention?.kind==='slide'&&p.intervention.time<.75);
+  if(at?.strike||next?.strike||next?.goalKick||slide(at)||slide(next))return Math.max(ms,quick?162:245);
+  if(at?.technique||next?.technique)return Math.max(ms,quick?137:224);
+  if(at?.reception||next?.reception||at?.passKick||next?.passKick)return Math.max(ms,quick?97:180);
+  return ms;
 }
 
 // Somente duração de exibição. Mesmo acelerando, passar por todos os sinais.

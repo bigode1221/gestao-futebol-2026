@@ -413,7 +413,7 @@ function snapshotIntervention(a:Agent,time:number,period:Period=1) {
     return hit ? {...hit,time:time-hit.time,at:fieldPoint(hit.at,period)} : undefined;
 }
 export function spatialDots(s: LiveMatchState, z: SpatialState): PitchDotState[] { return z.agents.flatMap(a => { const slot = tactic(s, a.side).slots.find(v => v.playerId === a.id), p = players(s, a.side).find(v => v.id === a.id); if (!slot || !p || sent(s, a.side).includes(a.id))
-    return []; return [{ intervention:snapshotIntervention(a,z.time), playerId: a.id, slotIndex: slot.slotIndex, shirtNumber: p.shirtNumber ?? 0, shortName: short(p), roleShort: ROLES[slot.roleId].shortName, team: a.side, ...norm(a), hasBall: z.ball.carrier === a.id, stamina: Math.round(stamina(s, a.side)[a.id] ?? p.stamina) }]; }); }
+    return []; return [{ facing:a.facing,intervention:snapshotIntervention(a,z.time), playerId: a.id, slotIndex: slot.slotIndex, shirtNumber: p.shirtNumber ?? 0, shortName: short(p), roleShort: ROLES[slot.roleId].shortName, team: a.side, ...norm(a), hasBall: z.ball.carrier === a.id, stamina: Math.round(stamina(s, a.side)[a.id] ?? p.stamina) }]; }); }
 function insideOwnBox(p:V,side:Side){
     return inPenaltyArea(p,side);
 }
@@ -2921,7 +2921,7 @@ function stopAtContact(q:Context,at:V,elapsed:number){
     // O encontro pode ter ocorrido no início do passo. Cortar só o
     // restante da passada, sem deslocar o ponto físico do toque.
     const a=q.a;
-    if(d(a,at)<=1.25)return;
+    if(d(a,at)<=.84)return;
     const part=c(elapsed/STEP,0,1);
     a.x=q.previous.x+(a.x-q.previous.x)*part;
     a.y=q.previous.y+(a.y-q.previous.y)*part;
@@ -2979,7 +2979,8 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             const fraction=atLine.time/STEP;
             const meet=segmentDistance(q.previous,prev,{
                 x:limited.x-(q.a.x-q.previous.x)*fraction,y:limited.y-(q.a.y-q.previous.y)*fraction});
-            if(meet.dist<dist){dist=meet.dist;t=meet.t;}
+            // A disputa aérea também considera a impulsão ao fim da passada.
+            if(meet.dist<dist || !contestAir || oldZ<=.7){dist=meet.dist;t=meet.t;}
         }
         if (dist>2.5) return;
         const reach = q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(q,'impulsao') * .035;
@@ -2998,23 +2999,22 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             if(!wallContact(member,age,height,dist))return;
             return {q,t,dist,height,radius:.47,reach,motion,wall:true};
         }
-        // A named receiver still has to reach the ball within this step.
-        const reachPass=1.18+Math.min(.65,d(q.a,q.previous)*.48)+attr(q,'primeiroToque')*.019;
+        // A passada já entrou no movimento relativo. Somá-la outra vez ao
+        // alcance deixava o destinatário dominar bolas a mais de dois metros.
+        const reachPass=.76+attr(q,'primeiroToque')*.009;
+        const highBall=contestAir && height>.7 && q.slot.macroHint!=='GOL';
+        if(aimedPass&&!highBall){
+            const u=c(motion.time/STEP,0,1);
+            dist=Math.hypot(q.previous.x+(q.a.x-q.previous.x)*u-prev.x-motion.dx,
+                q.previous.y+(q.a.y-q.previous.y)*u-prev.y-motion.dy);
+        }
         const trackingBack=q.a.side!==f.side&&q.slot.macroHint!=='GOL'&&aimedPass&&insideOwnBox(q.a,q.a.side);
         if(f.aerialTouch && height>.55 && !(q.slot.macroHint==='GOL' && insideOwnBox(q.a,q.a.side)))return;
-        const highBall=contestAir && height>.7 && q.slot.macroHint!=='GOL';
         const radius = highBall?aerialReach(attr(q,'impulsao'),attr(q,'cabeceio'),Math.hypot(q.a.vx,q.a.vy),height):
-            q.p.id === f.target ? (f.precise ? reachPass : Math.min(reachPass,1.38))
+            q.p.id === f.target ? reachPass
             : q.slot.macroHint === 'GOL' ? 1.55 : trackingBack?Math.min(1.30,.956+attr(q,'antecipacao')*.019):f.kind==='pass' && f.precise ? .7 : .95;
         if (dist>=radius || height>reach+1e-6) return;
-        if(aimedPass && q.a.side!==f.side && q.slot.macroHint!=='GOL' && !highBall){
-            // Conferir o alcance no instante do cruzamento. O fim da passada
-            // não permite interceptar uma bola que já passou pelo marcador.
-            const u=c(motion.time/STEP,0,1);
-            const x=q.previous.x+(q.a.x-q.previous.x)*u;
-            const y=q.previous.y+(q.a.y-q.previous.y)*u;
-            if(Math.hypot(x-prev.x-motion.dx,y-prev.y-motion.dy)>1.28)return;
-        }
+        if(aimedPass&&!highBall&&q.slot.macroHint!=='GOL'&&dist>1.28)return;
         return {q,t,dist,height,radius,reach,motion};
     }).filter(v=>v!==undefined).sort((a,b)=>a.t-b.t || a.dist-b.dist);
     // A disputa só pode trocar a prioridade entre atletas que alcançam a
@@ -3358,7 +3358,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             goalKickTouch(s,z,q,all,point,contact.height,speed,rival);
             return;
         }
-        if(aimedPass && contact.dist<=1.25)stopAtContact(q,{x:prev.x+motion.dx,y:prev.y+motion.dy},motion.time);
+        if(aimedPass)stopAtContact(q,{x:prev.x+motion.dx,y:prev.y+motion.dy},motion.time);
         gain(s, z, q);
         b.x = prev.x + motion.dx;
         b.y = prev.y + motion.dy;
@@ -3573,8 +3573,11 @@ function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rn
         if (pressRoll*100>pressChance) return false;
     } else if (pending.defender!==def.p.id || pending.carrier!==q.p.id) return false;
     const gap=d(def.a,b);
-    const sliding=pending?.slide ?? (gap>1.86 && Math.hypot(def.a.vx,def.a.vy)>4.1 && op.tackling!=='cauteloso'
-        && Math.abs(q.a.vy-def.a.vy)>3);
+    // Considerar também a aproximação frontal e diagonal. Não iniciar
+    // carrinho parado, se afastando da bola ou com a ordem de cautela.
+    const closing=((b.x-def.a.x)*def.a.vx+(b.y-def.a.y)*def.a.vy)/Math.max(gap,.01);
+    const sliding=pending?.slide ?? (gap>(hardOrder?1.38:1.58) && closing>2.1 &&
+        Math.hypot(def.a.vx,def.a.vy)>3.65 && op.tackling!=='cauteloso' && (!warned||hardOrder));
     const boot=pickFoot(def,z,'bote',q.a,gap);
     const lostTime=Math.min(.17,boot.delay*(sliding?.5:1));
     const touch=tackleStep(def.previous,pending?def.previous:def.a,b,def.speedLimit*(1-lostTime/STEP),sliding);
@@ -3817,6 +3820,7 @@ function publish(s:LiveMatchState,z:SpatialState,all:Context[]) {
     const prog=local(b,owner).x;
     s.attackStage=prog<35 ? 0 : prog<62 ? 1 : prog<80 ? 2 : 3;
     s.dots=all.map(q=>({
+        facing:q.a.facing===undefined?undefined:q.a.facing+(period===2?Math.PI:0),
         intervention:snapshotIntervention(q.a,z.time,period), yellow:z.yellow[q.p.id]??0,
         playerId:q.p.id,slotIndex:q.slot.slotIndex,shirtNumber:q.p.shirtNumber??0,
         shortName:short(q.p),roleShort:ROLES[q.slot.roleId].shortName,team:q.a.side,
@@ -4077,6 +4081,15 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
                         b.x=c(b.x-offset*dy/length,.15,104.85);
                         b.y=c(b.y+offset*dx/length,.15,67.85);
                     }
+                }else if(z.lastPass?.reception && z.lastPass.to===q.a.id && z.time-z.lastPass.time<=.5){
+                    // O toque seguinte sai do lado em que a bola chegou. Limitar
+                    // o giro ao redor do apoio, inclusive ao devolver de primeira.
+                    const sign=dir(q.a.side),dx=(from.x-q.previous.x)*sign,dy=(from.y-q.previous.y)*sign;
+                    const angle=Math.atan2(dy,dx);
+                    const yaw=angle-c(angle,-1.08,1.08);
+                    const reach=c(Math.hypot(dx,dy)*.5+.27,.38,.65);
+                    b.x=c(q.a.x+sign*reach*Math.cos(yaw),.15,104.85);
+                    b.y=c(q.a.y+sign*reach*Math.sin(yaw),.15,67.85);
                 }else{
                     b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85);
                     b.y = q.a.y;

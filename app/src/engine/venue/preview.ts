@@ -4,7 +4,7 @@ import { playSpatialMinute } from '../spatialMatch';
 import { GoalReplayArchive, type GoalReplay } from '../goalReplay';
 
 // Uma partida isolada e reproduzível. Não abre nem grava a carreira do usuário.
-export async function previewPlays(){
+export async function previewPlays(movement=false){
   const save=createNewGameSave({managerName:'Teste 3D',managerNationality:'Brasil',userClubId:''});
   const fixture=getNextUserFixture(save)!;
   const home=save.clubs.find(c=>c.id===fixture.homeClubId)!;
@@ -77,6 +77,14 @@ export async function previewPlays(){
       }
     }
   }
+  // Priorizar um carrinho de jogo corrido, com o restante do time em
+  // movimento, sem a recolocação dos atletas no meio do clipe de treino.
+  if(movement&&!tackles.has('slide')){
+    const duel=createLiveMatch(fixture,home,away,{save,userClubId:save.userClubId});
+    duel.rngSeed=124;
+    stepMatchMinute(duel,save.userClubId);
+    collectTackles(duel);
+  }
   // Montar a aproximação em vez de depender de um adversário a 2 m no
   // minuto sorteado. O motor decide contato, bola solta, falta ou domínio.
   for(const slide of [true,false]){
@@ -101,6 +109,32 @@ export async function previewPlays(){
   }
   const goal=archive.goals.find(g=>g.finishType==='cabeça')??archive.goals[0]??archive.tactical[0];
   const clips:GoalReplay[]=[];
+  if(movement){
+    // Três ações reais do mesmo minuto, com a mesma física da carreira.
+    const demo=createLiveMatch(fixture,home,away,{save,userClubId:save.userClubId});
+    demo.rngSeed=5;
+    stepMatchMinute(demo,save.userClubId);
+    const frames=demo.microSteps;
+    const add=(id:string,action:string,i:number,actor?:string)=>{
+      const p=frames[i]?.dots.find(p=>p.playerId===actor);
+      if(!p)return;
+      clips.push({id,action,minute:demo.minute,eventIndex:-1,teamSide:p.team,scorerId:actor,
+        scorerName:p.shortName,scoreAfter:{home:frames[i].homeGoals??0,away:frames[i].awayGoals??0},
+        frames:frames.slice(Math.max(0,i-5),i+9)});
+    };
+    const pass=frames.findIndex((f,i)=>{
+      const k=f.passKick,p=f.dots.find(d=>d.playerId===k?.id);
+      return k&&p&&Math.cos(Math.atan2(k.dz,k.dx)-(p.facing??0))<-.6&&
+        frames.slice(i+1,i+7).some(v=>v.reception);
+    });
+    add('return','Recuo e domínio',pass,frames[pass]?.passKick?.id);
+    const dribble=frames.findIndex(f=>f.technique?.age===0&&!f.strike);
+    const move=frames[dribble]?.technique;
+    if(move)add('feint','Drible · '+move.move,dribble,move.id);
+    const shot=frames.findIndex((f,i)=>f.strike&&frames.slice(i+1,i+7).some(v=>
+      v.dots.some(p=>p.intervention?.kind==='save'&&p.intervention.time===0)));
+    add('save','Finalização e defesa',shot,frames[shot]?.strike?.id);
+  }
   if(goal)clips.push({...goal,frames:goal.frames.slice(-19)});
   if(distribution)clips.push(distribution);
   for(const kind of ['slide','standing']){

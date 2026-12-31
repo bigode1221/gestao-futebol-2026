@@ -1,8 +1,9 @@
 import {Trash2,FolderOpen,Play,ChevronRight} from 'lucide-react';
 import {ClubBadge} from './ClubBadge';
 import {useEffect,useState} from 'react';
-import {careers,careerLimit,writeCheckpoint} from '../engine/checkpoints';
-import {migrateSave,restoreGameNow} from '../engine/storage';
+import {careers,careerLimit,readCheckpoint,writeCheckpoint} from '../engine/checkpoints';
+import type {CareerInfo} from '../engine/careerDb';
+import {legacyCareer,migrateSave,restoreGameNow} from '../engine/storage';
 import type {GameSave} from '../engine/types';
 
 export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
@@ -11,7 +12,7 @@ export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
   onRestore?:(s:GameSave)=>void;
   onDeleteSave:(s:GameSave)=>Promise<void>;
 }){
-  const [list,setList]=useState<GameSave[]>([]);
+  const [list,setList]=useState<CareerInfo[]>([]);
   const [loading,setLoading]=useState(true);
   const [revision,refresh]=useState(0);
   const [busy,setBusy]=useState(false);
@@ -20,16 +21,21 @@ export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
     let active=true;
     setError('');
     careers(save).then(rows=>{if(active)setList(rows);}).catch(()=>{
-      if(active){setList(save?[save]:[]);setError('Arquivo de carreiras indisponível.');}
+      if(active){setList([]);setError('Arquivo de carreiras indisponível.');}
     }).finally(()=>{if(active)setLoading(false);});
     return ()=>{active=false;};
   },[save,revision]);
-  async function open(s:GameSave){
+  async function resolve(s:CareerInfo){
+    const data=s.id===save?.id?save:s.key?await readCheckpoint(s.key):legacyCareer();
+    if(!data||data.id!==s.id)throw Error('Carreira indisponível.');
+    return data;
+  }
+  async function open(s:CareerInfo){
     setBusy(true);
     try{
-      const next=migrateSave(s);
+      const next=migrateSave(await resolve(s));
       if(save)await writeCheckpoint(save,'safety','Último progresso');
-      const result=restoreGameNow(next);
+      const result=await restoreGameNow(next);
       if(!result.ok)throw Error(result.message);
       onRestore?.(next);
     }catch(e){setError(String(e));}
@@ -41,7 +47,7 @@ export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
       <h2 className="text-base font-black">Carreiras salvas</h2>
       <div className="ml-auto flex items-center gap-2 text-slate-400">
         <span className="flex gap-1" aria-hidden="true">
-          {Array.from({length:careerLimit},(_,i)=><i key={i} className={`h-1.5 w-4 rounded-full ${i<list.length?'bg-emerald-400':'bg-slate-700'}`}/>)}
+          {Array.from({length:careerLimit},(_,i)=><i key={i} className={`h-1.5 w-2 sm:w-4 rounded-full ${i<list.length?'bg-emerald-400':'bg-slate-700'}`}/>)}
         </span>
         <span className="tabular-nums">{list.length}/{careerLimit}</span>
       </div>
@@ -52,7 +58,7 @@ export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
     </div>}
     {list.map(s=>{
       const current=s.id===save?.id;
-      const club=s.clubs.find(c=>c.id===s.userClubId);
+      const club=s.club;
       const date=new Date(s.updatedAt);
       const stamp=Number.isFinite(date.getTime())?date.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
       return <article key={s.id} className={`flex items-center gap-3 rounded-xl border px-3 py-2 ${current?'bg-emerald-400/[0.07] border-emerald-500/45':'bg-[#101a2b] border-slate-800'}`}>
@@ -71,7 +77,7 @@ export function CareerList({save,onRestore,onDeleteSave,onContinue}:{
           className="grid place-items-center size-9 rounded-lg text-slate-400 hover:bg-rose-500/15 hover:text-rose-300 focus-visible:text-rose-300"
           onClick={async()=>{
             setBusy(true);
-            try{await onDeleteSave(s);refresh(v=>v+1);}finally{setBusy(false);}
+            try{await onDeleteSave(await resolve(s));refresh(v=>v+1);}catch(e){setError(String(e));}finally{setBusy(false);}
           }}><Trash2 size={16}/></button>
       </article>;
     })}

@@ -3,6 +3,7 @@ import {desk} from './press/model';
 import {migrateAttendance} from './press/attendance';
 import {schedulePress} from './press/session';
 import {careerKey} from './careerKeys';
+import {deleteActive,readActive,writeActive} from './careerDb';
 import { ensureFootProfile } from './roles';
 import { initializeAcademy } from './database';
 import { collectMail } from './mail';
@@ -48,28 +49,42 @@ let pendingTimer: number | null = null;
 let pendingSave:GameSave|null=null;
 const BACKUP_KEY=SAVE_KEY+'_previous';
 export type SaveResult = { ok: boolean; message?: string };
-export function flushSave(): SaveResult {
+export function flushSave(): SaveResult|Promise<SaveResult> {
   if (pendingTimer !== null) { window.clearTimeout(pendingTimer); pendingTimer = null; }
   if (!pendingSave) return { ok: true };
   const save = pendingSave;
-  let result: SaveResult;
+  pendingSave=null;
+  const finish=(ok:boolean):SaveResult=>{
+    const result=ok?{ok}:{ok,message:'Não foi possível gravar o save. Libere espaço e tente novamente.'};
+    if(!ok&&!pendingSave&&revision===saveRevision)pendingSave=save;
+    window.dispatchEvent(new CustomEvent('gestao-save-status',{detail:result}));
+    return result;
+  };
+  const revision=saveRevision;
+  if(typeof indexedDB!=='undefined')return writeActive(save).then(()=>finish(true),()=>finish(false));
   try {
-    const data = encode(save), old = localStorage.getItem(SAVE_KEY);
-    localStorage.setItem(SAVE_KEY, data); pendingSave = null;
+    const data=encode(save),old=localStorage.getItem(SAVE_KEY);
+    localStorage.setItem(SAVE_KEY,data);
     if(old && old.length<1_600_000 && old!==data && savedId(old)===save.id){
       try { localStorage.setItem(BACKUP_KEY, old); } catch { /* backup opcional */ }
     }
-    result = { ok: true };
-  } catch { result = { ok: false, message: 'Não foi possível gravar o save. Libere espaço e tente novamente.' }; }
-  window.dispatchEvent(new CustomEvent('gestao-save-status', { detail: result }));
-  return result;
+    return finish(true);
+  } catch {return finish(false);}
 }
-export function saveGameNow(save: GameSave): SaveResult {
-  pendingSave = save;
+let saveRevision=0;
+export function saveGameNow(save:GameSave){
+  saveRevision++;
+  pendingSave=save;
   return flushSave();
 }
-export function restoreGameNow(save:GameSave):SaveResult {const previous=pendingSave;const result=saveGameNow(save);if(!result.ok)pendingSave=previous;return result;}
+export async function restoreGameNow(save:GameSave){
+  const previous=pendingSave;
+  const result=await saveGameNow(save);
+  if(!result.ok&&pendingSave===save)pendingSave=previous;
+  return result;
+}
 export function saveGameAsync(save: GameSave): void {
+  saveRevision++;
   pendingSave=save;
   if(pendingTimer!==null)window.clearTimeout(pendingTimer);
   pendingTimer=window.setTimeout(flushSave,250);
@@ -214,16 +229,35 @@ export function loadSavedGame(): GameSave | null {
   for(const key of [SAVE_KEY,BACKUP_KEY,...previousKeys]){try{const raw=localStorage.getItem(key);if(raw)return migrateSave(decode(raw));}catch{}}
   return null;
 }
-export function clearSavedGame(): void {
+export async function loadActiveCareer():Promise<GameSave|null>{
+  if(typeof indexedDB!=='undefined'){
+    const data=await readActive();
+    if(data===null)return null;
+    if(data){
+      try{return migrateSave(data);}
+      catch(error){
+        const backup=await readActive(true);
+        if(backup?.id===data.id)return migrateSave(backup);
+        throw error;
+      }
+    }
+  }
+  return loadSavedGame();
+}
+export async function clearSavedGame(){
+  saveRevision++;
   if(pendingTimer!==null)window.clearTimeout(pendingTimer);pendingTimer=null;pendingSave=null;
+  if(typeof indexedDB!=='undefined')await deleteActive();
   try {localStorage.removeItem(SAVE_KEY);localStorage.removeItem(BACKUP_KEY);} catch{}
 }
-export function deleteSavedGame(saveId:string){
+export async function deleteSavedGame(saveId:string){
+  saveRevision++;
   if(pendingSave?.id===saveId){
     if(pendingTimer!==null)window.clearTimeout(pendingTimer);
     pendingTimer=null;
     pendingSave=null;
   }
+  if(typeof indexedDB!=='undefined')await deleteActive(saveId);
   for(const key of [SAVE_KEY,BACKUP_KEY,...previousKeys]){
     if(savedId(localStorage.getItem(key))===saveId)localStorage.removeItem(key);
   }

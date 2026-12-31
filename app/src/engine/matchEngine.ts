@@ -48,6 +48,7 @@ import type {
 } from './types';
 
 export interface PitchDotState {
+  facing?: number; // Orientação do tronco no campo, em radianos. Replays antigos podem omitir.
   intervention?: import('./boxPlay').Intervention;
   yellow?: number;
   playerId: string;

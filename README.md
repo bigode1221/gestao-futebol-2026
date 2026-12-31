@@ -1,6 +1,10 @@
-# Gestão de Futebol 26 · Web 0.43.0 · Android 0.39.0
+# Gestão de Futebol 26 · Web 0.44.0 · Android 0.39.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.39.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.44.0 para navegador**, [reveja sete lances em 3D](https://bigode1221.github.io/gestao-futebol-2026/?teste=3d&movimento=1). Os jogadores giram com mais calma nos recuos, a bola segue a trajetória do passe e o goleiro defende de frente. Carrinhos, dribles e chutes ganham mais tempo na tela. As animações funcionam em carreiras antigas.
+
+Em **Meus saves**, guarde até 10 carreiras por perfil do navegador. Em **Salvar e restaurar**, há 10 slots manuais por carreira. A importação de arquivos JSON aceita até 64 MB.
 
 Na **0.43.0 para navegador**, compare os pés em [um duelo de treino](https://bigode1221.github.io/gestao-futebol-2026/?teste=pes). Troque o apoio do zagueiro, o corredor, a cobertura e a chuva. A carreira fica intacta. No jogo, abra **Desempenho por pé** nas estatísticas ou no relatório tático.
 

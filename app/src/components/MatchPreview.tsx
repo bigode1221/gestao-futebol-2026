@@ -11,7 +11,7 @@ export default function MatchPreview(){
   const [failed,setFailed]=useState(false);
   useEffect(()=>{
     let active=true;
-    request??=previewPlays();
+    request??=previewPlays(new URLSearchParams(location.search).has('movimento'));
     request.then(data=>{if(active)setGame(data);},()=>{if(active)setFailed(true);});
     return ()=>{active=false;};
   },[]);

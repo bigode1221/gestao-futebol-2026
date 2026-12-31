@@ -52,7 +52,7 @@ import {
 } from '../engine/matchEngine';
 import {projectState as stadiumProject} from '../engine/clubCampus';
 import { CROWD_AUDIO_ENABLED, MatchAudio, savedVolume, type Mix } from '../engine/matchAudio';
-import { restartFrameMs, technicalTempo, broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
+import { actionFrameMs, restartFrameMs, technicalTempo, broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
 import type { Club, Mentality, Player } from '../engine/types';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
 import { ClubBadge } from './ClubBadge';
@@ -474,8 +474,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       }
       const normalMs=speedMode==='tecnico'?pace.current.ms:speedCfg.msPerMinute/count*(at?.isHighlight&&!ultra?speedCfg.slowMoMultiplier:1);
       const nextFrame=frames[previousIndex+1];
-      const windup=camera==='3d'&&!ultra&&(nextFrame?.goalKick || (speedMode!=='tecnico' && nextFrame?.strike));
-      const baseDuration=windup?Math.max(normalMs,speedMode==='rapido'?155:235):normalMs;
+      const baseDuration=camera==='3d'?actionFrameMs(at,nextFrame,speedMode,normalMs):normalMs;
       const msPerFrame=camera==='3d'?restartFrameMs(at,speedMode,baseDuration,fastSetup):baseDuration;
       p.cursor=Math.min(count,p.cursor+elapsed/msPerFrame);
       const index=Math.floor(p.cursor);

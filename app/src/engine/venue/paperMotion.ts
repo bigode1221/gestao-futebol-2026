@@ -60,6 +60,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const pushOff=slide*ease(tackleAge/.34);
   const missed=p.action?.result==='miss'?stand+slide:0;
   const dive=save+smother;
+  const diveSide=dive?max(-1,min(1,(p.action!.at.y-34-p.z)*fx-(p.action!.at.x-52.5-p.x)*fz)):0;
   const high=save*ease((ball[1]-turf-.35)/1.24);
   const official=p.team==='official';
   const ready=p.ready??0,lift=official?0:p.lift??0,jump=p.jump??0;
@@ -88,8 +89,8 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const hipH=mix(.478+g.bounce+jump-dip-(shot?.crouch??0)*weight-.07*feint,
     bike?max(.54,strikeHeight-.45):max(.28,strikeHeight-.27),flight)*(1-.68*landing);
   const lunge=stand*min(.195,reach*.28)+slide*min(.16,reach*.21)+.18*pushOff+.05*missed;
-  const hip=local(sway,hipH,lunge-.35*dive);
-  const lean=(highTouch?-.105:.154)*control+g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-(.76+.25*sin(PI*slide))*slide+1.19*dive-.83*high
+  const hip=local(sway-.18*dive*diveSide,hipH,lunge-.35*dive*(1-abs(diveSide)));
+  const lean=(highTouch?-.105:.154)*control+g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-(.76+.25*sin(PI*slide))*slide+(1.19*dive-.83*high)*(1-.72*abs(diveSide))
     +(shot?.tilt??0)*weight-.18*kick-.132*lift+.104*ready-.23*miss+(kind==='testada no chão'?.36:.148)*header
     +(bike?-1:1)*(1.32*flight+1.47*landing)+feint*.09;
   const yaw=.29*control*(receive?.foot??0)*(.5-(receive?.pull??0))-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide+.32*pushOff+.21*stand+.4*fake+(kind==='meia-bicicleta'?foot*.73:0)*flight
@@ -100,8 +101,9 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const side=add(mul(right,cos(yaw)),mul(ahead,-sin(yaw)));
   const front:V3=[axis[0]*cos(lean),-sin(lean),axis[2]*cos(lean)];
   const up:V3=[axis[0]*sin(lean),cos(lean),axis[2]*sin(lean)];
-  const vertical=add(mul(up,cos(g.roll)),mul(side,sin(g.roll)));
-  const lateral=add(mul(side,cos(g.roll)),mul(up,-sin(g.roll)));
+  const roll=g.roll+diveSide*dive*1.25;
+  const vertical=add(mul(up,cos(roll)),mul(side,sin(roll)));
+  const lateral=add(mul(side,cos(roll)),mul(up,-sin(roll)));
   const body=(u:number,y:number,v:number):V3=>add(hip,add(mul(vertical,y*s),add(mul(front,v*s),mul(lateral,u*s))));
   setBone(pose,0,hip,mul(front,s),mul(vertical,s),mul(lateral,s));
 
@@ -111,7 +113,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const distance=max(.1,hypot(dx,dz));
   const toward=(dz*fx-dx*fz)/distance;
   const profile=camera?(camera[3]*fz-camera[11]*fx)/max(.01,hypot(camera[3],camera[11])):0;
-  const glance=.16*toward*(1-lift)*(1-dive)+(official?.19:.79)*profile+.22*yaw;
+  const glance=.16*toward*(1-lift)*(1-dive)+(official?.19:p.keeper?.18:.79)*profile+.22*yaw;
   const gaze=add(mul(ahead,cos(glance)),mul(right,sin(glance)));
   const ear=add(mul(right,cos(glance)),mul(ahead,-sin(glance)));
   const nod=lean*.42-.22*max(0,-(camera?.[7]??0))+.034*g.moving*sin(2*p.step)+.29*header-.19*lift-.16*overhead;
@@ -220,6 +222,32 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       rise=mix(rise,dive&&sign===1?.13:slide&&!active?.068:.013,effort);
       toe=mix(toe,dive?-.41:slide?.28:.077,effort);
     }
+    // A ponta da chuteira encontra a posição gravada. No recuo o pé
+    // varre para trás, sem transportar o quadril para o outro lado da bola.
+    const hit=p.strikeTarget;
+    if(shot&&hit){
+      if(striking){
+        const travel=(shot.reach-.18)*(hit.along<0?.50:1);
+        forward=mix(leg.reach,hit.forward-.177*cos(toe)+travel*hit.along,weight);
+        width=mix(sign*.153,hit.width+travel*hit.across,weight);
+      }else{
+        const x=(hit.plant[0]-p.x)/s,z=(hit.plant[2]-p.z)/s;
+        const lock=hit.lock*ease((.95-hypot(x,z))/.24);
+        forward=mix(forward,x*fx+z*fz-.177*cos(toe),lock);
+        width=mix(width,z*fx-x*fz,lock);
+      }
+    }
+    if(p.controlTarget&&sign===receive?.foot){
+      forward+=(p.controlTarget.forward-.177*cos(toe)-.20)*control;
+      width+=(p.controlTarget.width-sign*.15)*control;
+    }
+    if(effort&&!dive&&sign===(p.action?.foot??1)&&p.action?.result!=='miss'){
+      const x=(p.action!.at.x-52.5-p.x)/s,z=(p.action!.at.y-34-p.z)/s;
+      const k=max(0,1-.11/max(.01,hypot(x,z)));
+      const lock=effort*ease(1-abs(tackleAge)/.24);
+      forward=mix(forward,(x*fx+z*fz)*k-.177*cos(toe),lock);
+      width=mix(width,(z*fx-x*fz)*k,lock);
+    }
     const top=body(sign*.129,0,0);
     const height=.082+max(rise,-.2*sin(toe)-.009)+jump+.34*high;
     const ankle=local(width,height,forward);
@@ -269,7 +297,8 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
         const depth=min(1.14,reach);
         const contact=p.action!.result!=='miss'&&hypot(ball[0]-p.x,ball[2]-p.z)<1.36;
         const gloveHeight=save?max(.192,min(1.99,(ball[1]-turf)/s)):.137;
-        const handAt=contact?add(ball,mul(right,sign*.132)):local(sign*.135,gloveHeight,depth);
+        const handAt=contact?add(ball,mul(right,sign*.132)):
+          local(sign*.135+diveSide*depth,gloveHeight,depth*(1-abs(diveSide)));
         const elbowAt=add(blend(shoulder,handAt,.52),mul(right,sign*.153*s));
         aim(elbowAt,handAt,dive);
       }else if(slide){

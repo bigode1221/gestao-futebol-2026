@@ -87,7 +87,8 @@ import {
 } from './engine/seasonEngine';
 import {
   loadCommunityPacks,
-  loadSavedGame,
+  loadActiveCareer,
+  restoreGameNow,
   saveCommunityPacks,
   saveGameAsync,
   saveGameNow,
@@ -224,9 +225,9 @@ export default function App() {
   const [manualSaveStatus, setManualSaveStatus] = useState<'idle'|'ok'|'error'>('idle');
   const manualSaveTimer = useRef<number | null>(null);
   useEffect(() => () => { if (manualSaveTimer.current !== null) window.clearTimeout(manualSaveTimer.current); }, []);
-  const manualSave = (save: GameSave) => {
+  const manualSave = async (save: GameSave) => {
     if (busy.current) return;
-    const result = saveGameNow(save);
+    const result = await saveGameNow(save);
     setManualSaveStatus(result.ok ? 'ok' : 'error');
     if (manualSaveTimer.current !== null) window.clearTimeout(manualSaveTimer.current);
     manualSaveTimer.current = window.setTimeout(() => setManualSaveStatus('idle'), 2000);
@@ -234,7 +235,16 @@ export default function App() {
   const [advancing,setAdvancing]=useState(false);
   const [processing,setProcessing]=useState(false);const busy=useRef(false);
   useEffect(()=>{const fn=(e:Event)=>{const status=(e as CustomEvent).detail;setSaveWarning(status?.ok?'':status?.message??'Falha ao gravar.');};window.addEventListener('gestao-save-status',fn);return()=>window.removeEventListener('gestao-save-status',fn);},[]);
-  const [savedOnDisk, setSavedOnDisk] = useState<GameSave | null>(() => loadSavedGame());
+  const [savedOnDisk, setSavedOnDisk] = useState<GameSave | null>(null);
+  const [loadingSave,setLoadingSave]=useState(true);
+  const [loadError,setLoadError]=useState('');
+  useEffect(()=>{
+    let alive=true;
+    loadActiveCareer().then(save=>{
+      if(alive){setSavedOnDisk(save);setLoadingSave(false);}
+    }).catch(e=>{if(alive)setLoadError(e?.message||'Não foi possível abrir a carreira.');});
+    return ()=>{alive=false;};
+  },[]);
   const [activeSave, setActiveSave] = useState<GameSave | null>(null);
   const [communityPacks, setCommunityPacks] = useState<CommunityPackData[]>([]);
   useEffect(() => {
@@ -302,7 +312,7 @@ export default function App() {
         await deleteMatchAudits(save.id);
         await deleteCheckpoints(save.id);
       }
-      deleteSavedGame(save.id);
+      await deleteSavedGame(save.id);
       if(save.id===savedOnDisk?.id){
         setSavedOnDisk(null);setActiveSave(null);setLiveMatch(null);setPreMatch(null);
         setActiveCutscene(null);setShowOffersModal(false);
@@ -337,7 +347,7 @@ export default function App() {
     try{
       await checkSlot(savedOnDisk,fresh.id);
       if(savedOnDisk)await writeCheckpoint(savedOnDisk,'safety','Último progresso');
-      const result=saveGameNow(fresh);
+      const result=await restoreGameNow(fresh);
       if(!result.ok)throw Error(result.message);
     }catch(e){window.alert(String(e));return;}
     finally{busy.current=false;}
@@ -466,6 +476,10 @@ export default function App() {
       },
     });
   }, [activeSave, activeCutscene, ultrasCutsceneDoneKey]);
+
+  if(loadingSave)return <main className="h-full grid place-content-center gap-3 text-slate-200 bg-[#090D16]">
+    {loadError?<><p role="alert">{loadError}</p><button onClick={()=>location.reload()}>Tentar de novo</button></>:'Abrindo carreiras…'}
+  </main>;
 
   // Tela inicial (antes de abrir save)
   if (!activeSave || !userClub) {

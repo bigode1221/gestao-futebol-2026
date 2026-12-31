@@ -5,7 +5,7 @@ import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
 import { wallJump } from '../officiating';
 import { addOfficials,drawSignal,drawMarks,officialLooks,refereeKit } from './officials';
 import { posePaper } from './paperMotion';
-import { receiveBall,type ReceptionPose } from './reception';
+import { bootTarget,receiveBall,type ReceptionPose } from './reception';
 import { shotPose } from './finishing';
 import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
 import { ballShadow, castPart, footShadow, groundShadow } from './shadows';
@@ -30,6 +30,8 @@ export type Person = {
   carrier?:boolean; kick?:number; number?:number; flag?:boolean; flagRaised?:boolean;
   shot?:ReturnType<typeof shotPose>;
   receive?:ReceptionPose;
+  controlTarget?:ReturnType<typeof bootTarget>;
+  strikeTarget?:{forward:number;width:number;along:number;across:number;plant:V3;lock:number};
   grip?:V3;
   card?:'red'|'yellow';
   instruction?:'direction'|'point'|'wait'|'advantage'|'whistle'|'indirect'|'wall'|'organize'|'brace';
@@ -109,28 +111,6 @@ function movingAngle(x:number,z:number, dx:number,dz:number, point:V3, direction
   if(Math.hypot(tx,tz)>1.2)return [tx,tz];
   return [direction,0];
 }
-// Corrige apenas a pose interpolada. O portador fica ancorado na jogada.
-function separateBodies(people:Person[]){
-  for(let pass=0;pass<5;pass++){
-    let moved=false;
-    for(let i=0;i<people.length;i++)for(let j=i+1;j<people.length;j++){
-      const a=people[i],b=people[j];
-      const gap=a.team===b.team?1.18:.76;
-      const dx=b.x-a.x,dz=b.z-a.z;
-      if(Math.abs(dx)>=gap||Math.abs(dz)>=gap)continue;
-      const distance=Math.hypot(dx,dz);
-      if(distance>=gap-.001)continue;
-      const deficit=gap-distance;
-      const x=distance>1e-6?dx/distance*deficit:deficit;
-      const z=distance>1e-6?dz/distance*deficit:0;
-      const share=a.carrier?0:b.carrier?1:.5;
-      a.x-=share*x;a.z-=share*z;
-      b.x+=(1-share)*x;b.z+=(1-share)*z;
-      moved=true;
-    }
-    if(!moved)break;
-  }
-}
 export function readMatchScene(match:LiveMatchState, playback:Playback|null, looks=matchLooks(match)) {
   const {a,b,prev,f,time,i}=visibleFrames(match,playback), frames=playback?.frames??[];
   const active=a?.dots??match.dots;
@@ -179,7 +159,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     resolveOnPitchCaptain(a?.awayTactic??match.awayTactic,match.awayPlayers,match.awaySentOff)?.id
   ];
   // Replays antigos podem não ter o pé e a direção registrados no passe.
-  let kicker='',kick=0,aimX=0,aimZ=0,turn=1;
+  let kicker='',kick=0;
   for(let n=Math.max(1,i-2);n<=Math.min(i+3,frames.length-1);n++){
     const frame=frames[n],before=frames[n-1];
     const restart=frame.officiating?.phase==='released'&&frame.officiating.age===0?frame.officiating.taker:undefined;
@@ -188,47 +168,34 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const t=cursor-(restart||frame.ballMotion?n:n-1);
     if(t < -1.8||t>2.6)continue;
     kicker=restart??before.ballCarrierId!;
-    turn=Math.min(1,Math.max(0,(t+1.8)/1.6));
     const points=[[-1.8,0],[-.6,-.92],[0,.55],[.65,1],[2.6,0]];
     for(let j=1;j<points.length;j++){
       const [l,from]=points[j-1],[r,to]=points[j];
       if(t<=r){kick=lerp(from,to,(t-l)/(r-l));break;}
     }
     if(frame.passTrailKind!=='shot')kick*=.72;
-    aimX=frame.ballMotion?.vx??pitchX(frame.ballX)-pitchX(before.ballX);
-    aimZ=frame.ballMotion?.vy??pitchZ(frame.ballY)-pitchZ(before.ballY);
     break;
   }
   const tracks=playback?movementTracks(frames):undefined;
   const people:Person[]=current.map(p=>{
     const n=next.get(p.playerId)??p, v=last.get(p.playerId)??p;
-    const x=pitchX(lerp(p.x,n.x,f)),z=pitchZ(lerp(p.y,n.y,f));
+    const pose=movementAt(tracks?.get(p.playerId),i,f,actorPhase(p.playerId));
+    const x=pose.x??pitchX(p.x),z=pose.z??pitchZ(p.y);
     const dx=pitchX(n.x)-pitchX(v.x),dz=pitchZ(n.y)-pitchZ(v.y);
-    const {speed,step}=movementAt(tracks?.get(p.playerId),i,f,actorPhase(p.playerId));
+    const {speed,step}=pose;
     const striking=kicker===p.playerId;
     const cover=p.slotIndex===0&&carrier!==p.playerId&&angleSize(x-ball[0],z-ball[2])<24&&!a?.ballRestart;
     let [fx,fz]=movingAngle(x,z,cover?ball[0]-x:dx,cover?ball[2]-z:dz,ball,directionOf(p.team));
-    if(striking){
-      const start=Math.atan2(fz,fx),delta=Math.atan2(aimZ,aimX)-start;
-      const yaw=start+Math.atan2(Math.sin(delta),Math.cos(delta))*turn;
-      fx=Math.cos(yaw);fz=Math.sin(yaw);
+    const face=pose.yaw??(p.slotIndex===0?(directionOf(p.team)>0?0:Math.PI):p.facing);
+    if(face!==undefined){
+      fx=Math.cos(face);fz=Math.sin(face);
     }
     const action=striking&&kick>0&&p.intervention?.time!==0?undefined:interventionPose(p.intervention,n.intervention,f);
-    const reachX=action ? action.at.x-52.5-x : 0, reachZ=action ? action.at.y-34-z : 0;
     const overhead=throwing?.id===p.playerId ? {
       strength:throwing.strength,reach:throwing.reach,y:a?.throwMotion?.phase==='release'?2.09:Math.max(1.35,ball[1]),
     }:undefined;
-    const reaching=action && Math.hypot(reachX,reachZ)>.02;
-    return {ready:cover?(a?.passTrailKind==='shot'?.86:.56):0,captain:captains.includes(p.playerId),id:p.playerId,x,z,action,overhead,dx:overhead?0:reaching?reachX:fx,dz:overhead?throwing!.inward:reaching?reachZ:fz,speed,step,team:p.team,carrier:carrier===p.playerId,kick:kicker===p.playerId?kick:0,number:p.shirtNumber,name:p.shortName,keeper:p.slotIndex===0};
+    return {ready:cover?(a?.passTrailKind==='shot'?.86:.56):0,captain:captains.includes(p.playerId),id:p.playerId,x,z,action,overhead,dx:overhead?0:fx,dz:overhead?throwing!.inward:fz,speed,step,team:p.team,carrier:carrier===p.playerId,kick:kicker===p.playerId?kick:0,number:p.shirtNumber,name:p.shortName,keeper:p.slotIndex===0};
   });
-  separateBodies(people);
-  if(command?.taker && ['run','whistle','quick'].includes(command.phase)){
-    const p=people.find(a=>a.id===command.taker);
-    if(p && !p.kick){
-      p.dx=command.spot.x-52.5-p.x;
-      p.dz=command.spot.y-34-p.z;
-    }
-  }
   if(command?.wall.length && (command.phase!=='released'||command.age<.8)){
     for(const member of command.wall){
       const player=people.find(p=>p.id===member.id);
@@ -273,17 +240,17 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
         shot.arm*=power;
         p.ready=0;
       }
-      const {weight,drive}=shot;
+      const {weight}=shot;
       const size=statureScale(looks.get(id)??fallback),len=Math.hypot(dx,dz)||1;
       const ux=dx/len,uz=dz/len;
-      // Durante o apoio o quadril avança sobre a chuteira fixa no gramado.
-      // Ancorar na origem gravada evita puxar a bola em passes de primeira.
-      const lateral=foot*.128*.91*size,behind=(.395-drive)*size+ballRadius;
-      p.x=lerp(p.x,pitchX(hit.ballX)-ux*behind+uz*lateral,weight);
-      p.z=lerp(p.z,pitchZ(hit.ballY)-uz*behind-ux*lateral,weight);
-      const start=Math.atan2(p.dz,p.dx),delta=Math.atan2(uz,ux)-start;
-      const yaw=start+Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,weight*1.6);
-      p.dx=Math.cos(yaw);p.dz=Math.sin(yaw);
+      const path=tracks?.get(id);
+      const target=tracks&&bootTarget(tracks,id,hit,n,size);
+      if(path&&target){
+        const yaw=path.yaw[n],c=Math.cos(yaw),s=Math.sin(yaw);
+        const plant:V3=[path.x[n]+size*(.307*c+foot*.15*s),0,path.z[n]+size*(.307*s-foot*.15*c)];
+        p.strikeTarget={...target,along:ux*c+uz*s,across:uz*c-ux*s,plant,
+          lock:ease((.65-Math.abs(phase))/.38)};
+      }
       p.shot=shot;p.kick=weight;p.action=undefined;
       continue;
     }
@@ -296,17 +263,6 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
         if(p.id!==touch.id && p.id!==touch.rival)continue;
         const size=statureScale(looks.get(p.id)??fallback);
         const heading=touch.kind==='header';
-        const dx=pitchX(hit.ballX)-p.x,dz=pitchZ(hit.ballY)-p.z;
-        const length=Math.hypot(dx,dz);
-        const facing=length>.08?Math.atan2(dz,dx):Math.atan2(p.dz,p.dx);
-        const start=Math.atan2(p.dz,p.dx);
-        const yaw=start+Math.atan2(Math.sin(facing-start),Math.cos(facing-start))*weight;
-        p.dx=Math.cos(yaw);p.dz=Math.sin(yaw);
-        if(p.id===touch.id) {
-          const reach=(heading?.56:.32)*size;
-          p.x=lerp(p.x,pitchX(hit.ballX)-p.dx*reach,weight);
-          p.z=lerp(p.z,pitchZ(hit.ballY)-p.dz*reach,weight);
-        }
         if(heading) {
           p.header=weight;
           p.jump=Math.min(.62,Math.max(.04,((hit.ballHeight??1.7)+ballRadius)/size-1.62))*weight;
@@ -321,9 +277,11 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const out=frames[n+1];
     const toward=out&&(!out.ballRestart||out.homeGoals!==hit.homeGoals||out.awayGoals!==hit.awayGoals);
     p.contact={frame:hit,phase:t};
-    p.dx=toward?pitchX(out!.ballX)-pitchX(hit.ballX):directionOf(p.team);
-    p.dz=toward?pitchZ(out!.ballY)-pitchZ(hit.ballY):0;
-    if(angleSize(p.dx,p.dz)<.01)p.dx=directionOf(p.team);
+    if(cue.kind==='throw'){
+      p.dx=toward?pitchX(out!.ballX)-pitchX(hit.ballX):directionOf(p.team);
+      p.dz=toward?pitchZ(out!.ballY)-pitchZ(hit.ballY):0;
+      if(angleSize(p.dx,p.dz)<.01)p.dx=directionOf(p.team);
+    }
     p.kick=0;
     if(cue.kind==='throw')p.handPhase=t;
     else if(cue.kind==='header'){
@@ -351,14 +309,13 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     if(!player||player.action||player.technique&&Math.abs(player.technique.age)<Math.abs(t))continue;
     const size=statureScale(looks.get(player.id)??fallback);
     const height=((hit.ballHeight??0)+ballRadius)/size;
-    const len=Math.hypot(hit.strike.dx,hit.strike.dz)||1;
-    const ux=hit.strike.dx/len,uz=hit.strike.dz/len;
+    const ux=player.dx,uz=player.dz;
     const w=ease(1-Math.abs(t)/(t>0&&acrobatic?1:.46));
     const reach=move.move==='peixinho'?1.14:scissors(move.move)?.41:hit.ballAction?.kind==='header'?.39:.71;
     const side=hit.ballAction?.kind==='header'?0:move.foot*.133;
     player.x=lerp(player.x,pitchX(hit.ballX)+size*(side*uz-ux*(reach-t*.54)),w);
     player.z=lerp(player.z,pitchZ(hit.ballY)-size*(side*ux+uz*(reach-t*.54)),w);
-    player.dx=ux;player.dz=uz;player.speed*=1-w;
+    player.speed*=1-w;
     player.technique={...move,age:t,height};
     player.contact=undefined;
     if(acrobatic){player.jump=0;player.header=0;player.volley=0;player.kick=0;}
@@ -387,11 +344,6 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     }else if(b?.ballAction?.kind==='hold'&&b.ballAction.playerId===p.id){
       p.handPhase=-2;
       contact(0,1.24,.392,f,b);
-    }
-    if(p.contact&&p.handPhase===undefined){
-      const weight=1-Math.abs(p.contact.phase);
-      if(p.header)contact(0,1.77+(p.jump??0),.39,weight,p.contact.frame);
-      if(p.volley)contact(.14,.73,.89,weight,p.contact.frame);
     }
   }
   // A live rebound takes priority over any reaction to the shot.
@@ -458,7 +410,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const receiver=people.find(p=>p.id===b.keeperHands);
     if(receiver && Math.hypot(ball[0]-receiver.x,ball[2]-receiver.z)<1.2) receiver.grip=ball;
   }
-  if(a?.reception||b?.reception)receiveBall(a,b,f,people,ball,looks,period);
+  if(tracks&&(a?.reception||b?.reception))receiveBall(a,b,f,people,ball,looks,tracks,i);
   const eventEnd=a?.eventCount??match.events.length;
   const lastEvent=match.events[eventEnd-1];
   const flag=!!a?.ballRestart&&!!lastEvent&&/impedimento/i.test(lastEvent.text);

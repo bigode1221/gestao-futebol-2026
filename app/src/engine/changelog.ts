@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.44.0',date:'2026-12-31',title:'Passes, defesas e carreiras',changes:[
+    'O jogador abre o corpo para devolver a bola e usa a perna para alcançar o passe. Uma bola fora do alcance segue o próprio caminho.',
+    'Carrinhos, dribles e finalizações ganham mais tempo na câmera 3D. O goleiro acompanha o chute de frente.',
+    'Em Meus saves, guarde até 10 carreiras neste navegador e use 10 slots manuais por carreira. A importação aceita arquivos JSON de até 64 MB.'
+  ]},
   {version:'0.43.0',date:'2026-12-31',title:'O pé certo para cada lance',changes:[
     'Canhotos, destros e ambidestros escolhem a perna conforme o ângulo, a pressão e o apoio. No drible, atacar o lado do pé forte do zagueiro pode funcionar se ele estiver apoiado nessa perna.',
     'Na prancheta, peça a diagonal ou a linha de fundo. Na marcação, induza o rival a usar o pé menos hábil. Escolha cobradores e curvas de escanteio por lado.',

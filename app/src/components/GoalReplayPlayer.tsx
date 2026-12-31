@@ -9,7 +9,7 @@ import { SpatialPitch, type PitchPlayback } from './SpatialPitch';
 export function GoalReplayPlayer({goals,index,match,userClubId,automatic,initialCamera='2d',initialQuality='auto',onSelect,onClose}:{goals:readonly GoalReplay[];index:number;match:LiveMatchState;userClubId:string;automatic:boolean;initialCamera?:'2d'|'3d';initialQuality?:MatchQuality;onSelect:(index:number)=>void;onClose:()=>void}){
  const [camera,setCamera]=useState(initialCamera),[failed,setFailed]=useState(false);
  const [quality,setQuality]=useState(initialQuality);
- const [view,setView]=useState<MatchView>(goals[index].finishType==='cabeça'?'close':'tv');
+ const [view,setView]=useState<MatchView>(goals[index].finishType==='cabeça'||goals[index].id==='return'?'close':'tv');
  const goal=goals[index];const [playing,setPlaying]=useState(true),[speed,setSpeed]=useState(.75),[pct,setPct]=useState(0);
  const finish=useMemo(()=>{
    if(!goal.scorerId||goal.action||goal.finishType==='gol contra')return;
