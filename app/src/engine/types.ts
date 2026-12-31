@@ -332,7 +332,7 @@ export interface InPossessionInstructions {
 export interface InTransitionInstructions {
   whenBallLost: 'contra_pressao' | 'equilibrado' | 'reagrupar';
   whenBallWon: 'contra_ataque' | 'equilibrado' | 'manter_posse';
-  gkDistribution: 'curto_zagueiros' | 'laterais' | 'rapido' | 'longo';
+  gkDistribution: 'adaptativa' | 'curto_zagueiros' | 'laterais' | 'rapido' | 'longo';
 }
 
 export interface OutOfPossessionInstructions {

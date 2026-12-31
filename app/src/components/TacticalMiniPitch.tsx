@@ -7,6 +7,10 @@ export function TacticalMiniPitch({club,tab,children}:{club:Club;tab:string;chil
   const [loss,setLoss]=useState(false);const [buildup,setBuildup]=useState(false);const marker=useId();
   const phase:TacticalPhase=tab==='posse'?'com_bola':tab==='sem_posse'?'sem_bola':loss?'perda':'recuperacao';
   const p=tacticalPreview(club.tactic,phase,tab==='posse'&&buildup);const tr=club.tactic.inTransition;
+  const distribution={
+    adaptativa:'lê a pressão', curto_zagueiros:'prioriza os zagueiros', laterais:'prioriza os laterais',
+    rapido:'repõe rápido', longo:'busca o pivô',
+  }[tr.gkDistribution];
   const byId=new Map(club.players.map(v=>[v.id,v]));
   return <div className="phase3-tactics"><div className="phase3-instructions">{children}</div><aside className="phase3-mini" aria-label="Prévia tática dinâmica"><header><b>Movimentação prevista</b><small>Projeção do motor · não é uma jogada gravada</small></header>
     {tab==='posse'&&<div className="flex gap-1"><button aria-pressed={buildup} onClick={()=>setBuildup(true)}>Saída</button><button aria-pressed={!buildup} onClick={()=>setBuildup(false)}>Progressão</button></div>}
@@ -21,5 +25,5 @@ export function TacticalMiniPitch({club,tab,children}:{club:Club;tab:string;chil
       {p.nodes.map(n=>{const player=n.slot.playerId?byId.get(n.slot.playerId):undefined;return <g key={n.index}><title>{player?.name??'Vaga'} · {label(n.slot.roleId)} · {label(n.slot.individualInstruction??'padrao')}</title><circle cx={n.base.x} cy={n.base.y} r="2" fill="none" stroke="#e2e8f0" opacity=".35"/>{Math.hypot(n.at.x-n.base.x,n.at.y-n.base.y)>3&&<path d={`M${n.base.x} ${n.base.y}L${n.at.x} ${n.at.y}`} stroke="#fcd34d" strokeWidth=".9" opacity=".85" markerEnd={`url(#${marker})`}/>}<g style={{transform:`translate(${n.at.x}px,${n.at.y}px)`,transition:'transform 220ms ease'}}><ellipse rx="3.2" ry="4.4" fill={player?'#e2e8f0':'#475569'} stroke="#0f172a" strokeWidth=".7"/><text y="1.3" textAnchor="middle" fontSize="3.6" fill={player?'#0f172a':'white'} fontWeight="bold">{n.index+1}</text></g></g>})}
       {phase==='perda'&&tr.whenBallLost==='contra_pressao'&&<path d="M38 32L55 50M38 68L55 50M72 50L55 50" stroke="#facc15" strokeWidth="1.2" markerEnd={`url(#${marker})`}/>}
       <circle cx={p.ball.x} cy={p.ball.y} r="1.5" fill="white" stroke="#111827" strokeWidth=".4"/></g><text x="58" y="82" fill="#a7f3d0" fontSize="3.4" textAnchor="middle">GOL ADVERSÁRIO →</text>
-    </svg><div className="phase3-mini-legend">{label(club.tactic.outOfPossession.engagementBlock)} · largura {p.width} · foco {label(p.focus)}{p.offside?' · impedimento ativo':''} · ritmo {p.tempo}{tab==='transicao'?` · ${label(p.transition)}`:''}</div><small>{label(p.mentality)} · {p.long?'passe longo':p.playOutFromBack?'saída curta':'circulação mista'} · amarelo: movimento</small></aside></div>;
+    </svg><div className="phase3-mini-legend">{label(club.tactic.outOfPossession.engagementBlock)} · largura {p.width} · foco {label(p.focus)}{p.offside?' · impedimento ativo':''} · ritmo {p.tempo}{tab==='transicao'?` · ${label(p.transition)}`:''}</div><small>{label(p.mentality)} · {phase==='recuperacao' && distribution ? `goleiro ${distribution}` : p.long?'passe longo':p.playOutFromBack?'saída curta':'circulação mista'} · amarelo: movimento</small></aside></div>;
 }

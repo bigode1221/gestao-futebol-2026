@@ -44,7 +44,7 @@ export function leadPoint(ball:Point,r:Moving,drag:number,dryDrag:number) {
 type Pass={
     ball:Point;aim:Point;receiver:Receiver;markers:Marker[];support:Moving[];
     sign:number;through:boolean;height:number;cross:boolean;thrown:boolean;
-    dryDrag:number;surface:BallSurface;
+    dryDrag:number;surface:BallSurface;arc?:{vx:number;vy:number;vz:number;z:number};
 };
 
 export function readPass(p:Pass):PassReading {
@@ -52,7 +52,7 @@ export function readPass(p:Pass):PassReading {
     const length=Math.max(.2,distance(ball,aim));
     const ux=(aim.x-ball.x)/length,uy=(aim.y-ball.y)/length;
     const {speed,initial,vz}=passImpulse(length,p.dryDrag,p.height,p.cross,p.thrown);
-    const flight={vx:speed,vy:0,vz,z:initial};
+    const flight=p.arc??{vx:speed,vy:0,vz,z:initial};
     const arrival=travelBall(flight,p.surface,5,length);
     const seconds=arrival.time,air=arrival.z>.85;
     const pace=Math.hypot(r.vx,r.vy),forward=r.vx*p.sign;

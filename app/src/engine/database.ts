@@ -1,3 +1,4 @@
+import {applyCoachStyle} from './coachTactics';
 import { ensureFootProfile, validFootProfile } from './roles';
 import { ensureAcademyShirtNumbers, ensureClubShirtNumbers } from './shirtNumbers';
 import { generateUniqueCharacterDNA } from './characterDNA';
@@ -44,8 +45,9 @@ function makePresidentAvatar(idx: number, accentColor: string, usedDNAs: AvatarC
   return dna;
 }
 
-function createSavedTactics(formation: FormationId, players: Player[]) {
+function createSavedTactics(formation: FormationId, players: Player[], style:ManagerProfile['style']) {
   const main = createDefaultTactic(formation, players, `Principal (${formation})`);
+  applyCoachStyle(main,style,players);
   const defend = createDefaultTactic('5-3-2', players, 'Segurar Placar (5-3-2)');
   defend.mentality = 'defensiva';
   defend.inPossession.tempo = 'lento';
@@ -730,7 +732,7 @@ export function createDefaultClubs(): Club[] {
   const usedDNAs: AvatarConfig[] = [];
   const clubs = DEFAULT_CLUB_SEEDS.map((cfg, index) => {
     const players = generateSquad(cfg.id, cfg.reputation, index + 1);
-    const savedTactics = createSavedTactics(cfg.formation, players);
+    const savedTactics = createSavedTactics(cfg.formation, players, cfg.managerStyle);
     const tactic = savedTactics[0];
     const presAvatar = makePresidentAvatar(index, cfg.primaryColor, usedDNAs);
     const mgrAvatar = generateUniqueCharacterDNA({
@@ -929,7 +931,7 @@ export function buildClubsFromCommunityPack(pack: CommunityPackData, activeIds?:
 
       const formation = formations[idx % formations.length];
       const stars = c.managerStars ?? 3;
-      const savedTactics = createSavedTactics(formation, basePlayers);
+      const savedTactics = createSavedTactics(formation, basePlayers, mgrStyles[idx % mgrStyles.length]);
       const rep = clamp(c.reputation || 75, 40, 95);
       const defaultBudget = Math.max(1, Math.round(15 + (rep - 60) * 2.2));
       const budget = typeof c.budgetMillions === 'number' && Number.isFinite(c.budgetMillions) ? c.budgetMillions : defaultBudget;
@@ -1107,7 +1109,7 @@ export function initializeAcademy(club: Club, year: number) {
 
 export function buildClubFromSeed(cfg: SeedClubConfig, seedIndex: number, year: number, customPlayers?: Player[]): Club {
   const players = customPlayers?.length ? customPlayers : generateSquad(cfg.id, cfg.reputation, seedIndex + 101);
-  const savedTactics = createSavedTactics(cfg.formation, players);
+  const savedTactics = createSavedTactics(cfg.formation, players, cfg.managerStyle);
   const tactic = savedTactics[0];
   const usedDNAs: AvatarConfig[] = [];
   const presAvatar = makePresidentAvatar(seedIndex, cfg.primaryColor, usedDNAs);

@@ -14,6 +14,9 @@ type Scenario=typeof scenarios[number];
 
 function exercise(variant:Scenario){
     const m=createLiveMatch(fx,home,away,{userClubId:home.id,showEngineAuditLog:true});
+    // Isolar o drible contra o mesmo bloco médio do exercício original.
+    // O treinador do Pantanal agora usa um bloco baixo por padrão.
+    Object.assign(m.awayTactic.outOfPossession,{defensiveLine:'media',engagementBlock:'bloco_medio',pressingIntensity:'normal'});
     const z=m.spatial!,team=m.homeTactic,period=variant==='invertido'?2:1;
     m.minute=period===2?60:14;
     m.rngSeed=1-m.minute*997;

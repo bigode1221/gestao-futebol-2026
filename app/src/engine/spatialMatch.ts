@@ -1,5 +1,5 @@
 import {attackDirection,fieldPercent,fieldPoint,orientSpatial,pitchPeriod,type Period} from './pitchOrientation';
-import {goalKickStart, goalKickType, goalKickArc, goalKickLabel, type GoalKick} from './goalKick';
+import {goalKickStart, goalKickType, goalKickArc, goalKickLabel, keeperOutlet, type GoalKick} from './goalKick';
 import {supportContact,encroached,firstStep,keeperOverLine,penaltyDecision,reboundDecision,type PenaltyCheck,type PenaltyDecision} from './penaltyLaw';
 import {crossBlock,strideContact,glancingClearance,exposedPress} from './contactGeometry';
 import {aerialPriority,cornerZone,cutbackExit,emergencyCover,keeperShield,shortCornerOption} from './areaDefence';
@@ -833,14 +833,26 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 - (q.slot.roleId === 'cb_stopper' || q.slot.roleId === 'st_pressing' ? 2.5 : 0),
         })).sort((a, b) => a.score - b.score).map(entry => entry.q);
         const count = counter||gkPress ? Math.max(2, intensity) : intensity;
-        if (gkPress && b.restart === 'goal_kick') {
-            for (const q of candidates.slice(0, 2)) chasers.add(q.p.id);
+        // Dividir as saídas entre os atacantes. Permanecer fora da área
+        // até a cobrança, mesmo se o zagueiro receber bem perto do goleiro.
+        const screensGK=gkPress && (b.restart==='goal_kick'||b.inHands)?new Map<string,V>():undefined;
+        if (screensGK) {
+            const backs=opponents.filter(r=>r.slot.roleId.startsWith('cb_'));
+            const forwards=candidates.filter(q=>!recovering(q.a,z.time)).slice(0,Math.min(count,backs.length));
+            forwards.sort((a,b)=>a.a.y-b.a.y);
+            backs.sort((a,b)=>a.a.y-b.a.y);
+            for(const [i,q] of forwards.entries()){
+                const r=forwards.length===1?nearest(backs,q.a)!:backs[Math.round(i*(backs.length-1)/(forwards.length-1))];
+                chasers.add(q.p.id);
+                const x=b.inHands?c(r.a.x+dir(side)*1.8,1,104):(side==='home'?88.2:16.8);
+                screensGK.set(q.p.id,{x,y:r.a.y});
+            }
         }
         if (pressing && count === 0 && candidates[0] && d(candidates[0].a, b) < 4)
             chasers.add(candidates[0].p.id);
         // Um zagueiro dá o bote, outro protege o corredor central.
         let stepOut: Context | undefined;
-        if (pressing && count > 0) {
+        if (pressing && count > 0 && !screensGK?.size) {
             let remaining = count;
             for (const q of candidates) {
                 const centre = q.slot.roleId.startsWith('cb_');
@@ -1004,7 +1016,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                     else target = b.restart==='throw' ? {x:b.x,y:b.y} : { x: b.x - dir(side) * .45, y: b.y };
                 }
                 else if (has && b.restart==='goal_kick' && q.slot.roleId.startsWith('cb_'))
-                    target = world({x:14,y:q.slot.x<50?33:67},side);
+                    target = world({x:q.slot.x===50?12:14,y:q.slot.x===50?50:q.slot.x<50?33:67},side);
                 else if (has && b.restart==='goal_kick' && t.inTransition.gkDistribution==='laterais' && /^(fb_|wb_|ifb_)/.test(q.slot.roleId))
                     target = world({x:22,y:q.slot.x<50?11:89},side);
                 else if (has && b.restart==='goal_kick' && t.inTransition.gkDistribution==='longo' && q.slot.roleId.startsWith('st_'))
@@ -1037,8 +1049,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 }
                 else if (kick==='direct' && q.slot.macroHint === 'ATA')
                     target = world({ x: 88, y: 30 + q.slot.slotIndex * 4 }, side);
-                else if (gkPress && chasers.has(q.p.id))
-                    target = world({ x: 79, y: q.slot.x < 50 ? 29 : 71 }, side);
+                else if (screensGK?.has(q.p.id))target=screensGK.get(q.p.id)!;
                 else if (!has && d(target, b) < (b.restart==='throw'?2:9.15)) {
                     const dx = target.x - b.x, dy = target.y - b.y, len = Math.hypot(dx, dy) || 1;
                     const gap=b.restart==='throw'?2.2:9.5;
@@ -1070,6 +1081,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                        : q === receiver && b.flight?.through && b.flight.destination ? b.flight.destination
                     : q === receiver && d(a, b) < (b.flight?.simple && b.flight.precise ? 6 : 4) ? b : pursuit;
             }
+            else if (screensGK?.has(q.p.id))target=screensGK.get(q.p.id)!;
             else if (chasers.has(q.p.id)) {
                 const outside=b.y<34?-1:1;const approach=op.pressTrap==='fora'?-outside*1.8:op.pressTrap==='dentro'?outside*1.8:0;
                 // Protect the shot lane when closing down a central dribble.
@@ -1425,6 +1437,9 @@ function passHeight(q:Context,cross:boolean,air:boolean){
     return !air?0:cross && type==='flutuados'?2:cross && type==='antecipados'?3:1;
 }
 
+function keeperBuild(q:Context,b:Ball,restart:Restart|null){
+    return restart==='goal_kick' || (!restart && q.slot.macroHint==='GOL' && local(b,q.a.side).x<40);
+}
 function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],restartKind:Restart|null) {
     const b = z.ball, t = q.t, ip = t.inPossession, localB = local(b, q.a.side);
     const kick=restartKind==='free_kick' ? freeKickPlan(b,dir(q.a.side)) : null;
@@ -1432,15 +1447,16 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
     const desired = [8, 12, 16, 27, 40][Math.max(0, direct)];
     const opponents = all.filter(o => o.a.side !== q.a.side);
     const line = legalLine(q.a.side, b, opponents);
-    const runner = !restartKind && selectRunner(all, q, line, z.time - z.lastChange < 4.5);
+    const distribution=keeperBuild(q,b,restartKind);
+    const runner = !restartKind && !distribution && selectRunner(all, q, line, z.time - z.lastChange < 4.5);
     const keeper = opponents.find(o => o.slot.macroHint === 'GOL');
     const inArea = insideArea(b, other(q.a.side));
-    const pressure = nearest(opponents, b);
+    const pressure = nearest(distribution?opponents.filter(o=>!recovering(o.a,z.time)):opponents,b);
     const underPressure = pressure ? d(pressure.a, b) < 5 : false;
     const live=!restartKind&&!b.inHands;
     const surface=ballSurface(s),dryDrag=rollingDrag(s.homePitchQuality??0,false);
     const support=all.filter(o=>o!==q&&o.a.side===q.a.side&&!recovering(o.a,z.time)).map(o=>o.a);
-    const markers=live?opponents.map(o=>{
+    const markers=live||distribution?opponents.map(o=>{
         const a=o.a,skill=o.p.attributes;
         const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,o.stam);
         return {id:a.id,x:a.x,y:a.y,vx:a.vx,vy:a.vy,marking:a.marking,
@@ -1448,6 +1464,7 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
             reach:o===keeper?2.35:1.5+attr(o,'impulsao')*.035,
             unavailable:Math.max(0,(a.recoverUntil??0)-z.time,a.intervention?.kind==='slide'?a.intervention.time+.75-z.time:0)};
     }):[];
+    const aerial=(player:Context)=>(attr(player,'cabeceio')+attr(player,'impulsao')+attr(player,'forca'))/3;
     const opts: Array<{
         receiver: Context;
         point: V;
@@ -1460,15 +1477,16 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
         laneDistance: number;
         receiverSpace: number;
         goalKick?:GoalKick;
+        keeperReason?:string;
     }> = [];
     for (const r of all) {
         if (r.a.side !== q.a.side || r.p.id === q.p.id)
             continue;
-        if(live&&recovering(r.a,z.time))continue;
+        if((live||distribution)&&recovering(r.a,z.time))continue;
         const raw = d(q.a, r.a);
         // O pivô pode estar além do alcance no início do recuo. Projetar a
         // aproximação durante o voo antes de decidir se o passe é viável.
-        const comingShort=restartKind==='goal_kick' && t.inTransition.gkDistribution==='longo'
+        const comingShort=restartKind==='goal_kick'
             && r.slot.roleId.startsWith('st_') && r.a.vx*dir(q.a.side)<-1;
         if (raw < 2.8 || raw > (comingShort?74:62))
             continue;
@@ -1496,16 +1514,48 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
             wide && localB.x > (ip.crossType === 'antecipados' ? 52 : 64) && l.x > 74 && l.y > 24 && l.y < 76 && length > 10);
         let air = restartKind === 'throw' || (restartKind === 'corner' && cross) || (!through && !pullback &&
             (cross ? ip.crossType === 'variados' ? r.movement.aerial && length >= 13 : ip.crossType !== 'rasteiros' : length > 30 && direct >= 3));
-        if(live && q.slot.macroHint==='GOL' && t.inTransition.gkDistribution==='longo')air=length>25;
+        if(distribution && !restartKind)air=length>23;
         if(length<2.3)continue;
         let space=12,laneDistance=Infinity,reading:PassReading|undefined;
-        if(live){
+        let goalKick:GoalKick|undefined;
+        if(restartKind==='goal_kick'){
+            for(const o of opponents){
+                if(recovering(o.a,z.time))continue;
+                space=Math.min(space,d(o.a,point));
+                const seg=segmentDistance(o.a,b,point);
+                if(seg.t>.04 && seg.t<.97)laneDistance=Math.min(laneDistance,seg.dist);
+            }
+            goalKick=goalKickType(t.inTransition.gkDistribution,length,progress,laneDistance,space);
+            air=goalKick!=='curto';
+        }
+        if(live||distribution){
             const a=r.a,skill=r.p.attributes;
             const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,r.stam);
+            const arc=goalKick && goalKick!=='curto'?goalKickArc(b,point,goalKick,attr(q,'forca'),attr(q,'jogoComPes')):undefined;
+            if(arc && d(arc.destination,point)>3)continue;
             reading=readPass({ball:b,aim:point,markers,support:support.filter(o=>o!==a),
                 receiver:{...a,pivot:r.movement.pivot,aerial:r.movement.aerial,touch:attr(r,'primeiroToque'),
                     strength:attr(r,'forca'),balance:attr(r,'equilibrio'),speed:motion.topSpeed,drive:motion.drive},
-                through,cross,height:passHeight(q,cross,air),thrown:false,sign:dir(q.a.side),dryDrag,surface});
+                through,cross,height:passHeight(q,cross,air),thrown:handDistribution(b,q,length),sign:dir(q.a.side),dryDrag,surface,arc});
+            if(distribution){
+                const type=goalKick??(length<=23?'curto':length<36?'elevado':'longo');
+                const rival=type==='longo'?opponents.find(o=>o.a.id===reading?.marker):undefined;
+                const outlet=keeperOutlet({
+                    order:t.inTransition.gkDistribution,type,progress:(point.x-b.x)*dir(q.a.side),
+                    centreBack:r.slot.roleId.startsWith('cb_'),wide:Math.abs(point.y-34)>17,
+                    pivot:r.movement.pivot||r.slot.roleId==='st_target',
+                    support:support.filter(p=>p.id!==a.id && d(p,point)<16).length,
+                    playOut:ip.playOutFromBack,counter:t.inTransition.whenBallWon==='contra_ataque',
+                    pressure:b.inHands||restartKind||!pressure?20:d(pressure.a,b),
+                    feet:attr(q,'jogoComPes'),decisions:attr(q,'decisoes'),touch:attr(r,'primeiroToque'),
+                    aerial:aerial(r),rivalAerial:rival?aerial(rival):12,reading
+                });
+                if(!outlet)continue;
+                if(type==='longo' && reading.space<2.5)reading={...reading,kind:'disputa aérea',reject:false};
+                opts.push({receiver:r,point,score:outlet.score,length,cross:false,through:false,air,reading,
+                    laneDistance:reading.lane,receiverSpace:reading.space,goalKick,keeperReason:outlet.reason});
+                continue;
+            }
             if(reading.reject)continue;
             space=reading.space;laneDistance=reading.lane;
             if(reading.kind==='infiltração'&&!cross&&r.a.vx*dir(q.a.side)>1 && progress>1)through=true;
@@ -1517,15 +1567,7 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
                 if(seg.t>.04&&(seg.t<.97||d(o.a,point)<3.5))laneDistance=Math.min(laneDistance,seg.dist);
             }
         }
-        let laneRisk=c((3.8-laneDistance)/3.8,0,1)*(air?.45:1);
-        const goalKick=restartKind==='goal_kick'
-            ? goalKickType(t.inTransition.gkDistribution,length,progress,laneDistance,space) : undefined;
-        if (goalKick) {
-            // O adversário na primeira linha só corta um passe baixo. A
-            // marcação no ponto da queda continua valendo para a bola alta.
-            if (goalKick!=='curto' && !air) laneRisk*=.45;
-            air=goalKick!=='curto';
-        }
+        const laneRisk=c((3.8-laneDistance)/3.8,0,1)*(air?.45:1);
         const vision=attr(q,'visao'),decision=attr(q,'decisoes');
         const preference = 1 - Math.min(1, Math.abs(length - desired) / (desired + 10));
         let score = 1.4 + preference * 1.6 + progress * (direct >= 3 ? .055 : .035) + c(space, 0, 12) * .10 - laneRisk * (underPressure ? 2.3 : 1.7);
@@ -1604,35 +1646,6 @@ function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],res
             score -= risk * (localB.x<32?1.4:1);
             if (r.slot.macroHint==='GOL') score-=1.3+risk;
             if (length<25 && progress>0 && space>4) score+=.45;
-        }
-        if (q.slot.macroHint === 'GOL' || restartKind === 'goal_kick') {
-            if (goalKick) {
-                if (goalKick==='curto' && (laneDistance<1.7 || space<2.5)) score-=6;
-                if (goalKick==='elevado' && space>3 && laneDistance<2.1) score+=2;
-                if (goalKick==='longo') {
-                    const reach=40+attr(q,'forca')*.9+attr(q,'jogoComPes')*.6;
-                    score+= (attr(r,'cabeceio')+attr(r,'impulsao')+attr(r,'forca')-36)*.065
-                        + (r.slot.roleId==='st_target'||r.movement.pivot?1.8:r.slot.roleId.startsWith('st_')?.7:0) - Math.max(0,length-reach)*.3;
-                }
-            } else if (b.inHands) {
-                if (length < 25 && (laneDistance<1.7 || space<2.5)) score-=6;
-                if (progress>24 && length>30) air=true;
-            }
-            const dist = t.inTransition.gkDistribution;
-            // Em vez de jogar diretamente no marcador, compara também a chegada dele.
-            const closing=opponents.reduce((min,o)=>Math.min(min,d({x:o.a.x+o.a.vx*.65,y:o.a.y+o.a.vy*.65},point)),Infinity);
-            score-=Math.max(0,5.5-closing)*1.35;
-            if (dist!=='longo' && length<=25 && space>4 && laneDistance>2.5) score+=1.7;
-            if (dist === 'curto_zagueiros')
-                score += r.slot.roleId.startsWith('cb_') && length < 25 ? 3 : -.6;
-            if (dist === 'laterais')
-                score += l.y < 25 || l.y > 75 ? 2 : -.5;
-            if (dist === 'longo') {
-                score += length > 32 && progress > 22 ? 3 : -1;
-                if(!live&&!goalKick)air = length > 25;
-            }
-            if (dist === 'rapido')
-                score += progress * .035;
         }
         if (kick==='simple') {
             score = Math.min(8,space)*.6 + Math.min(5,laneDistance)*1.2 - length*.19
@@ -2109,23 +2122,26 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     // Under pressure in our own box, release to a free outlet or clear wide.
     const urgent = !restartKind && !b.inHands && insideOwnBox(b,q.a.side) && pressure < 4.5;
     let options = passOptions(s,q,z,all,restartKind);
-    if (restartKind==='goal_kick') {
-        if (t.inTransition.gkDistribution==='longo') {
-            const deep=options.filter(o=>o.goalKick==='longo' && (o.point.x-b.x)*dir(q.a.side)>22);
-            if(deep.length)options=deep;
-        } else if (t.inTransition.gkDistribution==='laterais') {
-            const wide=options.filter(o=>/^(fb_|wb_|ifb_)/.test(o.receiver.slot.roleId) &&
-                o.receiverSpace>3 && (o.air || o.laneDistance>1.7));
-            if(wide.length)options=wide;
-        }
-        // Sem companheiro ao alcance, ainda é necessário colocar a bola em jogo.
-        if (!options.length) {
-            launch(s,z,q,{x:52.5,y:34},'pass',undefined,0,all,true,false,'longo');
-            s.phaseLabel=goalKickLabel.longo;
+    const distribution=keeperBuild(q,b,restartKind);
+    if(distribution){
+        // A preferência tática já está na pontuação. Não sortear entre um
+        // passe seguro e outro que expõe a própria meta.
+        options=options.slice(0,1);
+        if(!options.length){
+            const sign=dir(q.a.side);
+            const rivals=all.filter(o=>o.a.side!==q.a.side);
+            const clearance=[10,58].map(y=>({x:c(b.x+sign*43,2,103),y}));
+            const space=(p:V)=>Math.min(...rivals.map(o=>d(o.a,p)));
+            const target=space(clearance[0])>=space(clearance[1])?clearance[0]:clearance[1];
+            const kick=restartKind==='goal_kick';
+            launch(s,z,q,target,kick||b.inHands?'pass':'loose',undefined,2,all,kick,false,kick?'longo':undefined);
+            z.lastPass=null;
+            s.phaseLabel=kick?goalKickLabel.longo:'Goleiro afasta sem saída segura';
+            recordAudit(s,z,q.a.side,'choice',s.phaseLabel,b,{actorId:q.p.id,outcome:'Corte',rule:'Sem recepção segura. Alívio para o corredor menos ocupado.'});
             return;
         }
     }
-    if (urgent) {
+    if (urgent && !distribution) {
         options = options.filter(o => o.laneDistance > 1.8 && o.receiverSpace > 3 &&
             (o.point.x-b.x)*dir(q.a.side)>2 && !insideOwnBox(o.point,q.a.side));
         if (!options.length) {
@@ -2218,12 +2234,6 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     if (box) shotWeight = Math.max(shotWeight, (passWeight + carryWeight) * boxFloor / (100 - boxFloor));
     if(restartKind==='indirect')shotWeight=0;
 
-    if(b.inHands && (!best || pressure<3.5 || (best.laneDistance<2&&best.length<25))){
-        launch(s,z,q,{x:52.5,y:34},'pass',undefined,2,all);
-        z.ball.flight!.z=1.15;
-        s.phaseLabel='Reposição longa do goleiro';
-        return;
-    }
     const weights = [{ label: 'Passe', weight: passWeight }, { label: 'Conduzir', weight: carryWeight }, { label: 'Chute', weight: shotWeight }];
     const total = weights.reduce((a, v) => a + v.weight, 0);
     if (total <= 0) {
@@ -2277,7 +2287,8 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     const opt = candidates[idx];
     const distributedByHand=!!b.inHands;
     const scan=opt.reading;
-    const rule=scan?'Recepção · '+scan.kind+' · chegada em '+scan.seconds.toFixed(2)+' s · espaço previsto '+scan.space.toFixed(1)+' m':
+    const rule=scan?'Recepção · '+scan.kind+' · chegada em '+scan.seconds.toFixed(2)+' s · espaço previsto '+scan.space.toFixed(1)+' m'+
+        (opt.keeperReason?' · '+opt.keeperReason:''):
         'Escolha entre os alvos da reposição.';
     recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe ${short(opt.receiver.p)} como alvo`,b,{actorId:q.p.id,targetId:opt.receiver.p.id,trace:probabilityTrace(ws[idx]/candidateTotal*100,[]),outcome:'alvo escolhido',rule,defenderIds:scan?.marker?[scan.marker]:[]},candidateRoll*100,candidates.map((v,i)=>({label:v.receiver.p.name,weight:ws[i],pct:ws[i]/candidateTotal*100})));
     const skillKey = q.slot.macroHint === 'GOL' ? 'jogoComPes' : opt.cross ? 'cruzamento' : 'passe';
@@ -2393,7 +2404,7 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     if (opt.goalKick || restartKind==='throw' || kick) {
         const name=opt.goalKick?goalKickLabel[opt.goalKick]:restartKind==='throw'?'Lateral':opt.cross?'Falta cruzada':'Falta curta';
         s.phaseLabel=name+' · '+short(q.p)+' → '+short(opt.receiver.p);
-        recordAudit(s,z,q.a.side,'restart',s.phaseLabel,b,{actorId:q.p.id,targetId:opt.receiver.p.id,outcome:name});
+        recordAudit(s,z,q.a.side,'restart',s.phaseLabel,b,{actorId:q.p.id,targetId:opt.receiver.p.id,outcome:name,rule:opt.keeperReason});
     }
     if (routine) recordAudit(s, z, q.a.side, 'restart', s.phaseLabel, b, { actorId: q.p.id, targetId: opt.receiver.p.id, outcome: routine });
 }

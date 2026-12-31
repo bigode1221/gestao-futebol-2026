@@ -1,3 +1,4 @@
+import {updateDefaultCoachPlan} from './coachTactics';
 import {desk} from './press/model';
 import {migrateAttendance} from './press/attendance';
 import {schedulePress} from './press/session';
@@ -115,6 +116,7 @@ export function migrateSave(raw: GameSave): GameSave {
       club.savedTactics = [structuredClone(club.tactic)];
       club.activeTacticIndex = 0;
     }
+    if(club.id!==save.userClubId)updateDefaultCoachPlan(club);
     for (const p of club.players) {
       // Only recover origins explicitly encoded in the initial roster or a promotion.
       if(!p.academyClubId&&p.promotedAtClub)p.academyClubId=p.promotedAtClub;

@@ -144,7 +144,7 @@ export function createDefaultTactic(formation: FormationId, players: Player[], n
     inTransition: {
       whenBallLost: 'contra_pressao',
       whenBallWon: 'contra_ataque',
-      gkDistribution: 'curto_zagueiros',
+      gkDistribution: 'adaptativa',
     },
     outOfPossession: {
       defensiveLine: 'media',

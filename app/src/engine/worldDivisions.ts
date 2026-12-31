@@ -1,3 +1,4 @@
+import {updateDefaultCoachPlan} from './coachTactics';
 import type { Club, CommunityPackData, FormationId, GameSave, ManagerProfile, StandingRow } from './types';
 import {
   buildClubFromSeed,
@@ -187,6 +188,7 @@ export function hydrateWorldClub(wc: WorldClub, seedIndex: number, year: number)
         p.stats = { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 };
       }
     }
+    updateDefaultCoachPlan(restored);
     calibrateClubWagesOnRollover(restored, wc.division);
     return restored;
   }

@@ -1,3 +1,4 @@
+import {applyCoachStyle} from './coachTactics';
 import {tradition} from './tradition';
 import {resolveOnPitchCaptain} from './mentoring';
 import type {LiveMatchState} from './matchEngine';
@@ -679,7 +680,8 @@ export function transitionManagerToClub(
         name: oldAssistant.name,
         nationality: 'Brasil',
         stars: oldAssistant.stars,
-        style: 'Equilibrado',
+        style: oldAssistant.specialty==='Defesa'?'Retranca Organizada':oldAssistant.specialty==='Transição'?'Contra-Ataque':
+          oldAssistant.specialty==='Ataque'?'Gegenpress':'Equilibrado',
         preferredFormation: oldClub.tactic.formation,
         adaptability: oldAssistant.stars * 4,
         avatar: oldAssistant.avatar,
@@ -694,14 +696,18 @@ export function transitionManagerToClub(
         directness:oldClub.tactic.inPossession.passingDirectness,
       });
     } else {
-      const repNames = ['Eduardo Baptista', 'Rodrigo Santana', 'Cláudio Tencati', 'Thiago Carpini', 'Fábio Carille', 'Jair Ventura'];
-      const chosenName = repNames[hashSeed(oldClub.id + next.seasonYear) % repNames.length];
+      const candidates = [
+        ['Eduardo Baptista','Posse de Bola'], ['Rodrigo Santana','Equilibrado'],
+        ['Cláudio Tencati','Contra-Ataque'], ['Thiago Carpini','Gegenpress'],
+        ['Fábio Carille','Retranca Organizada'], ['Jair Ventura','Contra-Ataque']
+      ] as const;
+      const [chosenName,style]=candidates[hashSeed(oldClub.id + next.seasonYear) % candidates.length];
       oldClub.manager = {
         id: `mgr-repl-${oldClub.id}-${next.seasonYear}`,
         name: chosenName,
         nationality: 'Brasil',
         stars: Math.max(2, Math.min(4, Math.round(oldClub.reputation / 22))) as 2 | 3 | 4,
-        style: 'Equilibrado',
+        style,
         preferredFormation: oldClub.tactic.formation,
         adaptability: 12,
         avatar: createAvatarConfigFromDNA(normalizeAvatarConfig({
@@ -711,6 +717,9 @@ export function transitionManagerToClub(
       };
     }
 
+    // O sucessor organiza o próprio time e preserva as variações salvas.
+    oldClub.tactic=structuredClone(oldClub.tactic);
+    applyCoachStyle(oldClub.tactic,oldClub.manager.style,oldClub.players);
     if (options?.bringAssistant) {
       assistantFeeM = Number((oldAssistant.stars * 0.6).toFixed(2));
       if (availableCash(next, newClub) >= assistantFeeM) {

@@ -1,3 +1,4 @@
+import {applyCoachStyle} from './coachTactics';
 import {schedulePress,expireSessions} from './press/session'
 import {evaluateWorkAtGates,matchNews,updateSources} from './press/events'
 import {afterClubGame,clearIssue,planStaff,planRivals,worldEdition,closeYear} from './clubLife';
@@ -281,6 +282,10 @@ export function createNewGameSave(params: {
   const clubs = enforceAntiCloneAcrossClubs(rawClubs, userClubSeed.id, avatar);
   const userClub = clubs.find((c) => c.id === userClubSeed.id) ?? clubs[0];
 
+  // O técnico humano começa com liberdade de distribuição. Não herdar a
+  // pressão ou a ligação direta do treinador substituído na criação do jogo.
+  applyCoachStyle(userClub.tactic,'Equilibrado',userClub.players);
+  if(userClub.savedTactics?.[0])userClub.savedTactics[0]=userClub.tactic;
   userClub.manager = {
     id: 'mgr-user',
     name: params.managerName.trim() || 'Mister',
