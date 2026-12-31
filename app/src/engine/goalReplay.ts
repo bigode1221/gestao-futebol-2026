@@ -1,6 +1,6 @@
 import type { LiveMatchState, MatchMicroStep } from './matchEngine';
 import type { MatchEvent } from './types';
-export type FinishType='chute colocado'|'cabeça'|'voleio'|'pênalti'|'falta direta'|'bomba de fora'|'toque na saída'|'chute na área'|'chute de fora';
+export type FinishType='gol contra'|'gol olímpico'|'cruzamento direto'|'desvio'|'chute colocado'|'cabeça'|'voleio'|'pênalti'|'falta direta'|'bomba de fora'|'toque na saída'|'chute na área'|'chute de fora';
 export function classifyFinish(p:{penalty:boolean;directFreeKick:boolean;airHeight?:number;distance:number;crossingY:number;keeperAdvanced:boolean}):FinishType{
  if(p.penalty)return 'pênalti';if(p.directFreeKick)return 'falta direta';if((p.airHeight??0)>=1.3)return 'cabeça';if((p.airHeight??0)>=.4)return 'voleio';
  if(p.distance<=9&&p.keeperAdvanced)return 'toque na saída';if(p.distance>=22)return 'bomba de fora';if(Math.abs(p.crossingY-34)>=1.5)return 'chute colocado';return p.distance<=17?'chute na área':'chute de fora';
@@ -8,7 +8,7 @@ export function classifyFinish(p:{penalty:boolean;directFreeKick:boolean;airHeig
 export const REPLAY_FRAME_MS=250; // STEP=.25 s no motor espacial; 40 intervalos = 10 segundos ativos.
 export const REPLAY_MAX_FRAMES=41;
 export interface GoalReplay {
- action?:string;indicator?:'loss'|'shot'|'switch';
+ action?:string;indicator?:'loss'|'shot'|'switch'|'trap';extra?:number;
  id:string;eventIndex:number;minute:number;teamSide:'home'|'away';scorerId?:string;scorerName:string;assisterId?:string;assisterName?:string;finishType?:FinishType;scoreAfter:{home:number;away:number};frames:MatchMicroStep[];
 }
 export const validGoals=(events:readonly MatchEvent[])=>events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado');
@@ -28,20 +28,20 @@ export class GoalReplayArchive {
   // O primeiro frame do minuto duplica o fim do anterior; conserva apenas no início/intervalo.
   if(match.minute===46){this.ring=[];this.cursor=0;this.size=0;}
   const people=new Map([...match.homePlayers,...match.awayPlayers].map(p=>[p.id,p.name]));
-  const marks=(match.marks??[]).filter(x=>x.minute===match.minute&&x.frame>0);
+  const marks=(match.marks??[]).filter(x=>(x.elapsed??x.minute)===(match.clock?.elapsed??match.minute)&&x.frame>0);
   for(let i=0;i<frames.length;i++){
    const f=frames[i];if(i!==0||this.size===0)this.push(f);
-   for(const x of marks)if(this.size>=3&&i===Math.min(frames.length-1,x.frame+(x.kind==='shot'?6:3))){
-     this.tactical.push({id:'m'+x.minute+'-'+x.frame,eventIndex:-1,minute:x.minute,teamSide:x.side,
+   for(const x of marks)if(this.size>=3&&i===Math.min(frames.length-1,x.frame+(x.kind==='trap'?12:x.kind==='shot'?6:3))){
+     this.tactical.push({id:'m'+(x.elapsed??x.minute)+'-'+x.frame,eventIndex:-1,minute:x.minute,extra:match.clock?.extra,teamSide:x.side,
        indicator:x.kind,scorerName:people.get(x.player)??'',scoreAfter:{home:f.homeGoals??0,away:f.awayGoals??0},
-       frames:this.snapshot(),action:{loss:'Perda na saída',shot:'Finalização',switch:'Inversão livre'}[x.kind]});
+       frames:this.snapshot(),action:{loss:'Perda na saída',shot:'Finalização',switch:'Inversão livre',trap:'Pressão na saída'}[x.kind]});
    }
    const until=Math.min(f.eventCount??this.seenEvents,match.events.length);
    for(let j=this.seenEvents;j<until;j++){
     const e=match.events[j];
     if(this.size>=3&&e.teamId&&['chance','save','duel'].includes(e.type)&&!this.analysis.some(x=>x.minute===e.minute)){
       const side=e.teamId===match.homeClubId?'home':'away';
-      this.analysis.push({id:'action'+j,eventIndex:j,minute:e.minute,teamSide:side,
+      this.analysis.push({id:'action'+j,eventIndex:j,minute:e.minute,extra:e.extra,teamSide:side,
         scorerName:people.get(e.playerId??'')??(side==='home'?match.homeShort:match.awayShort),
         scoreAfter:{home:f.homeGoals??0,away:f.awayGoals??0},frames:this.snapshot(),
         action:e.type==='chance'?'Chance criada':e.type==='save'?'Defesa':'Disputa de bola'});
@@ -49,7 +49,7 @@ export class GoalReplayArchive {
     }
     if(e.type!=='goal'||e.varOutcome==='anulado')continue;
     const side=e.teamId===match.homeClubId?'home':e.teamId===match.awayClubId?'away':null;if(!side)continue;
-    this.goals.push({id:`${match.fixtureId}:${j}`,eventIndex:j,minute:e.minute,teamSide:side,scorerId:e.playerId,scorerName:people.get(e.playerId??'')??'Autor não registrado',assisterId:e.assistPlayerId,assisterName:people.get(e.assistPlayerId??''),finishType:e.finishType,scoreAfter:e.scoreAfter??{home:f.homeGoals??match.homeGoals,away:f.awayGoals??match.awayGoals},frames:this.snapshot()});
+    this.goals.push({id:`${match.fixtureId}:${j}`,eventIndex:j,minute:e.minute,extra:e.extra,teamSide:side,scorerId:e.playerId,scorerName:e.ownGoalBy?(people.get(e.ownGoalBy)??'Gol')+' (contra)':people.get(e.playerId??'')??'Autor não registrado',assisterId:e.assistPlayerId,assisterName:people.get(e.assistPlayerId??''),finishType:e.finishType,scoreAfter:e.scoreAfter??{home:f.homeGoals??match.homeGoals,away:f.awayGoals??match.awayGoals},frames:this.snapshot()});
    }
    this.seenEvents=Math.max(this.seenEvents,until);
   }

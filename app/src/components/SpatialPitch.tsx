@@ -31,11 +31,14 @@ export function SpatialPitch(props: Props) {
         const el = canvas.current;
         if (!el)
             return;
-        const ctx = el.getContext('2d');
+        const ctx = el.getContext('2d',{alpha:false});
         if (!ctx)
             return;
         let W = 0, H = 0, dpr = 1, revision = 0, lastRevision = -1, lastProps: Props | null = null, lastCursor = -1, lastFrames: MatchMicroStep[] | undefined;
-        const resize = () => { const r = el.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(2, window.devicePixelRatio || 1); el.width = Math.max(1, Math.round(W * dpr)); el.height = Math.max(1, Math.round(H * dpr)); revision++; };
+        // Reutiliza a pintura estática até mudar a câmera, o tamanho ou a torcida.
+        const turf=document.createElement('canvas');
+        let cacheKey='',cap=2,previousFrame=0,slow=0;
+        const resize = () => { const r = el.getBoundingClientRect(); W = r.width; H = r.height; dpr = Math.min(cap, window.devicePixelRatio || 1); el.width = Math.max(1, Math.round(W * dpr)); el.height = Math.max(1, Math.round(H * dpr)); revision++; };
         const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
         observer?.observe(el);
         window.addEventListener('resize', resize);
@@ -47,6 +50,13 @@ export function SpatialPitch(props: Props) {
                 raf = requestAnimationFrame(draw);
                 return;
             }
+            const now=performance.now(), dt=now-previousFrame;
+            previousFrame=now;
+            if(dt>42&&dt<400)slow++;else slow=Math.max(0,slow-1);
+            if(slow>=6&&dpr>1.25){
+                cap=1.25;
+                resize();
+            }
             lastProps = latest.current;
             lastRevision = revision;
             lastCursor = p?.cursor ?? -1;
@@ -54,7 +64,6 @@ export function SpatialPitch(props: Props) {
             const a = p?.frames[Math.min(p.frames.length - 1, Math.floor(p.cursor))], b = p?.frames[Math.min(p.frames.length - 1, Math.floor(p.cursor) + 1)] ?? a;
             const f = p ? Math.min(1, p.cursor - Math.floor(p.cursor)) : 0;
             ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-            ctx.clearRect(0, 0, W, H);
             if (W < 5 || H < 5) {
                 raf = requestAnimationFrame(draw);
                 return;
@@ -75,57 +84,71 @@ export function SpatialPitch(props: Props) {
                 ctx.closePath();
             };
             const quad = (x: number, y: number, w: number, h: number) => polygon([[x,y],[x+w,y],[x+w,y+h],[x,y+h]]);
-            const grass = ctx.createLinearGradient(0, 0, 0, H);
-            grass.addColorStop(0, perspective ? '#121d2a' : '#173b31');
-            grass.addColorStop(1, perspective ? '#20343e' : '#1c4437');
-            ctx.fillStyle = grass;
-            ctx.fillRect(0, 0, W, H);
-            if (perspective) {
-                for (let row = 0; row < 4; row++) {
-                    for (let i = 0; i < 64; i++) {
-                        const density = (match.matchConditions?.occupancy ?? 70) / 100;
-                        if ((i * 29 + row * 13) % 97 / 97 > density) continue;
-                        ctx.fillStyle = (i + row * 9) % 5 === 0 ? '#c8b970' : (i + row) % 3 === 0 ? '#658b9d' : '#42596e';
-                        ctx.fillRect(W / 2 - fieldW * .34 + i * fieldW * .68 / 64, 3 + row * 4, 3.2, 2.1);
+            const key=[revision,camera,match.matchConditions?.occupancy].join('/');
+            if(cacheKey!==key){
+                const grass = ctx.createLinearGradient(0, 0, 0, H);
+                grass.addColorStop(0, perspective ? '#121d2a' : '#173b31');
+                grass.addColorStop(1, perspective ? '#20343e' : '#1c4437');
+                ctx.fillStyle = grass;
+                ctx.fillRect(0, 0, W, H);
+                if (perspective) {
+                    for (let row = 0; row < 4; row++) {
+                        for (let i = 0; i < 64; i++) {
+                            const density = (match.matchConditions?.occupancy ?? 70) / 100;
+                            if ((i * 29 + row * 13) % 97 / 97 > density) continue;
+                            ctx.fillStyle = (i + row * 9) % 5 === 0 ? '#c8b970' : (i + row) % 3 === 0 ? '#658b9d' : '#42596e';
+                            ctx.fillRect(W / 2 - fieldW * .34 + i * fieldW * .68 / 64, 3 + row * 4, 3.2, 2.1);
+                        }
                     }
                 }
-            }
-            for (let i = 0; i < 12; i++) {
-                ctx.fillStyle = i % 2 ? '#286a46' : '#317a51';
-                quad(i * 100 / 12, 0, 100 / 12, 100);
-                ctx.fill();
-            }
-            ctx.strokeStyle = 'rgba(225,252,235,.75)';
-            ctx.lineWidth = 1;
-            const mark = (x: number, y: number, w: number, h: number) => { quad(x, y, w, h); ctx.stroke(); };
-            mark(0, 0, 100, 100);
-            mark(0, 20.35, 15.71, 59.3);
-            mark(84.29, 20.35, 15.71, 59.3);
-            mark(0, 36.53, 5.24, 26.94);
-            mark(94.76, 36.53, 5.24, 26.94);
-            mark(-1.5, 44.62, 1.5, 10.76);
-            mark(100, 44.62, 1.5, 10.76);
-            ctx.beginPath();
-            ctx.moveTo(X(50, 0), Y(0));
-            ctx.lineTo(X(50, 100), Y(100));
-            ctx.stroke();
-            polygon(Array.from({ length: 36 }, (_, i) => {
-                const angle = i * Math.PI / 18;
-                return [50 + Math.cos(angle) * 8.71, 50 + Math.sin(angle) * 13.46];
-            }));
-            ctx.stroke();
-            if (perspective) {
-                for (const gx of [0, 100]) {
-                    const baseX = X(gx, 44.62), tipX = X(gx, 55.38);
-                    ctx.strokeStyle = '#e2e8f0';
-                    ctx.beginPath();
-                    ctx.moveTo(baseX, Y(44.62));
-                    ctx.lineTo(baseX, Y(44.62) - 10);
-                    ctx.lineTo(tipX, Y(55.38) - 10);
-                    ctx.lineTo(tipX, Y(55.38));
-                    ctx.stroke();
+                for (let i = 0; i < 12; i++) {
+                    ctx.fillStyle = i % 2 ? '#286a46' : '#317a51';
+                    quad(i * 100 / 12, 0, 100 / 12, 100);
+                    ctx.fill();
                 }
+                ctx.strokeStyle = 'rgba(225,252,235,.75)';
+                ctx.lineWidth = 1;
+                const mark = (x: number, y: number, w: number, h: number) => { quad(x, y, w, h); ctx.stroke(); };
+                mark(0, 0, 100, 100);
+                mark(0, 20.35, 15.71, 59.3);
+                mark(84.29, 20.35, 15.71, 59.3);
+                mark(0, 36.53, 5.24, 26.94);
+                mark(94.76, 36.53, 5.24, 26.94);
+                mark(-1.5, 44.62, 1.5, 10.76);
+                mark(100, 44.62, 1.5, 10.76);
+                ctx.beginPath();
+                ctx.moveTo(X(50, 0), Y(0));
+                ctx.lineTo(X(50, 100), Y(100));
+                ctx.stroke();
+                polygon(Array.from({ length: 36 }, (_, i) => {
+                    const angle = i * Math.PI / 18;
+                    return [50 + Math.cos(angle) * 8.71, 50 + Math.sin(angle) * 13.46];
+                }));
+                ctx.stroke();
+                if (perspective) {
+                    for (const gx of [0, 100]) {
+                        const baseX = X(gx, 44.62), tipX = X(gx, 55.38);
+                        ctx.strokeStyle = '#e2e8f0';
+                        ctx.beginPath();
+                        ctx.moveTo(baseX, Y(44.62));
+                        ctx.lineTo(baseX, Y(44.62) - 10);
+                        ctx.lineTo(tipX, Y(55.38) - 10);
+                        ctx.lineTo(tipX, Y(55.38));
+                        ctx.stroke();
+                    }
+                }
+                turf.width=el.width;turf.height=el.height;
+                const copy=turf.getContext('2d',{alpha:false});
+                if(copy){
+                    copy.drawImage(el,0,0);
+                    cacheKey=key;
+                }
+            }else{
+                ctx.setTransform(1,0,0,1,0,0);
+                ctx.drawImage(turf,0,0);
+                ctx.setTransform(dpr,0,0,dpr,0,0);
             }
+            ctx.lineWidth=1;
             const dotList = a?.dots ?? match.dots;
             const byId = new Map((b?.dots ?? dotList).map(v => [v.playerId, v]));
             const pos = dotList.map(v => { const next = byId.get(v.playerId); return { ...v, x: next ? mix(v.x, next.x, f) : v.x, y: next ? mix(v.y, next.y, f) : v.y }; });

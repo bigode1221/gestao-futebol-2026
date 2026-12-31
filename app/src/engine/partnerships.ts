@@ -50,7 +50,9 @@ export function nearbyPairs(tactic:TeamTactic, excluded:readonly string[] = []) 
 
 // Capture membership before a segment. Its length and score are settled at the
 // next edit, sending-off or minute boundary, including when rendering is skipped.
+import {openSegment} from './matchClock';
 export function startPairPeriod(s:LiveMatchState) {
+  const finishSegment=openSegment(s);
   const home=s.homeGoals, away=s.awayGoals;
   const records=s.partnerships ??= {home:{},away:{}};
   const active:Stint[][]=[];
@@ -74,6 +76,7 @@ export function startPairPeriod(s:LiveMatchState) {
     }));
   }
   return (minutes:number)=>{
+    finishSegment(minutes);
     const goals=[s.homeGoals-home,s.awayGoals-away];
     active.forEach((team,index)=>{
       for(const row of team) {

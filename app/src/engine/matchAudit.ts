@@ -6,7 +6,7 @@ export type AuditKind = 'pass'|'cross'|'dribble'|'duel'|'tackle'|'interception'|
 export type AuditModifier = { label: string; deltaPct: number };
 export type ProbabilityTrace = { basePct: number; modifiers: AuditModifier[]; finalPct: number };
 export type MatchAuditEntry = {
-  id: number; minute: number; second: number; teamSide: 'home'|'away'; kind: AuditKind;
+  id: number; minute: number; official?:number; extra?:number; second: number; teamSide: 'home'|'away'; kind: AuditKind;
   actorId?: string; actorName?: string; targetId?: string; targetName?: string; defenders: {id:string;name:string}[];
   zone: string; basePct: number|null; modifiers: AuditModifier[]; finalPct: number|null; roll: number|null;
   actionTable?: {label:string;weight:number;pct:number}[]; actionRoll?: number; outcome: string; summary: string;
@@ -46,4 +46,4 @@ export async function listMatchAudits(saveId:string):Promise<MatchAuditArchive[]
   req.onsuccess=()=>resolve((req.result as MatchAuditArchive[]).sort((a,b)=>b.archivedAt-a.archivedAt));req.onerror=()=>reject(req.error);tx.onabort=()=>reject(tx.error);
 });}finally{db.close();}}
 export async function deleteMatchAudits(saveId:string):Promise<void>{const db=await openDB();try{await new Promise<void>((resolve,reject)=>{const tx=db.transaction(STORE,'readwrite'),req=tx.objectStore(STORE).index('saveId').getAllKeys(saveId);req.onsuccess=()=>{for(const key of req.result)tx.objectStore(STORE).delete(key);};tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});}finally{db.close();}}
-export function auditText(entries:MatchAuditEntry[]):string{return entries.map(e=>`${String(e.minute).padStart(2,'0')}:${String(e.second).padStart(2,'0')} | ${e.teamSide==='home'?'Mandante':'Visitante'} | ${e.summary} | ${e.basePct===null?'Sem sorteio':`Base ${e.basePct.toFixed(2)}% ${e.modifiers.map(m=>`${m.label} ${m.deltaPct>=0?'+':''}${m.deltaPct.toFixed(2)} p.p.`).join('; ')} → ${e.finalPct?.toFixed(2)}% | dado ${e.roll??'—'}`} | ${e.outcome}${e.rule?' | '+e.rule:''}`).join('\n');}
+export function auditText(entries:MatchAuditEntry[]):string{return entries.map(e=>`${String(e.official??e.minute).padStart(2,'0')+(e.extra?'+'+e.extra:'')}:${String(e.second).padStart(2,'0')} | ${e.teamSide==='home'?'Mandante':'Visitante'} | ${e.summary} | ${e.basePct===null?'Sem sorteio':`Base ${e.basePct.toFixed(2)}% ${e.modifiers.map(m=>`${m.label} ${m.deltaPct>=0?'+':''}${m.deltaPct.toFixed(2)} p.p.`).join('; ')} → ${e.finalPct?.toFixed(2)}% | dado ${e.roll??'—'}`} | ${e.outcome}${e.rule?' | '+e.rule:''}`).join('\n');}

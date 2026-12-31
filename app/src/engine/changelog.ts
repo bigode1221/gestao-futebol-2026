@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.40.0',date:'2026-12-30',title:'O jogo visto do banco',changes:[
+    'A velocidade Técnico abre tempo para ler uma saída pressionada, uma chance na área e um fim de jogo apertado. Você pode mudar o ritmo no rodapé.',
+    'Escolha a tarefa de cada jogador na prancheta. O auxiliar acompanha perdas e escapes quando o rival fecha um lado da saída.',
+    'O rival estuda jogos anteriores e pode ter visto o treino. Uma mudança particular de plano pode surpreendê-lo.',
+    'As trocas aguardam a parada e podem ser agrupadas. O relógio inclui acréscimos e o relatório considera os períodos em campo.'
+  ]},
   {version:'0.39.0',date:'2026-12-28',title:'A cadeira vazia',changes:[
     'Faltar a uma coletiva oficial sem delegar aumenta a pressão. Torcida e diretoria podem cobrar explicações e o presidente pode convocar uma reunião de emergência. Cada partida gera no máximo uma cobrança por ausência.',
     'A agenda mostra quais entrevistas são opcionais e avisa antes de deixar vencer um compromisso. Use Delegar para enviar o auxiliar. Conclua as coletivas para recuperar a confiança da imprensa.',

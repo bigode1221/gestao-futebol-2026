@@ -1,5 +1,6 @@
 import type { Fixture, GameSave } from './types';
-import { deflateSync, strToU8 } from 'fflate';
+import {encodeCareer} from './careerCodec';
+import { strToU8 } from 'fflate';
 
 export interface SaveFootprint {
   rawBytes: number;
@@ -80,7 +81,7 @@ export function compactSaveForStorage(save: GameSave): void {
 
 // O teste de tamanho e o arquivo gravado devem sempre usar a mesma compressão.
 export function compressCareer(bytes: Uint8Array) {
-  return deflateSync(bytes, { level: 4 });
+  return encodeCareer(JSON.parse(new TextDecoder().decode(bytes)));
 }
 
 export function measureSaveFootprint(save: GameSave): SaveFootprint {

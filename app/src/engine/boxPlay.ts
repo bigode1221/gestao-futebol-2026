@@ -118,3 +118,36 @@ export function interventionPose(current: Intervention | undefined, next: Interv
   if (!t) return;
   return { ...action, strength:t*t*(3-2*t) };
 }
+
+// Primeiro contato do chute com a zona alcançada pelo defensor. No ponto
+// mais próximo da trajetória, a normal já seria perpendicular à velocidade.
+export function blockContact(from:Point,to:Point,body:Point,velocity:Point,radius:number){
+  const dx=to.x-from.x,dy=to.y-from.y;
+  const ox=from.x-body.x,oy=from.y-body.y;
+  const length2=dx*dx+dy*dy,proj=ox*dx+oy*dy;
+  const det=proj*proj-length2*(ox*ox+oy*oy-radius*radius);
+  const t=length2>1e-9?clamp((-proj-Math.sqrt(Math.max(0,det)))/length2,0,1):0;
+  const x=from.x+dx*t,y=from.y+dy*t;
+  const nx=x-body.x,ny=y-body.y,len=Math.hypot(nx,ny);
+  const speed=Math.hypot(velocity.x,velocity.y)||1;
+  const ux=len>.03?nx/len:-velocity.x/speed,uy=len>.03?ny/len:-velocity.y/speed;
+  const impact=Math.min(0,velocity.x*ux+velocity.y*uy);
+  return {x,y,vx:(velocity.x-1.55*impact*ux)*.58,vy:(velocity.y-1.55*impact*uy)*.58};
+}
+
+// Afastar de primeira exige menos controle que dominar. Um contato perto
+// do corpo permite cortar para fora da área mesmo recuando devagar.
+// A margem vem do teste de antecipação já feito para esta interceptação.
+export function canSteerClearance(forwardSpeed:number,gap:number,margin:number){
+  const room=1.08-Math.max(0,-forwardSpeed)*.08;
+  return forwardSpeed>=-2.3 && gap<room && margin>=-12;
+}
+
+// Custo em pontos percentuais da batida sem apoio. Chutes preparados em
+// equilíbrio mantêm a precisão. O bloqueio continua dependente da trajetória.
+export function strikeInstability(speed:number,space:number,balance:number,firstTime:boolean){
+  const running=clamp((speed-1.8)*1.6,0,8);
+  const closing=clamp((3.4-space)*2.9,0,8);
+  const adjustment=clamp(1-(balance-12)*.035,.72,1.32);
+  return Math.min(15,(running+closing+(firstTime?3:0))*adjustment);
+}

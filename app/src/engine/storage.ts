@@ -25,15 +25,17 @@ import { createInitialWorldState } from './worldDivisions';
 import { compactSaveForStorage, compressCareer } from './performance';
 import type { CommunityPackData, GameSave } from './types';
 
+import {decodeCareer} from './careerCodec';
 import { inflateSync, strFromU8, strToU8 } from 'fflate';
 function encode(save:GameSave){
   compactSaveForStorage(save);
   const bytes=compressCareer(strToU8(JSON.stringify(save)));
   let data='';
   for(let i=0;i<bytes.length;i+=16384)data+=String.fromCharCode(...bytes.subarray(i,i+16384));
-  return 'z:'+btoa(data);
+  return 'c:'+btoa(data);
 }
 function decode(raw:string):GameSave{
+  if(raw.startsWith('c:'))return decodeCareer(Uint8Array.from(atob(raw.slice(2)),c=>c.charCodeAt(0)));
   return JSON.parse(raw.startsWith('z:')?strFromU8(inflateSync(Uint8Array.from(atob(raw.slice(2)),c=>c.charCodeAt(0)))):raw);
 }
 const LEGACY_KEY='gestao_futebol_save_v1';

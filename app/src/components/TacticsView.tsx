@@ -1,3 +1,4 @@
+import {resolveOnPitchCaptain} from '../engine/mentoring';
 import { Link2 } from 'lucide-react';
 import { describePair, nearbyPairs } from '../engine/partnerships';
 import { PartnershipInfo, PartnershipLines, pairId } from './Partnerships';
@@ -17,7 +18,7 @@ import {
   getPhaseSlotCoords,
   swapLineupSlots,
 } from '../engine/formations';
-import { calculateRoleAffinity, footLabel, positionLabel, roleReason, getMacroColor, ROLE_LIST, ROLES } from '../engine/roles';
+import { roleReport, calculateRoleAffinity, footLabel, positionLabel, roleReason, getMacroColor, ROLE_LIST, ROLES } from '../engine/roles';
 import type { Club, FormationId, IndividualInstruction, Mentality, Player, RoleId, TeamTactic } from '../engine/types';
 
 interface TacticsViewProps {
@@ -30,6 +31,7 @@ interface TacticsViewProps {
   onLineupPreset?: LineupPresetHandler;
   ratings?: RatingSnapshot;
   live?: boolean;
+  livePlanStatus?: string;
   liveBench?: Player[];
   liveSentOffIds?: ReadonlySet<string>;
   liveSentOffPlayers?: Player[];
@@ -70,6 +72,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
   onLineupPreset,
   ratings,
   live = false,
+  livePlanStatus,
   liveBench = [],
   liveSentOffIds,
   liveSentOffPlayers = [],
@@ -195,6 +198,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
     onUpdateTactic({ ...tactic, slots: nextSlots });
   };
 
+  const profile=selectedPlayer&&roleReport(selectedPlayer,selectedSlot.roleId,selectedSlot.x);
   const handleChangeIndividual = (individualInstruction: IndividualInstruction) => {
     const nextSlots = tactic.slots.map((s, idx) =>
       idx === selectedSlotIdx ? { ...s, individualInstruction } : s
@@ -241,6 +245,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
           ))}
         </select>
         <select
+          aria-label="Mentalidade da equipe"
           value={tactic.mentality}
           onChange={(e) => onUpdateTactic({ ...tactic, mentality: e.target.value as Mentality })}
           className="bg-[#090D16] border border-slate-700 rounded px-1.5 py-1 text-[11px] font-bold text-slate-100"
@@ -256,8 +261,8 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
       <div className="flex items-center gap-2 text-[10px] shrink-0">
         <div className="w-16">
           <div className="flex justify-between text-slate-400">
-            <span>Fam</span>
-            <span className="text-emerald-400 font-bold">{tactic.familiarity}%</span>
+            <abbr title="Familiaridade tática">Fam</abbr>
+            <span className="text-emerald-400 font-bold">{Math.round(tactic.familiarity)}%</span>
           </div>
           <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mt-0.5">
             <div className="h-full bg-emerald-400" style={{ width: `${tactic.familiarity}%` }} />
@@ -265,7 +270,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
         </div>
         <div className="w-16">
           <div className="flex justify-between text-slate-400">
-            <span>Int</span>
+            <abbr title="Intensidade">Int</abbr>
             <span className={intensity > 75 ? 'text-rose-400 font-bold' : 'text-amber-300 font-bold'}>
               {intensity}%
             </span>
@@ -522,13 +527,23 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
             {selectedPlayer && <div className="mt-1 text-[10px] leading-snug" data-role-preview>
               <div className="text-slate-300">{footLabel(selectedPlayer)}</div>
               <div className="font-bold text-emerald-300">{ROLES[selectedSlot.roleId].name}</div>
+              {profile&&<div className="text-slate-200">Geral {profile.overall} · Atributos da função {profile.ability} · Prontidão {profile.readiness}% · Experiência {profile.experience}%</div>}
               <div className="text-slate-300">{roleReason(selectedPlayer, selectedSlot.roleId, selectedSlot.x)}</div>
             </div>}
+            {selectedSlot.macroHint!=='GOL'&&<label className="flex items-center gap-2 text-xs mt-2">Tarefa
+              <select className="rounded bg-slate-900 text-white p-1 flex-1" value={selectedSlot.duty??''} onChange={e=>{
+                const duty=e.target.value as 'defender'|'apoiar'|'atacar'|'';
+                onUpdateTactic({...tactic,slots:tactic.slots.map((s,i)=>i===selectedSlotIdx?{...s,duty:duty||undefined}:s)});
+              }}>
+              <option value="">Da função</option><option value="defender">Defender</option>
+              <option value="apoiar">Apoiar</option><option value="atacar">Atacar</option>
+              </select></label>}
             {/* Instrução Individual (Prancheta v2) */}
             {selectedSlot.macroHint !== 'GOL' && (
               <div className="mt-2 pb-2 border-b border-slate-800/80 flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase text-amber-300 shrink-0">Instrução:</span>
                 <select
+                  aria-label={'Instrução individual de '+(selectedPlayer?.name??selectedSlot.label)}
                   value={selectedSlot.individualInstruction ?? 'padrao'}
                   onChange={(e) => handleChangeIndividual(e.target.value as IndividualInstruction)}
                   className="flex-1 bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-[10.5px] font-bold text-slate-100"
@@ -913,6 +928,9 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                 Sobrep. Dir.
               </button>
             </div>
+            {ip.underlap&&(ip.overlapLeft||ip.overlapRight)&&<p className="text-[11px] leading-snug text-amber-200">
+              A sobreposição por fora tem prioridade {ip.overlapLeft&&ip.overlapRight?'nos dois lados':ip.overlapLeft?'pela esquerda':'pela direita'}.
+            </p>}
           </div>
 
           {/* Coluna 3: Último Terço, Finta e Liberdade Criativa */}
@@ -1198,7 +1216,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                     onClick={() => updateOutOfPossession({ tackling: val })}
                     className={`py-2.5 px-2 rounded-lg text-[11px] font-bold border cursor-pointer ${
                       oop.tackling === val
-                        ? 'bg-rose-500 text-white border-rose-300'
+                        ? 'bg-rose-700 text-white border-rose-300'
                         : 'bg-[#090D16] text-slate-300 border-slate-800'
                     }`}
                   >
@@ -1215,12 +1233,19 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
     );
   }
 
-  // ABA 5: BOLAS PARADAS & CAPITÃES
+  // Mostrar o responsável em campo inclusive quando o titular já saiu.
   const sp = tactic.setPieces;
+  const onField = tactic.slots.flatMap(slot => {
+    const p = slot.playerId && !sentOffIds.has(slot.playerId) && playerMap.get(slot.playerId);
+    return p ? [p] : [];
+  });
+  const captains = sp.captainOrder ?? [];
+  const captain = resolveOnPitchCaptain(tactic,club.players,[...sentOffIds]);
   return (
     <div className="tactics-screen h-full flex flex-col gap-2.5 overflow-hidden">
       {renderTacticHeader()}
-      <div className="tactics-options flex-1 grid grid-cols-2 gap-3">
+      <div className="tactics-options tactics-dead-ball flex-1 grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="space-y-3">
         <div className="bg-[#111929] border border-slate-800 rounded-xl p-4 space-y-3">
           <div className="text-xs font-extrabold uppercase text-emerald-400">Capitão & Batedores Oficiais</div>
           {[
@@ -1228,31 +1253,43 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
             { label: 'Batedor de Pênaltis', key: 'penaltyTakerId' as const },
             { label: 'Batedor de Faltas', key: 'freeKickTakerId' as const },
             { label: 'Batedor de Escanteios', key: 'cornerTakerId' as const },
-          ].map((item) => (
-            <div key={item.key} className="flex items-center justify-between gap-3">
-              <span className="text-xs text-slate-300 font-semibold">{item.label}</span>
-              <select
-                value={sp[item.key] ?? ''}
-                onChange={(e) => updateSetPieces({ [item.key]: e.target.value })}
-                className="bg-[#090D16] border border-slate-700 rounded px-2.5 py-1.5 text-xs text-white w-56"
+          ].map(({key,label}) => {
+            const preferred = sp[key] ?? '';
+            const available = onField.find(p=>p.id===preferred);
+            const automatic = key==='captainId' ? captain : [...onField].sort((a,b)=>setPieceScore(b,key)-setPieceScore(a,key))[0];
+            const current = available ?? automatic;
+            const options = [...(live ? onField : club.players)].sort((a,b)=>setPieceScore(b,key)-setPieceScore(a,key));
+            const skills = current && setPieceSkills(current,key);
+            return <div key={key} className="grid grid-cols-[2fr_3fr] items-center gap-x-2 gap-y-1">
+              <span className="text-xs text-slate-300 font-semibold">{label}</span>
+              <select aria-label={label}
+                value={options.some(p=>p.id===preferred)?preferred:''}
+                onChange={e=>updateSetPieces({[key]: e.target.value, ...(key==='captainId' && {
+                  captainOrder:captains.filter(id=>id!==e.target.value)
+                })})}
+                className="bg-[#090D16] border border-slate-700 rounded px-2 py-1.5 text-xs text-white"
               >
-                {[...club.players].sort((a,b)=>setPieceScore(b,item.key)-setPieceScore(a,item.key)).map((p) => (
-                  <option key={p.id} value={p.id}>
-                    #{p.shirtNumber ?? '—'} {p.name} · {positionLabel(p)} · {p.age}a · {setPieceSkills(p,item.key).map((v,i)=>i%2===0?`${v} `:`${v} · `).join('')}
-                  </option>
-                ))}
+                <option value="">Automático{automatic?' · '+automatic.name:''}</option>
+                {options.map(p=><option key={p.id} value={p.id}>
+                  #{p.shirtNumber ?? '—'} {p.name} · {positionLabel(p)} · {setPieceSkills(p,key).join(' ')}
+                </option>)}
               </select>
-            </div>
-          ))}
+              {current&&skills&&<div className="col-span-2 text-[11px] text-slate-400">
+                <span className="text-emerald-300">{available?'':'Em campo · '}{current.name}</span>
+                {' · '}{skills[0]} {skills[1]} · {skills[2]} {skills[3]}
+              </div>}
+            </div>;
+          })}
           <div className="border-t border-slate-800 pt-2.5 space-y-2">
             <div className="text-[10px] font-bold uppercase text-sky-400">Ordem da Braçadeira (2º e 3º Capitães)</div>
             {[0, 1].map((idx) => {
-              const currentOrder = sp.captainOrder ?? [];
+              const currentOrder = captains;
               const val = currentOrder[idx] ?? '';
               return (
                 <div key={idx} className="flex items-center justify-between gap-3">
                   <span className="text-[11px] text-slate-400">{idx + 2}º Capitão (assume se o titular sair)</span>
                   <select
+                    aria-label={`${idx + 2}º capitão`}
                     value={val}
                     onChange={(e) => {
                       const nextOrder = [currentOrder[0] ?? '', currentOrder[1] ?? ''];
@@ -1263,7 +1300,7 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
                   >
                     <option value="">Automático (maior liderança)</option>
                     {[...club.players]
-                      .filter(p => p.id !== sp.captainId)
+                      .filter(p => p.id !== sp.captainId && p.id !== currentOrder[1-idx])
                       .sort((a, b) => setPieceScore(b, 'captainId') - setPieceScore(a, 'captainId'))
                       .map((p) => (
                         <option key={p.id} value={p.id}>
@@ -1293,10 +1330,44 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               <option value="2">2 jogadores</option><option value="3">3 jogadores</option>
             </select>
           </label>
+          <p className="text-slate-400">{sp.cornerRoutine==='curto'
+            ? 'Um jogador se aproxima do cobrador. O apoio curto também pode atrair um marcador.'
+            : 'Os atacantes procuram a '+(sp.cornerRoutine==='segunda_trave'?'segunda':'primeira')+' trave. O cobrador ainda pode escolher outro alvo.'}
+            {sp.cornerCover===3?' Dois protegem em profundidade e o terceiro tenta fechar o primeiro passe de saída.':' Dois aguardam atrás na cobrança e seguem o plano normal depois do passe.'}</p>
         </section>
+        </div>
 
         <div className="bg-[#111929] border border-slate-800 rounded-xl p-4 space-y-3">
           <div className="text-xs font-extrabold uppercase text-amber-400">Planos de Jogo Automáticos</div>
+          {livePlanStatus&&<p role="status" className="bg-emerald-950/60 rounded px-3 py-2 text-xs text-emerald-200">{livePlanStatus}</p>}
+          <div className="grid grid-cols-2 gap-3 text-xs text-slate-200">
+            <label>A partir do minuto
+              <select className="block mt-1 p-2 w-full bg-[#090D16] rounded-lg" value={sp.planFrom??75}
+                onChange={e=>updateSetPieces({planFrom:Number(e.target.value)})}>
+                {Array.from({length:90},(_,i)=><option key={i} value={i+1}>{i+1}′</option>)}
+              </select>
+            </label>
+            <label>Placar de referência
+              <select className="block mt-1 p-2 w-full bg-[#090D16] rounded-lg" value={sp.planScore??'agregado'}
+                onChange={e=>updateSetPieces({planScore:e.target.value as typeof sp.planScore})}>
+                <option value="agregado">Agregado se houver</option><option value="jogo">Só esta partida</option>
+              </select>
+            </label>
+            <label>Diferença mínima
+              <select className="block mt-1 p-2 w-full bg-[#090D16] rounded-lg" value={sp.planMargin??1}
+                onChange={e=>updateSetPieces({planMargin:Number(e.target.value) as 1|2|3})}>
+                <option value={1}>1 gol</option><option value={2}>2 gols</option><option value={3}>3 gols</option>
+              </select>
+            </label>
+            <label>Jogadores em campo
+              <select className="block mt-1 p-2 w-full bg-[#090D16] rounded-lg" value={sp.planNumbers??'qualquer'}
+                onChange={e=>updateSetPieces({planNumbers:e.target.value as typeof sp.planNumbers})}>
+                <option value="qualquer">Qualquer situação</option><option value="iguais">Mesmo número</option>
+                <option value="mais">Com mais jogadores</option><option value="menos">Com menos jogadores</option>
+              </select>
+            </label>
+          </div>
+          <p className="text-[11px] text-slate-400">O time volta ao plano base quando as condições deixam de valer.{sp.gamePlanChaseGoal&&sp.chaseDraw?' No empate, a diferença mínima não se aplica.':''}</p>
           {club.players.filter(p=>disciplinary(p,competition).yellow===2).map(p=><label key={p.id} className="block text-xs"><input type="checkbox" checked={tactic.forceYellowIds?.includes(p.id)??false} onChange={e=>onUpdateTactic({...tactic,forceYellowIds:e.target.checked?[...(tactic.forceYellowIds??[]),p.id]:(tactic.forceYellowIds??[]).filter(id=>id!==p.id)})}/> Forçar amarelo: {p.name} (pendurado)</label>)}
           <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#090D16] border border-slate-800 cursor-pointer">
             <input
@@ -1306,9 +1377,9 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               className="mt-0.5 accent-emerald-500"
             />
             <div>
-              <div className="text-xs font-bold text-white">Proteger Vantagem (após 75&apos;)</div>
+              <div className="text-xs font-bold text-white">Proteger vantagem</div>
               <div className="text-[11px] text-slate-400">
-                Aplica postura defensiva e reduz o ritmo quando o time está na frente.
+                Reduz o ritmo, mantém a posse e reagrupa na perda da bola.
               </div>
             </div>
           </label>
@@ -1320,12 +1391,16 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               className="mt-0.5 accent-emerald-500"
             />
             <div>
-              <div className="text-xs font-bold text-white">Buscar o empate em desvantagem (após 75&apos;)</div>
+              <div className="text-xs font-bold text-white">Buscar gol em desvantagem</div>
               <div className="text-[11px] text-slate-400">
-                Eleva ritmo e pressão alta buscando o empate nos minutos finais.
+                Adota postura ofensiva, ritmo elevado e pressão alta.
               </div>
             </div>
           </label>
+          {sp.gamePlanChaseGoal&&<label className="flex items-center gap-2 text-xs text-slate-200">
+            <input type="checkbox" checked={sp.chaseDraw??false} onChange={e=>updateSetPieces({chaseDraw:e.target.checked})}/>
+            Buscar a vitória também com o placar empatado
+          </label>}
         </div>
       </div>
     </div>

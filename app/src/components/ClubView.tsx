@@ -648,6 +648,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
               </p>
             )}
             <div className="space-y-1">
+              <p className="text-xs text-slate-300">O plano entra em campo depois de um dia de treino. {userClub.lastDrill && 'Última sessão em '+userClub.lastDrill.day+' · '+MATCH_PREP_DRILLS[userClub.lastDrill.kind].shortLabel}</p>
               {(Object.keys(MATCH_PREP_DRILLS) as MatchPrepDrill[]).map((drillKey) => {
                 const info = MATCH_PREP_DRILLS[drillKey];
                 const active = (userClub.matchPrepDrill ?? 'nenhum') === drillKey;

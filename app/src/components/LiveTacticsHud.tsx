@@ -1,4 +1,5 @@
 import type { LiveMatchState, MatchMicroStep } from '../engine/matchEngine';
+import {planFor,actionName} from '../engine/conditionalPlan';
 import { effectiveLiveTactic } from '../engine/spatialMatch';
 
 export const label = (value: string) => value.replaceAll('_', ' ');
@@ -10,7 +11,7 @@ export function LiveTacticsHud({ match, frame, side, onOpen }: {
   const saved = side === 'home' ? match.homeTactic : match.awayTactic;
   const seen = frame?.tacticalMetrics?.[side] ?? match.spatial?.telemetry[side];
   const order = match.bench?.[side]?.order;
-  const control = match.ballOwnerTeamId === (side === 'home' ? match.homeClubId : match.awayClubId);
+  const control = (frame?.ownerTeamId??match.ballOwnerTeamId) === (side === 'home' ? match.homeClubId : match.awayClubId);
   const condition = match.matchConditions;
   return <div className="live-tactics-hud" aria-label="Tática efetiva">
     <button type="button" onClick={onOpen} className="live-plan-link">Plano {plan.formation}</button>
@@ -19,9 +20,10 @@ export function LiveTacticsHud({ match, frame, side, onOpen }: {
       {control
         ? <span>Passe {label(plan.inPossession.passingDirectness)} · ritmo {label(plan.inPossession.tempo)} · largura {label(plan.inPossession.width)}</span>
         : <span>{label(plan.outOfPossession.engagementBlock)} · linha {label(plan.outOfPossession.defensiveLine)} · pressão {label(plan.outOfPossession.pressingIntensity)}</span>}
-      {order ? <b>{order}</b> : plan !== saved && <b>Plano automático</b>}
+      {order ? <b>{order}</b> : plan !== saved && <b>{planFor(match,side)==='none'?'Ajuste tático':actionName[planFor(match,side)]}</b>}
     </div>
     <div className="live-plan-metrics">
+      {seen && seen.traps>=2 && <span className="text-amber-200">Pressão na saída {seen.trapFirst}′ e {seen.trapLast}′ · {seen.trapLosses} perdas · {seen.trapEscapes} escapes</span>}
       {seen && seen.passCount > 0 && <span>Passe médio <b>{(seen.passMetres / seen.passCount).toFixed(1)} m</b></span>}
       {!!seen?.lineSamples && <span>Linha <b>{Math.round(seen.lineSum / seen.lineSamples)}%</b></span>}
       {!!seen?.highPresses && <span>Pressão alta <b>{Math.round(seen.highPresses)} s</b></span>}

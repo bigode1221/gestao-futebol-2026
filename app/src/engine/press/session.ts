@@ -1,3 +1,4 @@
+import {observeSession} from '../tacticalIntel';
 import type { GameSave, PressConferenceItem, Fixture, PressTone } from '../types'
 import { PRESS_REPORTERS, rememberPressQuestion } from '../pressBank'
 import { addDays } from '../clubWeek'
@@ -721,9 +722,7 @@ export function respond(s: GameSave, id: string, token: string, choice: number) 
         break
       case 'tactic':
         if (pc.fixtureId && !['post', 'flash', 'mixed'].includes(a.format)) {
-          c.tacticalMemory ??= { recentPatterns: [], penaltyBook: {} }
-          c.tacticalMemory.openTrainingLeakDate = a.due
-          c.tacticalMemory.openTrainingLeakLevel = Math.max(0.2, c.tacticalMemory.openTrainingLeakLevel ?? 0)
+          observeSession(c,n.currentDateIso,a.due,'coletiva')
           reaction = 'O analista adversário anota a saída anunciada.'
           board = -1
         } else reaction = 'O trecho fica no arquivo tático.'

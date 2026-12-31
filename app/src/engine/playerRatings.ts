@@ -5,7 +5,7 @@ import type { Player, RoleId } from './types';
 export const STARTING_RATING = 6.5;
 
 type RatingRole = 'keeper' | 'centreBack' | 'fullBack' | 'midfielder' | 'forward';
-type RatingAction = 'save' | 'tackle' | 'intercept' | 'clearance' | 'block' | 'cross' | 'assist' | 'keyPass' |
+type RatingAction = 'save' | 'tackle' | 'intercept' | 'clearance' | 'block' | 'failedBlock' | 'cross' | 'assist' | 'keyPass' |
   'goal' | 'conceded' | 'pass' | 'progressivePass' | 'poorControl' | 'badPass' | 'dangerousLoss' | 'beaten' | 'foul' |
   'penalty' | 'target' | 'miss' | 'bigMiss' | 'dribble' | 'offside' | 'yellow' | 'red';
 export type RatingSnapshot = { values: Record<string, number>; previous: Record<string, number>; minute: number };
@@ -19,7 +19,7 @@ export function ratingRole(role: RoleId): RatingRole {
 
 const weights: Record<RatingAction, [number, number, number, number, number]> = {
   save: [.25, 0, 0, 0, 0], tackle: [.05, .20, .16, .16, .08], intercept: [.04, .18, .16, .16, .09],
-  clearance: [.06, .15, .12, .08, .06], block: [.18, .22, .17, .12, .09], cross: [.02, .04, .22, .13, .16],
+  clearance: [.06, .15, .12, .08, .06], block: [.18, .22, .17, .12, .09], failedBlock: [-.18, -.22, -.17, -.12, -.09], cross: [.02, .04, .22, .13, .16],
   assist: [.55, .55, .55, .55, .55], keyPass: [.07, .12, .18, .30, .22],
   goal: [.85, .80, .80, .75, .85], conceded: [-.30, -.18, -.12, 0, 0],
   pass: [.018, .004, .004, .009, .005], progressivePass: [.027, .012, .035, .029, .019],

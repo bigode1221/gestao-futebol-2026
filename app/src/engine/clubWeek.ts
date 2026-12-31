@@ -1,5 +1,5 @@
 import {shortTraining,trainingGain} from './moments';
-import type { Club, Player, PlayerAttributes, TeamTactic } from './types';
+import type { Club, Player, PlayerAttributes, TeamTactic, RoleId } from './types';
 import { matchAttributes, matchReadiness } from './matchSkills';
 import { injuryRiskFor, recoveryFor } from './fitness';
 import { ROLES } from './roles';
@@ -108,6 +108,7 @@ function prepareInterval(club: Club, date: string) {
   const days = calendarDays(previous, through);
   club.preparationThrough = through;
   const intensity = plannedIntensity(club, through);
+  if(days>0)club.lastDrill={kind:club.matchPrepDrill??'nenhum',day:through,coach:club.manager.id};
   const drillLoad = MATCH_PREP_DRILLS[club.matchPrepDrill ?? 'nenhum'].extraLoad;
   const workload = (intensity === 'intensa' ? 1.35 : intensity === 'leve' ? .63 : 1) + drillLoad * 0.025;
   const medical = club.facilities.hospital.level;
@@ -120,8 +121,12 @@ function prepareInterval(club: Club, date: string) {
     if (!p.injuryDays) delete p.injuryName;
     // Arredondar a recuperação acumulada, não cada dia isolado.
     const elapsed = days === 1 && club.lastMatchIso ? calendarDays(club.lastMatchIso, previous) % 14 : 0;
-    const recovered = days ? recoveryFor(club, elapsed + days, !!p.recentMinutes,p)
-      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes,p) : 0) - days * workload * .72 : 0;
+    // Uma pausa longa já limita a recuperação a 14 dias. O treino dos
+    // dias anteriores pertence a ciclos já encerrados e não pode ser
+    // descontado de novo do fôlego atual. Ritmo e carga seguem o calendário.
+    const recoveryDays = Math.min(days,14);
+    const recovered = days ? recoveryFor(club, elapsed + recoveryDays, !!p.recentMinutes,p)
+      - (elapsed ? recoveryFor(club, elapsed, !!p.recentMinutes,p) : 0) - recoveryDays * workload * .72 : 0;
     p.stamina = clamp(p.stamina + recovered, 0, 100);
     p.trainingLoad = clamp((p.trainingLoad ?? 28) * Math.pow(.83, days) + workload * 19 * (1 - Math.pow(.83, days)), 0, 100);
     p.matchSharpness = clamp((p.matchSharpness ?? 83) + days * (p.injuryDays ? -1.05 : .57 * workload - .93), 18, 100);
@@ -155,7 +160,7 @@ export function playedMinutes(player: Player, minutes: number, remainingEnergy: 
   player.injuryRisk = medicalRisk(player);
 }
 
-export function trainRole(p: Player, t: TeamTactic, minutes: number) {
-  const role = t.slots.find(s => s.playerId === p.id)?.roleId ?? p.naturalRole;
+export function trainRole(p: Player, t: TeamTactic, minutes: number, actualRole?:RoleId) {
+  const role = actualRole ?? t.slots.find(s => s.playerId === p.id)?.roleId ?? p.naturalRole;
   p.roleExperience = { ...p.roleExperience, [role]: Math.min(100, (p.roleExperience?.[role] ?? 0) + minutes / 45) };
 }

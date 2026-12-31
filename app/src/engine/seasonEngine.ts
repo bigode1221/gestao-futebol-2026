@@ -23,7 +23,7 @@ import {matchConfidence,recordConfidence,updatePlayerConfidence,checkCrisis} fro
 import { settleSales, updateBids, advanceClubEconomy, rolloverContracts, contractOf, reinforceRivals } from './transferMarket';
 import { advanceCampusProjects, clubMaintenance, stadiumCapacity, PROJECTS } from './clubCampus';
 import { processMentoringRound } from './mentoring';
-import { buildPostMatchTacticalReport, recordPostMatchTacticalMemory } from './tacticalIntel';
+import { observeSession, evaluatePatternPredictability, pickAIMatchPrepDrill, buildPostMatchTacticalReport, recordPostMatchTacticalMemory } from './tacticalIntel';
 import { recordSectorMatchHistory, simulateSectorAttendance, SECTOR_STAND_PROJECT } from './sectorAttendance';
 import {
   evaluateSeasonEndCareerMemory,
@@ -468,7 +468,14 @@ function postMatchAssessment(state: LiveMatchState, club: Club, date: string) {
   };
 }
 
-function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture: Fixture): void {
+import {minutesByAthlete,TICKS,PHYSICAL_SECONDS} from './matchClock';
+export function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture: Fixture): void {
+  if(fixture.settled)return;
+  // Súmulas antigas podem manter o gol invalidado. A ocorrência permanece
+  // no histórico, sem crédito de gol, assistência ou estudo do cobrador.
+  if(state.events.some(e=>e.type==='goal'&&e.varOutcome==='anulado')){
+    state={...state,events:state.events.filter(e=>e.type!=='goal'||e.varOutcome!=='anulado')};
+  }
   const home = resolveContinentalClub(save,state.homeClubId);
   const away = resolveContinentalClub(save,state.awayClubId);
   if (!home || !away) return;
@@ -489,14 +496,16 @@ function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture:
     const initialIds=new Set((club.id===state.homeClubId?state.initialHomeIds:state.initialAwayIds)??tactic.slots.flatMap(s=>s.playerId?[s.playerId]:[]));
     const starterIds=new Set([...initialIds,...tactic.slots.flatMap(s=>s.playerId?[s.playerId]:[]),...state.events.filter(e=>e.teamId===club.id&&e.type==='sub').flatMap(e=>e.playerId?[e.playerId]:[])]);
     const actualSeconds=state.spatial?.playerSeconds;
+    const totals=minutesByAthlete(state,club.id===state.homeClubId?'home':'away');
     advancePreparation(club, fixture.dateIso);
     const assess = postMatchAssessment(state, club, fixture.dateIso);
     const psychLv = club.facilities.psychology.level;
     const baseMoraleDelta = goalsFor > goalsAgainst ? 5 : goalsFor < goalsAgainst ? -(5 - Math.min(3, psychLv - 1)) : 1;
     for (const p of club.players) {
-      const minutes = actualSeconds ? Math.round((actualSeconds[p.id] ?? 0) / 18)
+      const minutes = state.participation ? totals[p.id]??0 : actualSeconds ? Math.round((actualSeconds[p.id] ?? 0) / PHYSICAL_SECONDS)
         : initialIds.has(p.id) ? 90 : starterIds.has(p.id) ? Math.max(0, 90 - (state.events.find(e => e.type === 'sub' && e.playerId === p.id)?.minute ?? 75)) : 0;
-      const played = actualSeconds ? (actualSeconds[p.id] ?? 0) > 0 : starterIds.has(p.id);
+      const periods=state.participation?.[p.id];
+      const played = state.participation ? !!periods?.some(x=>x.end>x.start) : actualSeconds ? (actualSeconds[p.id] ?? 0) > 0 : starterIds.has(p.id);
       const rating = fixture.ratings?.[p.id] ?? 6.5;
       if (played) {
         p.stats.jogos++;
@@ -511,7 +520,8 @@ function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture:
         }
         const energy = staminaAfter[p.id] ?? p.stamina;
         playedMinutes(p, minutes, energy);
-        trainRole(p, tactic, minutes);
+        if(periods) for(const period of periods) trainRole(p,tactic,(period.end-period.start)/TICKS,period.role);
+        else trainRole(p, tactic, minutes);
         assess(p, minutes);
       }
       const disappointed=p.contract?.status==='titular'&&!p.mentorRole&&!played&&p.injuryDays===0;
@@ -542,6 +552,9 @@ function applyMatchResultToClubs(state: LiveMatchState, save: GameSave, fixture:
 
   updateSide(home, state.homeTactic, state.homeRatings, state.homeStamina, state.homeGoals, state.awayGoals);
   updateSide(away, state.awayTactic, state.awayRatings, state.awayStamina, state.awayGoals, state.homeGoals);
+  recordPostMatchTacticalMemory(save,fixture,state);
+  if(state.rules)fixture.rules={...state.rules};
+  fixture.settled=true;
 }
 
 export function getNextUserFixture(save: GameSave): Fixture | null {
@@ -642,13 +655,40 @@ export function restoreNationalCup(save:GameSave) {
   playCupWithoutUser(save,save.currentDateIso);
 }
 
+function prepareDay(save:GameSave,day:string){
+  const schedule=[...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])]
+    .filter(f=>!f.played&&f.dateIso>=day).sort((a,b)=>a.dateIso.localeCompare(b.dateIso));
+  for(const club of save.clubs){
+    if(club.id!==save.userClubId){
+      const game=schedule.find(f=>f.homeClubId===club.id||f.awayClubId===club.id);
+      const rival=game&&save.clubs.find(c=>c.id===(game.homeClubId===club.id?game.awayClubId:game.homeClubId));
+      club.matchPrepDrill=rival&&game ? pickAIMatchPrepDrill(club,rival,evaluatePatternPredictability(club,rival,day).level):'nenhum';
+    }
+    const mem=club.tacticalMemory;
+    if(mem?.openTrainingLeakDate&&mem.openTrainingLeakDate<day){
+      delete mem.openTrainingLeakDate;delete mem.openTrainingLeakLevel;delete mem.exposure;
+    }
+    advancePreparation(club,day);
+    // Only someone present at a tactical session can relay its contents.
+    // An open press room alone, a transfer rumour or a closed session cannot.
+    if(club.id===save.userClubId&&save.newsroom?.mode==='aberto'&&club.lastDrill?.day===day
+       &&club.lastDrill.kind!=='nenhum'&&club.lastDrill.kind!=='finalizacao'){
+      const next=schedule.find(f=>f.homeClubId===club.id||f.awayClubId===club.id);
+      const source=club.players.find(p=>p.injuryDays===0 && p.medical?.plan!=='poupar' &&
+        p.minutesDeal?.club===club.id&&p.minutesDeal.outcome==='quebrada'&&p.intimacy<45&&p.morale<50&&p.hidden.lealdade<10);
+      if(next&&source&&day<next.dateIso&&club.tacticalMemory?.exposure?.until!==next.dateIso)
+        observeSession(club,day,next.dateIso,'relato');
+    }
+  }
+}
+
 function advanceClock(save: GameSave, target: string, fixture: Fixture, allowStop: boolean) {
   // Fixar lançamentos antigos sem data antes do primeiro passo.
   save.financeHistory = trimLedger(save);
   while (save.currentDateIso < target) {
     const day = addDaysIso(save.currentDateIso, 1);
     advanceFinanceCalendar(save, day);
-    for (const club of save.clubs) advancePreparation(club, day);
+    prepareDay(save,day);
     playCupWithoutUser(save, day);
     playContinentalWithoutUser(save, day);
     advanceScouts(save);
@@ -686,7 +726,7 @@ export function advanceBreak(save:GameSave){
     if(s.incomingBids?.some(b=>b.expires===s.currentDateIso)&&i)break;
     const day=addDaysIso(s.currentDateIso,1);
     advanceFinanceCalendar(s,day);
-    for(const c of s.clubs)advancePreparation(c,day);
+    prepareDay(s,day);
     playCupWithoutUser(s,day);playContinentalWithoutUser(s,day);
     advanceScouts(s);clearIssue(s);
     const pending=s.incomingBids?.length;
@@ -746,47 +786,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
         f.events = userLiveMatch.events;
         f.homeStats = userLiveMatch.homeStats;
         f.awayStats = userLiveMatch.awayStats;
-        // Apply result to active domestic club(s) involved (foreign opponent may not be in nextSave.clubs)
-        const activeHome = nextSave.clubs.find(c => c.id === f.homeClubId);
-        const activeAway = nextSave.clubs.find(c => c.id === f.awayClubId);
-        if (activeHome && activeAway) {
-          applyMatchResultToClubs(userLiveMatch, nextSave, f);
-        } else if (userClub) {
-          // Update user's club stats/stamina/discipline when facing a hydrated foreign club
-          const isH = f.homeClubId === userClub.id;
-          const side = isH ? 'home' : 'away';
-          const gf = isH ? f.homeGoals : f.awayGoals;
-          const ga = isH ? f.awayGoals : f.homeGoals;
-          const myStam = isH ? userLiveMatch.homeStamina : userLiveMatch.awayStamina;
-          const myTactic = isH ? userLiveMatch.homeTactic : userLiveMatch.awayTactic;
-          const initIds = new Set((isH ? userLiveMatch.initialHomeIds : userLiveMatch.initialAwayIds) ?? myTactic.slots.flatMap(s => s.playerId ? [s.playerId] : []));
-          const actualSec = userLiveMatch.spatial?.playerSeconds;
-          const assess = postMatchAssessment(userLiveMatch, userClub, f.dateIso);
-          f.ratings = {};
-          for (const p of userClub.players) {
-            const yellow = userLiveMatch.events.filter(e => e.playerId === p.id && e.type === 'yellow').length;
-            const red = userLiveMatch.events.find(e => e.playerId === p.id && e.type === 'red');
-            settleDiscipline(p, 'continental', yellow, Boolean(red), Boolean(red && yellow < 2));
-            const played = actualSec ? (actualSec[p.id] ?? 0) > 0 : initIds.has(p.id);
-            if (played) {
-              const r = finalRating(userLiveMatch, side, p);
-              f.ratings[p.id] = r;
-              p.stats.jogos++;
-              const mins = actualSec ? Math.round((actualSec[p.id] ?? 0) / 18) : 90;
-              p.stats.minutes = (p.stats.minutes ?? 0) + mins;
-              p.stats.notaAcumulada = Number((p.stats.notaAcumulada + r).toFixed(2));
-              playedMinutes(p, mins, myStam[p.id] ?? p.stamina);
-              trainRole(p, myTactic, mins);
-              assess(p, mins);
-            }
-            const goalsScored = userLiveMatch.events.filter(e => e.type === 'goal' && e.playerId === p.id).length;
-            const assists = userLiveMatch.events.filter(e => e.type === 'goal' && e.assistPlayerId === p.id).length;
-            p.stats.gols += goalsScored;
-            p.stats.assistencias += assists;
-            p.morale = Math.max(30, Math.min(99, p.morale + (gf > ga ? 4 : gf < ga ? -3 : 1)));
-          }
-          userClub.lastMatchIso = f.dateIso;
-        }
+        applyMatchResultToClubs(userLiveMatch, nextSave, f);
         // Group stage win prize for user club
         if (userClub && f.continentalStage === 'Grupos') {
           const isH = f.homeClubId === userClub.id;
@@ -814,6 +814,7 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
           f.attendance = sim.attendance;
           f.stadiumCapacity = sim.stadiumCapacity;
           f.ticketRevenueM = sim.ticketRevenueM;
+          applyMatchResultToClubs(sim,nextSave,f);
           compactCpuFixture(f);
         }
       }
@@ -899,7 +900,6 @@ export function commitRoundAndAdvance(save: GameSave, userLiveMatch: LiveMatchSt
       cupWinner(userFixtureCompleted)===userClub.id:won);
 
     // Etapa 4: Grava memória tática observada, relatório pós-jogo e histórico de carreira/rivalidades
-    recordPostMatchTacticalMemory(nextSave, userFixtureCompleted, userLiveMatch);
     nextSave.lastMatchReport = buildPostMatchTacticalReport(userLiveMatch, userClub.id);
     for(const event of userLiveMatch.matchMoments??[])rememberMoment(nextSave,event);
     recordUserMatchMemory(nextSave, userFixtureCompleted, userClub, opponent,userLiveMatch);

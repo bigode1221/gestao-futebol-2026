@@ -10,20 +10,44 @@ export async function previewPlays(){
   const home=save.clubs.find(c=>c.id===fixture.homeClubId)!;
   const away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
   const match=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
-  // A demonstração abre num escanteio. O motor da partida resolve o cruzamento e a conclusão.
-  // No motor atual, esta partida reúne a cabeçada e uma saída do goleiro
-  // com a mão no início do segundo tempo.
-  match.rngSeed=68;
-  match.homeTactic.setPieces.cornerRoutine='primeira_trave';
-  match.spatial!.ball={x:104.75,y:.25,carrier:null,flight:null,restart:'corner',restartSide:'home',wait:1};
-  for(const tactic of [match.homeTactic,match.awayTactic]){
-    tactic.inPossession.crossType='flutuados';
-    tactic.inTransition.gkDistribution='curto_zagueiros';
+  match.rngSeed=4;
+  match.phaseLabel='Escanteio · bola na área';
+  // Exercício de escanteio iniciado durante o voo. O motor decide quem chega,
+  // a altura do contato, a finalização e a reação do goleiro.
+  const z0=match.spatial!;
+  const taker=match.homeTactic.slots.find(p=>p.macroHint==='MEI')!.playerId!;
+  const runner=match.homeTactic.slots.find(p=>p.roleId.startsWith('st_'))!.playerId!;
+  const from={x:104.75,y:.25},target={x:98,y:32};
+  for(const a of z0.agents){
+    if(a.id===taker)Object.assign(a,from);
+    else if(a.id===runner)Object.assign(a,{x:95,y:31});
+    else if(a.id===match.awayTactic.slots[0].playerId)Object.assign(a,{x:103.5,y:34});
+    else if(a.side==='away')Object.assign(a,{x:80+a.slot*.55,y:14+a.slot*3.8});
+    else if(a.slot>0)Object.assign(a,{x:61+a.slot*2,y:15+a.slot*3});
   }
+  const t=1.75;
+  z0.ball={...from,carrier:null,restart:null,restartSide:'home',wait:0,flight:{
+    side:'home',kind:'cross',from:taker,target:runner,fromRestart:'corner',precise:true,offside:false,
+    origin:from,destination:target,vx:(target.x-from.x)/t,vy:(target.y-from.y)/t+.25,
+    vz:4.9*t+1.75/t,z:0,age:0}};
+  z0.origin={side:'home',kind:'corner',time:z0.time};
+  for(const team of [match.homeTactic,match.awayTactic])team.inTransition.gkDistribution='curto_zagueiros';
   const archive=new GoalReplayArchive();
   let distribution:GoalReplay|undefined;
   const tackles=new Map<string,GoalReplay>();
-  for(let n=0;n<60;n++){
+  for(let n=0;n<8;n++){
+    if(n===1){
+      // Start a separate keeper distribution exercise with the ball in hand.
+      const z=match.spatial!,keeper=match.homeTactic.slots.find(s=>s.macroHint==='GOL')!.playerId!;
+      const cb=match.homeTactic.slots.find(s=>s.roleId.startsWith('cb_'))!.playerId!;
+      for(const a of z.agents){
+        if(a.id===keeper)Object.assign(a,{x:7,y:34,vx:0,vy:0});
+        else if(a.id===cb)Object.assign(a,{x:16,y:23,vx:0,vy:0});
+        else if(a.side==='away')a.x=Math.max(48,a.x);
+      }
+      z.ball={x:7,y:34,inHands:true,carrier:keeper,flight:null,restart:null,restartSide:'home',wait:0};
+      z.hold=0;z.lastSide='home';
+    }
     if(n%3===0)await new Promise<void>(resolve=>setTimeout(resolve,0));
     stepMatchMinute(match,save.userClubId);
     archive.ingest(match);

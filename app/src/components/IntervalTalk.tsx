@@ -55,7 +55,7 @@ export function IntervalTalk({
               <>
                 <p>
                   Escolha um recado ao grupo e uma conversa reservada. Uma testemunha pode repassar só parte
-                  da frase.
+                  da frase. As orientações de campo valem nos primeiros dez minutos do segundo tempo. Os compromissos com reservas seguem até o fim do jogo.
                 </p>
                 <div className="pr-row">
                   <select aria-label="Destinatário" value={p.id} onChange={(e) => pick(e.target.value)}>
@@ -82,7 +82,7 @@ export function IntervalTalk({
                   .map((t) => (
                     <button
                       className="pr-line"
-                      key={t.topic}
+                      key={t.line}
                       onClick={() => {
                         send(t)
                         open(false)

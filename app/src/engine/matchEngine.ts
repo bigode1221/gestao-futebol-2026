@@ -1,5 +1,11 @@
+import {chooseResponse,currentResponse,responseText,type ScoreResponses} from './scoreResponse';
+import {planFor} from './conditionalPlan';
+import {readBuildUp,type PressingReads} from './touchlineRead';
+import {limits,rulesFor,knockoutAtFullTime} from './matchRules';
 import {wetPitch} from './stadiumStories';
 import { preparedRoleFit } from './matchSkills';
+import {applyChanges,requestChange} from './substitutions';
+import { beginMinute,endMinute,elapsed,activeStamina,windowCount } from './matchClock';
 import { startPairPeriod } from './partnerships';
 import { currentOrders, markingKey } from './marking';
 import { fitLineup } from './formations';
@@ -56,6 +62,13 @@ export interface PitchDotState {
 }
 
 export interface MatchMicroStep {
+  clockAtFrame?:LiveMatchState['clock'];
+  minuteAtFrame?:number;
+  scoreResponses?:ScoreResponses;
+  autoChanges?:'home'|'away';
+  changesDue?:import('./substitutions').Replacement[];
+  timedOrder?:LiveMatchState['timedOrder'];
+  bench?:LiveMatchState['bench'];
   signal?:import('./matchAudio').Signal;
   keeperHands?:string;
   impact?:{kind:'post'|'bar'|'out'|'net'|'corner'|'rebound'|'catch',height:number,shooter?:string,power?:number,bigChance?:boolean};
@@ -123,11 +136,23 @@ export interface DuelSummary {
   boxAwayWon: number;
 }
 
+import {finishPeriod} from './spatialMatch';
+import {applyPlan} from './conditionalPlan';
+import {awardCorner,type Corner} from './cornerLedger';
 export interface LiveMatchState {
+  cornerLog?:Corner[];
+  summaryCorner?:'home'|'away';
+  scoreResponses?:ScoreResponses;
+  autoChanges?:'home'|'away';
+  changesDue?:import('./substitutions').Replacement[];
+  clock?: import('./matchClock').Clock;
+  elapsedTicks?:number;
+  participation?: Record<string,import('./matchClock').Participation[]>;
   lockerTalks?: import("./press/model").Speech[];
   venue?: VenuePlan;
   venueLight?: CampusLight;
   fixtureId: string;
+  rules?:Fixture['rules'];
   competition: Fixture['competition'];
   cupStage?: Fixture['cupStage'];
   cupLeg?: 1|2;
@@ -141,11 +166,12 @@ export interface LiveMatchState {
   matchMoments?:import('./careerScenes').CareerScene[];
   sectorReport?: SectorMatchReport;
   userAcademy?:Record<string,number>; sharedSeconds?:Record<number,number>;
-  marks?:Array<{minute:number;frame:number;side:'home'|'away';kind:'loss'|'shot'|'switch';player:string;path:number[]}>;
+  marks?:Array<{minute:number;elapsed?:number;frame:number;side:'home'|'away';kind:'loss'|'shot'|'switch'|'trap';player:string;path:number[]}>;
   timedOrder?: Partial<Record<'home' | 'away', LiveTimedOrder>>;
   timedOrderReport?: Partial<Record<'home' | 'away', {
     orderLabel: string;
     minuteWindow: string;
+    startElapsed?:number;endElapsed?:number;
     baseline?:number; beforeSwitches?:number;
     beforeErrors: number;
     afterErrors: number;
@@ -173,6 +199,11 @@ export interface LiveMatchState {
   awayShort: string;
   homeColor: string;
   awayColor: string;
+  summaryExits?:Record<'home'|'away',[number,number,number]>;
+  coaching?:Record<'home'|'away',{adaptability:number;formation:FormationId;manager:string}>;
+  relationships?:Record<string,number>;
+  touchlineRead?:PressingReads;
+  controlledClubId?:string|null;
   homeManagerName: string;
   awayManagerName: string;
   homeManagerStars: 1 | 2 | 3 | 4 | 5;
@@ -347,7 +378,12 @@ function computeTeamStrengths(
     const indDef = ind === 'ficar_atras' || ind === 'marcar_forte' ? 1.1 : ind === 'subir_mais' ? 0.92 : 1.0;
     const indBuild = ind === 'arriscar_passes' ? 1.08 : 1.0;
 
-    const eff = p.overall * affinity * fatigueFactor * clutchFactor * moraleFactor * intimacyFactor;
+    const executionSkill=slot.macroHint==='GOL'
+      ? (p.attributes.reflexos*.6+p.attributes.posicionamento*.4)
+      :slot.macroHint==='DEF' ? (p.attributes.marcacao+p.attributes.desarme+p.attributes.antecipacao)/3
+      :slot.macroHint==='MEI' ? (p.attributes.passe+p.attributes.visao+p.attributes.decisoes)/3
+      :(p.attributes.finalizacao+p.attributes.posicionamento+p.attributes.drible)/3;
+    const eff = (36+executionSkill*2.8) * affinity * fatigueFactor * clutchFactor * moraleFactor * intimacyFactor;
 
     execution += eff;
     if (slot.macroHint === 'GOL' || role.macroPosition === 'GOL') {
@@ -647,7 +683,7 @@ export function computeDynamicPitchDots(state: LiveMatchState, subBeat = 0): Pit
 }
 
 // Respect the coach's healthy starters. Replace only invalid/duplicate/injured slots before kickoff.
-export function availableLineup(club:Club,competition:Fixture['competition']):TeamTactic {
+export function availableLineup(club:Club,competition:Fixture['competition'],bench=limits.bench):TeamTactic {
  const t=structuredClone(club.tactic),pm=new Map(club.players.map(p=>[p.id,p])),used=new Set<string>();
  for(const sl of t.slots){const p=pm.get(sl.playerId??'');if(!p||!canBeSelected(p)||suspended(p,competition)||used.has(p.id)||(sl.macroHint==='GOL'&&p.macroPosition!=='GOL'))sl.playerId=null;else used.add(p.id);}
  const pool=club.players.filter(p=>!used.has(p.id)&&canBeSelected(p)&&!suspended(p,competition));
@@ -656,15 +692,25 @@ export function availableLineup(club:Club,competition:Fixture['competition']):Te
    t.slots[t.slots.findIndex(s=>s.slotIndex===sl.slotIndex)]=sl;
    if(sl.playerId)used.add(sl.playerId);
  }
- t.benchIds=[...new Set([...t.benchIds,...club.players.map(p=>p.id)])].filter(id=>!used.has(id)&&pm.has(id)&&canBeSelected(pm.get(id)!)&&!suspended(pm.get(id)!,competition)).slice(0,9);return t;
+ t.benchIds=[...new Set([...t.benchIds,...club.players.map(p=>p.id)])].filter(id=>!used.has(id)&&pm.has(id)&&canBeSelected(pm.get(id)!)&&!suspended(pm.get(id)!,competition)).slice(0,bench);return t;
 }
+// Preserve the fixture order and season without depending on playback, the
+// current user, the score, the time of day or who happens to be in the XI.
+export function fixtureSeed(f:Pick<Fixture,'id'|'round'|'competition'|'dateIso'|'homeClubId'|'awayClubId'>){
+  const key=[f.dateIso?.slice(0,4),f.competition,f.round,f.id,f.homeClubId,f.awayClubId].join('|');
+  let seed=2166136261;
+  for(let i=0;i<key.length;i++)seed=Math.imul(seed^key.charCodeAt(i),16777619);
+  return (seed>>>0)||1;
+}
+
 export function createLiveMatch(
   fixture: Fixture,
   home: Club,
   away: Club,
   options?: { userClubId?: string; fanConfidence?: number; pressEffect?: PressMatchEffect | null; showEngineAuditLog?: boolean; bonusM?:number; leagueClubCount?:number; save?: GameSave; cpuOnly?: boolean }
 ): LiveMatchState {
-  const neutral=fixture.continentalStage==='Final';
+  const rules=rulesFor(fixture);
+  const neutral=rules.neutral;
   const awayTravel = neutral?2:away.flight===fixture.id?Math.min(1,travelLoad(away,home)):travelLoad(away,home);
   const homeRest = restDays(home, fixture.dateIso), awayRest = restDays(away, fixture.dateIso);
   if (!options?.cpuOnly || home.preparationThrough !== fixture.dateIso || home.sleepLoss?.date === fixture.dateIso) {
@@ -673,7 +719,7 @@ export function createLiveMatch(
   if (!options?.cpuOnly || away.preparationThrough !== fixture.dateIso || away.sleepLoss?.date === fixture.dateIso) {
     away = preparedClub(away, fixture.dateIso);
   }
-  const homeLineup=availableLineup(home,fixture.competition),awayLineup=availableLineup(away,fixture.competition);
+  const homeLineup=availableLineup(home,fixture.competition,rules.bench),awayLineup=availableLineup(away,fixture.competition,rules.bench);
   for (const team of [homeLineup, awayLineup]) {
     if (team.markingOrders) team.markingOrders = currentOrders(team, markingKey(fixture));
   }
@@ -702,6 +748,7 @@ export function createLiveMatch(
 
   const kits = resolveMatchKitColors(home, away);
   const state: LiveMatchState = {
+    rules,
     fixtureId: fixture.id,
     venue: options?.cpuOnly ? undefined : venuePlan(neutral ? options?.save?.clubs.find(c=>c.id!==home.id&&c.id!==away.id)??home : home),
     venueLight: options?.cpuOnly ? undefined : kickoffLight(fixtureKickoff(fixture)),
@@ -731,6 +778,11 @@ export function createLiveMatch(
     awayShort: away.shortName,
     homeColor: kits.homeKit.fill,
     awayColor: kits.awayKit.fill,
+    coaching:{
+      home:{adaptability:home.manager.adaptability,formation:home.manager.preferredFormation,manager:home.manager.id},
+      away:{adaptability:away.manager.adaptability,formation:away.manager.preferredFormation,manager:away.manager.id}
+    },
+    relationships:Object.fromEntries([home,away].flatMap(c=>(options?.save?.life?.bonds[c.id]??[]).map(r=>[r.a+'|'+r.b,r.value]))),
     homeManagerName: home.manager.name,
     awayManagerName: away.manager.name,
     homeManagerStars: home.manager.stars,
@@ -807,9 +859,7 @@ export function createLiveMatch(
       },
     ],
     aiAdjustmentsDone: [],
-    rngSeed:
-      fixture.id.split('').reduce((acc, ch) => acc + ch.charCodeAt(0) * 31, 1337) +
-      fixture.round * 7919,
+    rngSeed:fixtureSeed(fixture),
     diceLogs: [],
     auditEntries: BETA_ENGINE_AUDIT_ENABLED && options?.userClubId && options.showEngineAuditLog !== false ? [] : undefined,
     activeDuel: null,
@@ -839,7 +889,13 @@ function buildAssistantHalftimeTip(state: LiveMatchState, userClubId: string | n
   const myMid = isHome ? state.duelSummary.midHomeWon : state.duelSummary.midAwayWon;
   const oppMid = isHome ? state.duelSummary.midAwayWon : state.duelSummary.midHomeWon;
 
-  if(state.spatial && asst.stars>=4){
+  const observed=state.spatial?.telemetry[isHome?'home':'away'];
+  if(observed && observed.traps>=(asst.specialty==='Tática'||asst.specialty==='Transição'?2:4)&&observed.trapLosses>observed.trapEscapes){
+    return {assistantName:asst.name,stars:asst.stars,
+      diagnosis:'Pressionaram a saída '+observed.traps+' vezes e recuperaram '+observed.trapLosses+'. O passe longo pula a pressão, mas exige disputa da segunda bola.',
+      suggestionLabel:'Pular a primeira pressão',patch:{passingDirectness:'direto',tempo:'elevado'}};
+  }
+  if(state.spatial && (asst.stars>=4||asst.specialty==='Defesa'&&oppFlank>myFlank+2||asst.specialty==='Ataque'&&myGoals<oppGoals)){
     const me=state.spatial.telemetry[isHome?'home':'away'],rival=state.spatial.telemetry[isHome?'away':'home'];
     const opponentLine=rival.lineSamples?rival.lineSum/rival.lineSamples:0;
     if(opponentLine>42&&myGoals<=oppGoals)return {assistantName:asst.name,stars:asst.stars,diagnosis:`A linha defensiva rival atuou em média a ${opponentLine.toFixed(0)}% do campo próprio. Há oportunidade de atacar o espaço atrás dela.`,suggestionLabel:'Passes diretos + ritmo elevado',patch:{passingDirectness:'direto',tempo:'elevado'}};
@@ -939,7 +995,7 @@ function performAISubstitution(
 ): MatchEvent | null {
   const isHome = side === 'home';
   const subsUsed = isHome ? state.homeSubsUsed : state.awaySubsUsed;
-  if (subsUsed >= 5) return null;
+  if (subsUsed >= (state.rules?.changes??limits.changes) || !windowCount(state,side).available) return null;
 
   const tactic = isHome ? state.homeTactic : state.awayTactic;
   const players = isHome ? state.homePlayers : state.awayPlayers;
@@ -951,25 +1007,64 @@ function performAISubstitution(
     const p = playerMap.get(id);
     return state.minute >= 48 && p?.medical && p.medical.plan !== 'liberado' ? 0 : stamina[id] ?? 80;
   };
-  const tiredSlot = tactic.slots
-    .filter((s) => s.macroHint !== 'GOL' && s.playerId && !sentOff.includes(s.playerId))
-    .sort((a, b) => load(a.playerId!) - load(b.playerId!))[0];
-
-  if (!tiredSlot || !tiredSlot.playerId) return null;
-  if (load(tiredSlot.playerId) > minStaminaThreshold) return null;
-
-  const benchCandidates = tactic.benchIds
-    .map((id) => playerMap.get(id))
-    .filter((p): p is Player => Boolean(p && p.macroPosition !== 'GOL' && canBeSelected(p) && !sentOff.includes(p.id) && !state.spatial?.removed.includes(p.id) && !tactic.slots.some(v=>v.playerId===p.id)));
-
-  if (benchCandidates.length === 0) return null;
-
-  const bestSub = benchCandidates.sort(
-    (a, b) => calculateRoleAffinity(b, tiredSlot.roleId, tiredSlot.x) - calculateRoleAffinity(a, tiredSlot.roleId, tiredSlot.x)
-  )[0];
-
-  const outPlayer = playerMap.get(tiredSlot.playerId);
+  const protect=(id:string)=>{
+    // Só a comissão rival decide uma troca disciplinar. A delegação do
+    // usuário continua restrita ao físico e às orientações médicas.
+    if(!state.spatial||state.controlledClubId===(isHome?state.homeClubId:state.awayClubId)||
+      !state.spatial.yellow[id]||state.minute<62)return 0;
+    const another=(state.spatial.playerFouls?.[id]??0)>0;
+    return another?9:0;
+  };
+  const due=(state.changesDue??[]).filter(v=>v.side===side);
+  const candidates=tactic.slots.filter(slot=>slot.macroHint!=='GOL'&&slot.playerId
+    &&!sentOff.includes(slot.playerId)&&!state.spatial?.removed.includes(slot.playerId)
+    &&!due.some(r=>r.out===slot.playerId)&&load(slot.playerId)-protect(slot.playerId)<=minStaminaThreshold)
+    .sort((a,b)=>(load(a.playerId!)-protect(a.playerId!))-(load(b.playerId!)-protect(b.playerId!)));
+  const bench=tactic.benchIds.map(id=>playerMap.get(id))
+    .filter((p):p is Player=>!!p&&p.macroPosition!=='GOL'&&canBeSelected(p)&&!sentOff.includes(p.id)
+      &&!state.spatial?.removed.includes(p.id)&&!tactic.slots.some(v=>v.playerId===p.id)
+      &&!due.some(r=>r.incoming===p.id));
+  const margin=(isHome?1:-1)*(state.homeGoals+(state.priorHome??0)-state.awayGoals-(state.priorAway??0));
+  // Verificar o par antes de pedir a troca. Se não houver reposição adequada
+  // para o mais cansado, ainda pode haver para outra posição.
+  const options=candidates.map(slot=>{
+    const id=slot.playerId!,out=playerMap.get(id);
+    const energy=stamina[id]??80;
+    const medical=out?.medical&&out.medical.plan!=='liberado';
+    const affinity=(p:Player)=>calculateRoleAffinity(p,slot.roleId,slot.x);
+    const grade=(p:Player)=>affinity(p)+((stamina[p.id]??p.stamina)-80)*.22
+        -(p.medical?.plan==='poupar'?40:p.medical&&p.medical.plan!=='liberado'?8:0)
+        +(margin<0?p.attributes.finalizacao:margin>0?p.attributes.marcacao:p.attributes.decisoes)*.28;
+    const incoming=bench.filter(p=>{
+      if(!state.spatial)return true;
+      const bonus=(stamina[p.id]??p.stamina)-energy;
+      if(p.medical?.plan==='poupar'||!out)return false;
+      return medical||energy<48||(bonus>=5&&affinity(out)-affinity(p)<=bonus+8);
+    }).sort((a,b)=>grade(b)-grade(a))[0];
+    return {slot,incoming,out};
+  });
+  const selected=options.find(p=>p.incoming&&p.out);
+  if(!selected?.slot.playerId||!selected.incoming||!selected.out)return null;
+  const {slot:tiredSlot,incoming:bestSub,out:outPlayer}=selected;
+  if(!tiredSlot.playerId)return null;
+  if(state.spatial && !state.isHalftime){
+    const pending=(state.changesDue??[]).length;
+    const before=state.events.length;
+    requestChange(state,{side,out:tiredSlot.playerId,slot:tiredSlot.slotIndex,incoming:bestSub.id});
+    const accepted=(state.changesDue??[]).length>pending||state.events.length>before;
+    if(accepted&&protect(tiredSlot.playerId)){
+       state.events.push({minute:state.minute,type:'ai_tactic',teamId:isHome?state.homeClubId:state.awayClubId,
+         text:'Comissão pede a saída de '+outPlayer?.name+' pelo risco de segundo amarelo.',zoneX:50,zoneY:96});
+    }
+    if(state.autoChanges===side&&accepted){
+      const reason=outPlayer?.medical&&outPlayer.medical.plan!=='liberado'?'restrição médica':'energia '+Math.round(load(tiredSlot.playerId))+'%';
+      state.events.push({minute:state.minute,type:'ai_tactic',teamId:isHome?state.homeClubId:state.awayClubId,
+        text:'Auxiliar pede '+bestSub.name+' por '+outPlayer?.name+' · '+reason+'.',zoneX:50,zoneY:96});
+    }
+    return null;
+  }
   tiredSlot.playerId = bestSub.id;
+  tiredSlot.individualInstruction='padrao';
   tactic.benchIds = tactic.benchIds.filter((id) => id !== bestSub.id);
   if (isHome) state.homeSubsUsed++;
   else state.awaySubsUsed++;
@@ -979,6 +1074,7 @@ function performAISubstitution(
     type: 'sub',
     teamId: isHome ? state.homeClubId : state.awayClubId,
     playerId: bestSub.id,
+    extra:state.clock?.extra||undefined,substitution:{interval:state.isHalftime||undefined,outId:outPlayer!.id,scoreDiff:(isHome?1:-1)*(state.homeGoals-state.awayGoals),staminaOut:stamina[outPlayer!.id]??0,staminaIn:stamina[bestSub.id]??0},
     text: `🔄 Substituição (${isHome ? state.homeShort : state.awayShort}): entra ${bestSub.name} no lugar de ${outPlayer?.name ?? 'titular'}.`,
     zoneX: 50,
     zoneY: 96,
@@ -994,19 +1090,19 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
   const managerName = isHome ? state.homeManagerName : state.awayManagerName;
   const shortName = isHome ? state.homeShort : state.awayShort;
   const myTactic = isHome ? state.homeTactic : state.awayTactic;
-  const oppTactic = isHome ? state.awayTactic : state.homeTactic;
+  const opposingStats=isHome?state.awayStats:state.homeStats;
   const myGoals = isHome ? state.homeGoals : state.awayGoals;
   const oppGoals = isHome ? state.awayGoals : state.homeGoals;
   const myPoss = isHome ? state.homeStats.possession : state.awayStats.possession;
   const myPlayers = isHome ? state.homePlayers : state.awayPlayers;
-  const activeIds = new Set(myTactic.slots.map(v=>v.playerId));
   const changeShape = (formation: FormationId) => {
+    const activeIds = new Set(myTactic.slots.map(v=>v.playerId));
     const available = myPlayers.filter(p=>activeIds.has(p.id) && !(isHome?state.homeSentOff:state.awaySentOff).includes(p.id));
     const changed = applyFormationChange(myTactic, formation, available);
     return {...changed, benchIds: [...myTactic.benchIds]};
   };
 
-  const diff = myGoals - oppGoals;
+  const diff = myGoals - oppGoals + (isHome?1:-1)*((state.priorHome??0)-(state.priorAway??0));
   const checkpointKey = (isHome ? 100 : 200) + state.minute;
   if (state.aiAdjustmentsDone.includes(checkpointKey)) return;
   state.aiAdjustmentsDone.push(checkpointKey);
@@ -1030,14 +1126,14 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
       myTactic.inPossession.tempo = 'elevado';
       const msg = `${managerName} (${stars}★ • ${shortName}) adiantou as linhas buscando o empate!`;
       state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-      state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: `AJUSTE TÁTICO (${stars}★)`, subtitle: msg, accentColor: '#A855F7' };
+      state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: `AJUSTE TÁTICO (${stars}★)`, subtitle: msg, accentColor: '#A855F7' };
     } else if (diff > 0 && state.minute >= 74) {
       myTactic.mentality = 'defensiva';
       myTactic.outOfPossession.engagementBlock = 'bloco_baixo';
       myTactic.inPossession.timeWasting = 'as_vezes';
       const msg = `${managerName} (${stars}★ • ${shortName}) fechou o bloco defensivo para segurar a vitória.`;
       state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-      state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: `AJUSTE TÁTICO (${stars}★)`, subtitle: msg, accentColor: '#A855F7' };
+      state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: `AJUSTE TÁTICO (${stars}★)`, subtitle: msg, accentColor: '#A855F7' };
     }
     return;
   }
@@ -1048,7 +1144,7 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
   }
 
   if (state.minute === 45 || state.minute === 62) {
-    if (oppTactic.outOfPossession.defensiveLine === 'alta' && diff <= 0) {
+    if (opposingStats.possession>55 && opposingStats.shots>=5 && diff <= 0) {
       myTactic.inPossession.passingDirectness = 'direto';
       myTactic.inTransition.whenBallWon = 'contra_ataque';
       myTactic.mentality = diff < 0 ? 'ofensiva' : 'positiva';
@@ -1057,7 +1153,7 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
       Object.assign(myTactic, updated, { familiarity: 86 });
       const msg = `[Leitura 5★] ${managerName} (${shortName}) mudou para ${nextForm} explorando as costas da sua linha alta!`;
       state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-      state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
+      state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
       return;
     }
 
@@ -1069,7 +1165,7 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
       myTactic.mentality = 'positiva';
       const msg = `[Leitura 5★] ${managerName} (${shortName}) mudou para 3-5-2 com contra-pressão para dominar o meio!`;
       state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-      state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
+      state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
       return;
     }
 
@@ -1082,7 +1178,7 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
       myTactic.outOfPossession.pressingIntensity = 'extrema';
       const msg = `[Leitura 5★] ${managerName} (${shortName}) partiu pro 3-4-3 com pressão máxima buscando a virada!`;
       state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-      state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
+      state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
       return;
     }
   }
@@ -1097,7 +1193,7 @@ function runManagerAI(state: LiveMatchState, side: 'home' | 'away', userClubId: 
     myTactic.outOfPossession.engagementBlock = 'bloco_baixo';
     const msg = `[Leitura 5★] ${managerName} (${shortName}) fechou em 5-3-2 para cozinhar o resultado!`;
     state.events.push({ minute: state.minute, type: 'ai_tactic', teamId: clubId, text: `🧠 ${msg}`, zoneX: 50, zoneY: 50 });
-    state.activeBanner = { id: Date.now(), kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
+    state.activeBanner = { id: 10000+elapsed(state)*100+state.events.length, kind: 'ai_tactic', title: 'LEITURA DE ELITE (5★)', subtitle: msg, accentColor: '#C084FC' };
   }
 }
 
@@ -1148,42 +1244,12 @@ function stepLegacyMinute(
 ): LiveMatchState {
   if (state.finished) return state;
 
-  state.minute += 1;
+  beginMinute(state);
   state.activeBanner = null;
   state.ballFromX = state.ballX;
   state.ballFromY = state.ballY;
   state.passTrailKind = 'pass';
   state.microSteps = [];
-
-  if (state.minute === 45) {
-    state.isHalftime = true;
-    state.ballX = 50;
-    state.ballY = 50;
-    state.passTrailKind = 'none';
-    state.phaseLabel = 'Intervalo — leia os duelos 1v1 e a dica do Auxiliar!';
-    state.assistantTip = buildAssistantHalftimeTip(state, userClubId);
-    state.activeBanner = {
-      id: 45,
-      kind: 'halftime',
-      title: "INTERVALO (45')",
-      subtitle: `${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,
-      accentColor: '#F59E0B',
-    };
-    state.events.push({
-      minute: 45,
-      type: 'halftime',
-      text: `⏱️ Fim do 1º tempo! Placar: ${state.homeShort} ${state.homeGoals} x ${state.awayGoals} ${state.awayShort} | Duelos 1v1 ganhos: ${state.homeStats.duelsWon} x ${state.awayStats.duelsWon}.`,
-      zoneX: 50,
-      zoneY: 50,
-    });
-    startPairPeriod(state)(1);
-    runManagerAI(state, 'home', userClubId);
-    runManagerAI(state, 'away', userClubId);
-    if (!options?.skipMicroSteps) state.dots = computeDynamicPitchDots(state);
-    return state;
-  } else {
-    state.isHalftime = false;
-  }
 
   if (state.minute === 62 || state.minute === 76) {
     runManagerAI(state, 'home', userClubId);
@@ -1213,8 +1279,9 @@ function stepLegacyMinute(
   drainTeam(state.awayTactic, state.awayStamina, state.awaySentOff, state.awayGymLv,state.awayPlayers);
 
   // CAMADA 1 (MACRO — TIME × TIME / SETOR × SETOR)
+  const summaryHome=applyPlan(state,'home'),summaryAway=applyPlan(state,'away');
   const homeStr = computeTeamStrengths(
-    state.homeTactic,
+    summaryHome,
     state.homePlayers,
     state.homeStamina,
     state.homeSentOff,
@@ -1225,7 +1292,7 @@ function stepLegacyMinute(
     state.homeManagerStars
   );
   const awayStr = computeTeamStrengths(
-    state.awayTactic,
+    summaryAway,
     state.awayPlayers,
     state.awayStamina,
     state.awaySentOff,
@@ -1249,12 +1316,12 @@ function stepLegacyMinute(
     rival.foulRisk *= e.rivalFoulMult;
   }
 
-  const rng = createSeededRng(state.rngSeed + state.minute * 997);
+  const rng = createSeededRng(state.rngSeed + elapsed(state) * 997);
   state.lastTickHighlight = false;
   state.activeDuel = null;
 
-  const homeStyle = getTacticStyleProfile(state.homeTactic);
-  const awayStyle = getTacticStyleProfile(state.awayTactic);
+  const homeStyle = getTacticStyleProfile(summaryHome);
+  const awayStyle = getTacticStyleProfile(summaryAway);
 
   // The summary engine models passing by team. Scale by active links, not club reputation.
   const cohesion = (side:'home'|'away') => (state.activeLinks?.[side]??[]).reduce((n,p)=>n+p.bonus,0)*.0015;
@@ -1270,12 +1337,15 @@ function stepLegacyMinute(
   const styleDiff = (homeStyle.possessionBias - awayStyle.possessionBias) * 0.085;
   const ownerStyle = prevWasHome ? homeStyle : awayStyle;
   const oppPress = prevWasHome
-    ? state.awayTactic.outOfPossession.pressingIntensity
-    : state.homeTactic.outOfPossession.pressingIntensity;
+    ? summaryAway.outOfPossession.pressingIntensity
+    : summaryHome.outOfPossession.pressingIntensity;
   const pressPenalty = oppPress === 'extrema' ? 0.06 : oppPress === 'alta' ? 0.035 : 0;
   const keepBonus = clamp(0.055 + ownerStyle.possessionBias * 0.08 - pressPenalty, 0.01, 0.12);
   const homePossProb = clamp(basePossProb + styleDiff + (prevWasHome ? keepBonus : -keepBonus), 0.28, 0.72);
-  const homeHasBall = rng() < homePossProb;
+  // A corner continues the attack, but does not reserve a shot.
+  const fromCorner=state.summaryCorner;
+  delete state.summaryCorner;
+  const homeHasBall = fromCorner?fromCorner==='home':rng()<homePossProb;
 
   if (homeHasBall) state.possessionTicksHome++;
   else state.possessionTicksAway++;
@@ -1289,8 +1359,8 @@ function stepLegacyMinute(
   const defStr = homeHasBall ? awayStr : homeStr;
   const atkStats = homeHasBall ? state.homeStats : state.awayStats;
   const defStats = homeHasBall ? state.awayStats : state.homeStats;
-  const atkTactic = homeHasBall ? state.homeTactic : state.awayTactic;
-  const defTactic = homeHasBall ? state.awayTactic : state.homeTactic;
+  const atkTactic = homeHasBall ? summaryHome : summaryAway;
+  const defTactic = homeHasBall ? summaryAway : summaryHome;
   const atkStyle = homeHasBall ? homeStyle : awayStyle;
   const atkPlayers = homeHasBall ? state.homePlayers : state.awayPlayers;
   const defPlayers = homeHasBall ? state.awayPlayers : state.homePlayers;
@@ -1309,12 +1379,21 @@ function stepLegacyMinute(
   const isTurnover = prevOwner !== atkClubId;
   state.ballOwnerTeamId = atkClubId;
 
-  const passCount = Math.max(2,atkStyle.passesPerMin - 2 + Math.floor(rng()*3));
+  // Estimate the number of touches possible in the same active interval.
+  const perAction=atkStyle.isPatient?1.65:atkStyle.isDirect?2.65:2.01;
+  const passCount=Math.max(2,Math.floor(18/perAction+rng()*3-.8));
+  if(!fromCorner&&(state.attackStage===0||isTurnover)){
+    const choices=state.summaryExits??={home:[0,0,0],away:[0,0,0]};
+    const focus=atkTactic.inPossession.focusPlay;
+    const sidePreference=focus==='esquerda'?0:focus==='direita'?2:focus==='meio'?1:-1;
+    const lane=sidePreference>=0&&rng()<.48?sidePreference:Math.floor(rng()*3);
+    choices[atkSide][lane]++;
+  }
   const passAcc = Math.min(
     0.94,
     Math.max(
       0.57,
-      0.59 + cohesion(atkSide) +
+      0.73 + cohesion(atkSide) +
         atkStyle.possessionBias * 0.14 +
         (atkStr.buildup / Math.max(1, atkStr.buildup + defStr.pressing)) * 0.22
     )
@@ -1334,10 +1413,11 @@ function stepLegacyMinute(
       atkTactic.outOfPossession.engagementBlock === 'bloco_alto';
     if (atkStyle.isDirect) {
       // Time direto / contra-ataque já estica a bola verticalmente!
-      nextStage = stageRoll < 0.56 ? 2 : stageRoll < 0.88 ? 1 : 0;
+      nextStage = stageRoll < 0.44 ? 2 : stageRoll < 0.86 ? 1 : 0;
     } else if (atkStyle.isPatient || atkTactic.inPossession.playOutFromBack) {
       // Time de posse / saída curta começa de trás (ou no meio se roubou em contra-pressão)
-      nextStage = highPressWin && stageRoll < 0.42 ? 1 : 0;
+      // Parte das recuperações já ocorre no meio, inclusive com saída curta.
+      nextStage = stageRoll < (highPressWin ? .51 : .19) ? 1 : 0;
     } else {
       nextStage = highPressWin && stageRoll < 0.5 ? 1 : stageRoll < 0.45 ? 0 : 1;
     }
@@ -1360,6 +1440,24 @@ function stepLegacyMinute(
       else if (state.attackStage === 2) nextStage = stageRoll < 0.65 ? 3 : 2;
       else nextStage = stageRoll < 0.6 ? 3 : 2;
     }
+  }
+  // Estimativa da primeira disputa na bola parada, com os jogadores em campo.
+  const leap=(p:Player)=>.4*p.attributes.impulsao+.4*(p.attributes.cabeceio??p.attributes.finalizacao)+.2*p.attributes.forca;
+  const bestThree=(list:Player[])=>{
+    const values=list.filter(p=>p.macroPosition!=='GOL').map(leap).sort((a,b)=>b-a).slice(0,3);
+    return values.reduce((a,b)=>a+b,0)/Math.max(1,values.length);
+  };
+  const lofted=fromCorner&&atkTactic.setPieces.cornerRoutine!=='curto';
+  if(fromCorner){
+    const awarded=state.cornerLog?.at(-1);
+    if(awarded){
+      awarded.takenAt=elapsed(state);
+      awarded.routine=atkTactic.setPieces.cornerRoutine??'primeira_trave';
+    }
+    const edge=lofted?clamp((bestThree(activeAtk)-bestThree(activeDef))*.014,-.11,.11):0;
+    const delivery=stageRoll+edge;
+    nextStage=delivery<(lofted?.47:.68)?0:delivery<.83?1:lofted&&delivery>.92?3:2;
+    if(awarded)awarded.first=nextStage>0||!lofted?'attack':'defence';
   }
   state.attackStage = nextStage;
 
@@ -1473,6 +1571,13 @@ function stepLegacyMinute(
   let duelAttackBoost = 1.0;
   let forcedShotFromDice = false;
   let duelKilledPlay = false;
+  let drawnFoul=false;
+  let duelMarker:Player|undefined;
+  const corner=(cause:Corner['source'])=>{
+    awardCorner(state,atkSide,cause,undefined,true);
+    state.summaryCorner=atkSide;
+    state.attackStage=0;
+  };
 
   if (rng() < 0.42) {
   // Mapa rápido das posições reais em campo para contar defensores no raio (1x1 vs Dobra vs Caixa!)
@@ -1529,6 +1634,7 @@ function stepLegacyMinute(
     state.diceLogs = [...newLogs.reverse(), ...state.diceLogs].slice(0, 60);
 
     const primaryDef = setup.defenders[0];
+    duelMarker=primaryDef;
     if (resolved.attackerWon) {
       atkStats.duelsWon += 1;
       atkRatings[carrier.id] = Math.min(9.8, (atkRatings[carrier.id] ?? 6.5) + 0.14);
@@ -1567,9 +1673,9 @@ function stepLegacyMinute(
         state.passTrailKind = 'none';
         state.phaseLabel = `❌ ${state.ballCarrierName} erra o domínio e perde a bola!`;
       } else if (act === 'Falta sofrida') {
-        defStats.fouls += 1;
+        drawnFoul=true;
         duelAttackBoost = 1.15;
-        state.phaseLabel = `🟨 Falta sofrida por ${state.ballCarrierName}!`;
+        state.phaseLabel = `Falta sofrida por ${state.ballCarrierName}!`;
       } else {
         duelAttackBoost = 1.12;
         state.passTrailKind = 'pass';
@@ -1599,11 +1705,28 @@ function stepLegacyMinute(
 
     } // setup.defenders.length
   // Falta / Cartão
-  if (rng() < 0.055 * defStr.foulRisk) {
+  const contactFoul=drawnFoul||rng()<Math.min(.55,.272 * defStr.foulRisk);
+  if (contactFoul) {
     defStats.fouls += 1;
-    const defenders = pickActivePlayers(defTactic, defPlayers, defSentOff, 'DEF');
-    const offender = weightedPick(defenders, (p) => p.attributes.agressividade * PERSONALITIES[p.personality].cardRiskMult,rng);
-    if (rng() < 0.26 * PERSONALITIES[offender.personality].cardRiskMult) {
+    // Faltas do duelo pertencem ao marcador. Nos demais contatos, considere o
+    // setor da jogada, o corredor e a contenção de quem já foi advertido.
+    const booked=new Set(state.events.filter(e=>e.type==='yellow'&&e.teamId===defClubId).map(e=>e.playerId));
+    const position=(p:Player)=>defTactic.slots.find(slot=>slot.playerId===p.id)!;
+    const outfield=activeDef.filter(p=>position(p).macroHint!=='GOL');
+    const hard=defTactic.outOfPossession.tackling==='duro';
+    const offender = drawnFoul && duelMarker ? duelMarker : weightedPick(outfield.length?outfield:activeDef,p=>{
+      const slot=position(p);
+      const depth=[20,46,65,81][nextStage];
+      const width=homeHasBall?100-state.ballY:state.ballY;
+      const vicinity=1/(1+Math.abs(slot.y-depth)/22+Math.abs(slot.x-width)/33);
+      const caution=booked.has(p.id)?(hard||slot.individualInstruction==='marcar_forte'?.52:.16):1;
+      return vicinity*caution*p.attributes.agressividade*PERSONALITIES[p.personality].cardRiskMult;
+    },rng);
+    const risk=PERSONALITIES[offender.personality].cardRiskMult;
+    const reckless=hard||position(offender).individualInstruction==='marcar_forte';
+    const forceRisk=clamp(1+(offender.attributes.agressividade-offender.attributes.decisoes)*.055,.55,1.6);
+    const red=rng()<.0043*risk*forceRisk*(reckless?1.7:1) && defSentOff.length<4;
+    if(!red && rng()<.19*risk*(reckless?1.35:1)){
       defStats.yellowCards += 1;
       defRatings[offender.id] = Math.max(4.5, (defRatings[offender.id] ?? 6.5) - 0.3);
       state.events.push({
@@ -1611,10 +1734,16 @@ function stepLegacyMinute(
         type: 'yellow',
         teamId: defClubId,
         playerId: offender.id,
+        reason:reckless?'Entrada temerária':'Entrada punível com advertência',
         text: `🟨 Cartão amarelo para ${offender.name} (${defShort}) após chegada firme no duelo.`,
         zoneX: state.ballX,
         zoneY: state.ballY,
       });
+    }
+    if((red||state.events.filter(e=>e.type==='yellow'&&e.playerId===offender.id).length>=2)&&defSentOff.length<4){
+       defSentOff.push(offender.id);
+       defStats.redCards++;
+       state.events.push({minute:state.minute,teamId:defClubId,playerId:offender.id,type:'red',reason:red?'Entrada violenta':'Segundo cartão amarelo',text:'Expulso · '+offender.name,zoneX:state.ballX,zoneY:state.ballY});
     }
   }
 
@@ -1622,14 +1751,14 @@ function stepLegacyMinute(
   const ratio = (atkStr.attack * atkStr.counterBonus * duelAttackBoost) / Math.max(1, atkStr.attack + defStr.defense);
   // Each macro possession may end with a run behind the defensive line.
   const line=defTactic.outOfPossession;
-  const offsideRisk=.077+(line.offsideTrap?.029:0)+(line.defensiveLine==='alta'?.018:line.defensiveLine==='baixa'?-.015:0)+(atkStyle.isDirect?.027:0);
-  const offside=nextStage>=1&&!duelKilledPlay&&rng()<offsideRisk;
+  const offsideRisk=.061+(line.offsideTrap?.029:0)+(line.defensiveLine==='alta'?.018:line.defensiveLine==='baixa'?-.015:0)+(atkStyle.isDirect?.027:0);
+  const offside=!fromCorner&&nextStage>=1&&!duelKilledPlay&&rng()<offsideRisk;
   if(offside){
     atkStats.offsides=(atkStats.offsides??0)+1;
     state.attackStage=0; state.ballOwnerTeamId=defClubId;
     state.events.push({minute:state.minute,type:'buildup',teamId:atkClubId,zoneX:state.ballX,zoneY:state.ballY,text:'Impedimento · '+atkShort});
   }
-  const canShootInStage = !offside && nextStage >= 1;
+  const canShootInStage = !offside && nextStage >= 1 && !duelKilledPlay;
   const stageShotMult = nextStage === 3 ? 2.3 : nextStage === 2 ? 1.85 : atkTactic.inPossession.finalThird==='rematar_sempre'?1.3:atkTactic.inPossession.finalThird==='levar_area'?.60:.94;
   const shotProb = !canShootInStage
     ? 0
@@ -1637,10 +1766,13 @@ function stepLegacyMinute(
     ? 0.03
     : forcedShotFromDice
     ? 0.9
-    : (0.43 + (ratio - 0.5) * 0.36) * stageShotMult;
+    : (.402 + (ratio - 0.5) * .44) * stageShotMult;
 
   if (shotProb > 0 && rng() < Math.max(0.02, Math.min(0.92, shotProb))) {
-    const shooter = weightedPick(activeAtk, (p) => {
+    if(fromCorner&&state.cornerLog?.length)state.cornerLog.at(-1)!.shot=true;
+    const outfield=activeAtk.filter(p=>p.macroPosition!=='GOL');
+    const shooter = weightedPick(outfield.length?outfield:activeAtk, (p) => {
+      if(lofted&&nextStage>=2)return Math.max(1,leap(p)-6)**2;
       const slot = atkTactic.slots.find((s) => s.playerId === p.id);
       const posMult = slot && slot.y < 30 ? 4.2 : slot && slot.y < 52 ? 2.0 : 0.4;
       const indMult = slot?.individualInstruction === 'chutar_menos' ? 0.55 : 1.0;
@@ -1657,8 +1789,8 @@ function stepLegacyMinute(
       0.58,
       Math.max(
         0.04,
-        (nextStage===3?.135:nextStage===2?.065:.003) +
-          (shooter.attributes.finalizacao / 20) * 0.078 +
+        (nextStage===3?.121:nextStage===2?.061:.013) +
+          0.056 +
           (ratio - 0.5) * 0.22 +
           (atkTactic.inPossession.finalThird === 'levar_area' ? 0.015 : -0.009) +
           (rng() - 0.45) * 0.14
@@ -1677,7 +1809,9 @@ function stepLegacyMinute(
     state.lastTickHighlight = true;
     minuteMomentum = (homeHasBall ? 1 : -1) * 78;
 
-    const onTargetProb = Math.min(0.76, 0.24 + (shooter.attributes.finalizacao / 20) * 0.31);
+    const strikeEnergy=(homeHasBall?state.homeStamina:state.awayStamina)[shooter.id]??80;
+    const technique=lofted&&nextStage>=2?leap(shooter):shooter.attributes.finalizacao;
+    const onTargetProb = Math.min(.8,.095+technique*.014+chanceQuality*.4+(strikeEnergy-80)*.0007);
     const shotRoll = Math.floor(rng() * 100) + 1;
     const onTargetPct = Math.round(onTargetProb * 100);
     const isOnTarget = shotRoll <= onTargetPct;
@@ -1685,7 +1819,7 @@ function stepLegacyMinute(
     if (isOnTarget) {
       atkStats.shotsOnTarget += 1;
       const gkFactor = defStr.goalkeeping / 75;
-      const goalProb = Math.min(0.72, Math.max(0.025, (chanceQuality * 1.86) / Math.max(0.7, gkFactor)));
+      const goalProb = Math.min(0.72, Math.max(0.025, (chanceQuality * 2.79) / Math.max(0.7, gkFactor)));
       const goalPct = Math.round(goalProb * 100);
       const goalRoll = Math.floor(rng() * 100) + 1;
       const isGoal = goalRoll <= goalPct;
@@ -1710,6 +1844,7 @@ function stepLegacyMinute(
       ].slice(0, 60);
 
       if (isGoal) {
+        if(fromCorner&&state.cornerLog?.length)state.cornerLog.at(-1)!.goal=true;
         if (atkSide === 'home') state.homeGoals += 1;
         else state.awayGoals += 1;
 
@@ -1736,13 +1871,14 @@ function stepLegacyMinute(
           teamId: atkClubId,
           playerId: shooter.id,
           assistPlayerId: assister.id !== shooter.id ? assister.id : undefined,
+          origin:fromCorner?'corner':undefined,
           text: `⚽ GOOOL do ${atkShort}! ${shooter.name} (${roleName}) recebe de ${assister.name} e manda pro fundo da rede!`,
           zoneX: state.ballX,
           zoneY: 50,
         });
       } else {
         if (defGk) defRatings[defGk.id] = Math.min(9.8, (defRatings[defGk.id] ?? 6.5) + 0.32);
-        if (rng() < 0.4) atkStats.corners += 1;
+        if (rng() < clamp(.38+(chanceQuality-.10)*.6-(defGk?.attributes.reflexos??12)*.002,.16,.56)) corner('save');
         state.phaseLabel = `🧤 Grande defesa de ${defGk?.name.split(' ').slice(-1)[0] ?? 'Goleiro'}!`;
         state.activeBanner = {
           id: state.minute * 100 + atkStats.shots,
@@ -1761,6 +1897,10 @@ function stepLegacyMinute(
           zoneY: 50,
         });
       }
+    } else if(shotRoll<=onTargetPct+(nextStage===3?27:nextStage===2?25:19)){
+      // A blocked shot still counts as a shot, never as a keeper save.
+      state.phaseLabel='Finalização bloqueada';
+      if(rng()<(nextStage===1?.57:.70))corner('block');
     } else if (chanceQuality > 0.18) {
       state.phaseLabel = `⚡ Finalização perigosa de ${shooter.name.split(' ').slice(-1)[0]} pra fora!`;
       state.events.push({
@@ -1775,12 +1915,30 @@ function stepLegacyMinute(
     }
     // Após finalização (gol, defesa ou fora), o lance reinicia da saída de bola/tiro de meta
     state.attackStage = 0;
+  } else if(!offside&&!contactFoul&&nextStage>=2){
+    const wide=zoneKind==='flank'||Math.abs(finalBallY-50)>17;
+    const risk=duelKilledPlay?.52:wide?.54:.32;
+    if(rng()<risk)corner(duelKilledPlay?'tackle':wide?'cross':'clearance');
+  } else if(!offside&&!contactFoul&&!duelKilledPlay&&nextStage===1&&(homeHasBall?finalBallX:100-finalBallX)>=50){
+    // Resolve the last pass of a midfield possession. A through ball or an
+    // early cross can be cut out behind the defence before a shot is taken.
+    const wide=Math.abs(finalBallY-50)>14;
+    const deep=wide?(atkTactic.inPossession.crossType==='antecipados'?.81:.66):
+      atkStyle.isDirect?.72:atkStyle.isPatient?.3:.45;
+    if(rng()<deep&&rng()<(wide?.51:.32))corner(wide?'cross':'clearance');
   }
 
   state.momentumHistory = [...state.momentumHistory.slice(-44), minuteMomentum];
 
-  if (state.minute >= 90) {
-    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
+  const whistle=endMinute(state);
+  if(whistle)delete state.summaryCorner;
+  if(whistle && state.minute===45){
+    state.isHalftime=true;
+    state.events.push({minute:45,extra:state.clock?.extra||undefined,type:'halftime',text:'Intervalo',zoneX:50,zoneY:50});
+    runManagerAI(state,'home',userClubId);runManagerAI(state,'away',userClubId);
+  }
+  if (whistle && state.minute >= 90) {
+    const isKnockout = knockoutAtFullTime(state);
     if (isKnockout && needsShootout(state)) {
       state.needsPenalties = true;
       state.finished = false;
@@ -1840,70 +1998,110 @@ function stepLegacyMinute(
 }
 
 function runSpatialManagerAI(state: LiveMatchState, side:'home'|'away', userClubId:string|null){
-  const h=side==='home',id=h?state.homeClubId:state.awayClubId;if(id===userClubId)return;
-  const stars=h?state.homeManagerStars:state.awayManagerStars,t=h?state.homeTactic:state.awayTactic,me=h?state.homeStats:state.awayStats,rival=h?state.awayStats:state.homeStats;
-  const diff=h?state.homeGoals-state.awayGoals:state.awayGoals-state.homeGoals;
+  const h=side==='home',id=h?state.homeClubId:state.awayClubId;
+  if(id===userClubId){
+    // A autorização é só para trocas físicas. Preserva formação, ordens e pedidos do técnico.
+    if(state.autoChanges===side&&state.userAssistant&&state.minute>=55&&!state.changesDue?.some(v=>v.side===side)){
+      const threshold=45+state.userAssistant.stars*4+Math.max(0,state.minute-65)*.4;
+      const event=performAISubstitution(state,side,threshold);
+      if(event)state.events.push(event);
+    }
+    return;
+  }
+  const stars=h?state.homeManagerStars:state.awayManagerStars,me=h?state.homeStats:state.awayStats,rival=h?state.awayStats:state.homeStats;
+  const diff=(h?1:-1)*(state.homeGoals+(state.priorHome??0)-state.awayGoals-(state.priorAway??0));
+  const coach=state.coaching?.[side],adapt=coach?.adaptability??stars*4;
   const checkpoint=1000+(h?0:100)+state.minute;if(state.aiAdjustmentsDone.includes(checkpoint))return;state.aiAdjustmentsDone.push(checkpoint);
-  if(state.minute>=55){const e=performAISubstitution(state,side,stars===1?50:stars===2?60:stars===3?67:stars===4?73:78);if(e)state.events.push(e);}
-  if(stars<=2)return;
+  if(state.minute>=55){
+    // O titular esgotado perde capacidade de recompor. A comissão pode antecipar
+    // a troca se houver reserva em melhores condições para a função.
+    const threshold=Math.min(80,58+stars*3+Math.floor((state.minute-55)/3));
+    const e=performAISubstitution(state,side,threshold);
+    if(e)state.events.push(e);
+  }
+  const base=h?state.homeTactic:state.awayTactic;
+  const previous=currentResponse(state,side);
+  const response=planFor(state,side)==='none'?chooseResponse(state,side,stars):undefined;
+  state.scoreResponses={...state.scoreResponses,[side]:response};
+  const change=response===previous?'':response?responseText[response]:'retoma o plano inicial após a mudança do jogo';
+  // As alterações de prancheta não reescrevem as táticas nos quadros já exibidos.
+  const t=structuredClone(base);
+  const adaptable=stars>2||adapt>=12;
+  const read=adaptable?readBuildUp(state,side,adapt):undefined;
+  const prior=JSON.stringify(t);
   const op=state.spatial?.telemetry[h?'away':'home'];
   const threat=state.spatial?.telemetry[side].shotThreat??me.xg;
   const rivalThreat=op?.shotThreat??rival.xg;
   let reason='';
-  if(diff>0&&state.minute>=75){t.mentality='defensiva';t.inTransition.whenBallLost='reagrupar';t.inPossession.tempo='lento';t.inPossession.timeWasting='as_vezes';reason='protege a vantagem e mantém o bloco';}
-  else if(stars>=4&&op&&op.lineSamples>=8&&op.lineSum/op.lineSamples>42&&diff<=0){t.inPossession.passingDirectness='direto';t.inTransition.whenBallWon='contra_ataque';t.inPossession.tempo='elevado';reason='identificou espaço atrás da linha defensiva';}
-  else if(stars>=4&&op&&op.passCount>12&&op.passMetres/op.passCount<17&&me.possession<45){t.outOfPossession.engagementBlock='bloco_medio';t.outOfPossession.pressingIntensity='alta';t.inTransition.whenBallLost='contra_pressao';reason='tenta interromper a circulação curta rival';}
-  else if(diff<0&&state.minute>=45){t.mentality=state.minute>=75?'muito_ofensiva':'ofensiva';t.inPossession.tempo='elevado';if(stars>=4&&threat<rivalThreat){t.inPossession.width='larga';t.inPossession.finalThird='equilibrado';}reason='aumenta a presença ofensiva para buscar o resultado';}
-  if(stars===5&&diff<0&&(state.minute===62||state.minute===70)&&threat+.35<rivalThreat){
-    const ids=new Set(t.slots.map(v=>v.playerId));const available=(h?state.homePlayers:state.awayPlayers).filter(p=>ids.has(p.id)&&!(h?state.homeSentOff:state.awaySentOff).includes(p.id)&&p.injuryDays===0);
-    if(available.length===11){const formation:FormationId=t.formation==='4-2-3-1'?'3-4-3':'4-2-3-1';const changed=applyFormationChange(t,formation,available);Object.assign(t,changed,{benchIds:t.benchIds});reason=`muda a estrutura para ${formation} após baixa criação de chances`;}
+  const seen=state.spatial?.telemetry[side];
+  if(adaptable&&seen&&seen.traps>=Math.max(2,5-Math.floor(adapt/6))&&seen.trapLosses>seen.trapEscapes&&!t.inPossession.switchPlay){
+    t.inPossession.switchPlay=true;t.inPossession.width='larga';
+    reason='abre o campo após '+seen.trapLosses+' perdas na saída';
   }
+  else if(!response&&stars>=4&&op&&op.passCount>12&&op.passMetres/op.passCount<17&&me.possession<45){
+    t.outOfPossession.engagementBlock='bloco_medio';t.outOfPossession.pressingIntensity='alta';
+    t.inTransition.whenBallLost='contra_pressao';reason='tenta interromper a circulação curta rival';
+  }
+  if(response==='chase'&&adapt>=16&&stars>=4&&diff<0&&(state.minute===62||state.minute===70)&&threat+.35<rivalThreat){
+    const ids=new Set(t.slots.map(v=>v.playerId));const available=(h?state.homePlayers:state.awayPlayers).filter(p=>ids.has(p.id)&&!(h?state.homeSentOff:state.awaySentOff).includes(p.id)&&p.injuryDays===0);
+    if(available.length===11){const formation:FormationId=coach?.formation&&coach.formation!==t.formation?coach.formation:t.formation==='4-2-3-1'?'3-4-3':'4-2-3-1';const changed=applyFormationChange(t,formation,available);Object.assign(t,changed,{benchIds:t.benchIds});reason=`muda a estrutura para ${formation} após baixa criação de chances`;}
+  }
+  if(JSON.stringify(t)===prior)reason='';
+  else if(h)state.homeTactic=t;
+  else state.awayTactic=t;
+  if(change)reason=reason?reason+' e '+change:change;
+  if(read)reason=reason?read+' e '+reason:read;
   if(reason){state.events.push({minute:state.minute,type:'ai_tactic',teamId:id,text:`${h?state.homeManagerName:state.awayManagerName} (${stars}★) ${reason}.`,zoneX:50,zoneY:50});}
 }
 
 /** All user speeds and skip controls use exactly this simulation. skipMicroSteps only omits snapshots. */
 export function stepMatchMinute(state: LiveMatchState, userClubId: string | null, options?: {skipMicroSteps?: boolean; edits?: readonly LiveEdit[]}): LiveMatchState {
   if(state.finished || state.needsPenalties)return state;
+  state.controlledClubId=userClubId;
   state.spatial ??= initSpatial(state);
-  if(state.isHalftime){state.isHalftime=false;secondHalf(state);}
-  state.minute++;
+  if(state.isHalftime)secondHalf(state);
+  beginMinute(state);
   if([30,55,62,70,76,82].includes(state.minute)){runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);}
   playSpatialMinute(state,!options?.skipMicroSteps,options?.edits);
+  const whistle=endMinute(state);
   // Finalize any 10-minute timed tactical order once its window closes or at 90'
   for (const side of ['home', 'away'] as const) {
     const timed = state.timedOrder?.[side];
-    if (timed && (state.minute >= timed.expiresMinute || state.minute >= 90)) {
+    if (timed && (elapsed(state) >= (timed.elapsedStart??timed.startedMinute)+10 || (whistle&&state.minute===90))) {
       const st = side === 'home' ? state.homeStats : state.awayStats;
-      const stamVals = Object.values(side === 'home' ? state.homeStamina : state.awayStamina);
+      const stamVals = activeStamina(state,side);
       const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 70;
-      const from=timed.startedMinute, duration=state.minute-from;
+      const from=timed.elapsedStart??timed.startedMinute, duration=elapsed(state)-from;
       const marks=(state.marks??[]).filter(x=>x.side===side);
-      const count=(type:'loss'|'shot'|'switch',end:number)=>marks.filter(x=>x.kind===type&&x.minute>end-duration&&x.minute<=end).length;
+      const count=(type:'loss'|'shot'|'switch',end:number)=>marks.filter(x=>x.kind===type&&(x.elapsed??x.minute)>end-duration&&(x.elapsed??x.minute)<=end).length;
       state.timedOrderReport = {
         ...state.timedOrderReport,
         [side]: {
           orderLabel: timed.label,
-          minuteWindow: `${from}'–${state.minute}'`,baseline:Math.min(from,duration),
-          beforeErrors: count('loss',from),afterErrors:count('loss',state.minute),
-          beforeChances: count('shot',from),afterChances:count('shot',state.minute),
-          beforeSwitches:count('switch',from),weakSideReceptionsGain:count('switch',state.minute),
+          startElapsed:from,endElapsed:elapsed(state),
+          minuteWindow: `${timed.startedMinute}${timed.startedExtra?'+'+timed.startedExtra:''}′–${state.minute}${state.clock?.extra?'+'+state.clock.extra:''}′`,baseline:Math.min(from,duration),
+          beforeErrors: count('loss',from),afterErrors:count('loss',elapsed(state)),
+          beforeChances: count('shot',from),afterChances:count('shot',elapsed(state)),
+          beforeSwitches:count('switch',from),weakSideReceptionsGain:count('switch',elapsed(state)),
           staminaCost: Math.max(0, Math.round(timed.beforeAvgStamina - avgStam)),
         },
       };
       delete state.timedOrder![side];
     }
   }
-  if(state.minute===45){
-    state.isHalftime=true;state.assistantTip=buildAssistantHalftimeTip(state,userClubId);
-    state.events.push({minute:45,type:'halftime',text:`Intervalo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
+  if(whistle&&state.minute===45){
+    finishPeriod(state);
+    state.isHalftime=true;applyChanges(state);state.assistantTip=buildAssistantHalftimeTip(state,userClubId);
+    state.events.push({minute:45,extra:state.clock?.extra||undefined,type:'halftime',text:`Intervalo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:45,kind:'halftime',title:'INTERVALO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#F59E0B'};
     runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);
   }
-  if(state.minute>=90){
-    const isKnockout = state.competition === 'cup' || (state.competition === 'continental' && Boolean(state.continentalStage && state.continentalStage !== 'Grupos'));
+  if(whistle&&state.minute>=90){
+    finishPeriod(state);
+    const isKnockout = knockoutAtFullTime(state);
     state.needsPenalties=isKnockout&&needsShootout(state);
     state.finished=!state.needsPenalties;
-    state.events.push({minute:90,type:'fulltime',text:state.needsPenalties?'Empate: disputa de pênaltis':`Fim de jogo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
+    state.events.push({minute:90,extra:state.clock?.extra||undefined,type:'fulltime',text:state.needsPenalties?'Empate: disputa de pênaltis':`Fim de jogo: ${state.homeShort} ${state.homeGoals} - ${state.awayGoals} ${state.awayShort}`,zoneX:50,zoneY:50});
     state.activeBanner={id:90,kind:'fulltime',title:state.needsPenalties?'PÊNALTIS':'FIM DE JOGO',subtitle:`${state.homeGoals} - ${state.awayGoals}`,accentColor:'#10B981'};
   }
   return state;
@@ -1915,7 +2113,7 @@ export function needsShootout(state: Pick<LiveMatchState,'homeGoals'|'awayGoals'
 
 function penaltyAudit(state:LiveMatchState|undefined,side:'home'|'away',trace:ProbabilityTrace,roll:number,scored:boolean,taker?:Player,keeper?:Player){
   if(!state?.auditEntries)return;
-  state.auditEntries.push({id:(state.auditEntries.at(-1)?.id??0)+1,minute:90,second:0,teamSide:side,kind:'shot',actorId:taker?.id,actorName:taker?.name,targetId:keeper?.id,targetName:keeper?.name,defenders:keeper?[{id:keeper.id,name:keeper.name}]:[],zone:'Grande área',...trace,roll,outcome:scored?'gol':'pênalti perdido',summary:`Pênalti${taker?' de '+taker.name:''}: ${scored?'converteu':'perdeu'}`,rule:'Disputa de pênaltis; sorteio contínuo menor que a chance final.'});
+  state.auditEntries.push({id:(state.auditEntries.at(-1)?.id??0)+1,minute:elapsed(state),official:90,extra:state.clock?.extra||undefined,second:0,teamSide:side,kind:'shot',actorId:taker?.id,actorName:taker?.name,targetId:keeper?.id,targetName:keeper?.name,defenders:keeper?[{id:keeper.id,name:keeper.name}]:[],zone:'Grande área',...trace,roll,outcome:scored?'gol':'pênalti perdido',summary:`Pênalti${taker?' de '+taker.name:''}: ${scored?'converteu':'perdeu'}`,rule:'Disputa de pênaltis; sorteio contínuo menor que a chance final.'});
 }
 export function penaltyGroup(match:LiveMatchState,side:'home'|'away',selectedTakerIds:string[]=[]): { takers: Player[]; gk: Player } {
     const tactic = side === 'home' ? match.homeTactic : match.awayTactic;
@@ -1929,20 +2127,18 @@ export function penaltyGroup(match:LiveMatchState,side:'home'|'away',selectedTak
     const gk = active.find(p => p.id === keeper) ?? active.find(p => p.macroPosition === 'GOL') ?? active[0] ?? players[0];
 
     if (!active.length) return { takers: [gk], gk };
-    if (selectedTakerIds.length > 0) {
-      const chosen = selectedTakerIds
-        .map((id) => active.find((p) => p.id === id))
-        .filter((p): p is Player => Boolean(p));
-      const rest = active
-        .filter((p) => !selectedTakerIds.includes(p.id))
-        .sort((a, b) => b.attributes.finalizacao - a.attributes.finalizacao);
-      return { takers: [...chosen, ...rest], gk };
-    }
-
-    const sorted = [...active].sort(
-      (a, b) => b.attributes.finalizacao + b.attributes.decisoes - (a.attributes.finalizacao + a.attributes.decisoes)
-    );
-    const first=sorted.find(p=>p.id===tactic.setPieces.penaltyTakerId);return { takers: first?[first,...sorted.filter(p=>p.id!==first.id)]:sorted, gk };
+    const opponent=side==='home'?match.awayTactic:match.homeTactic;
+    const othersOut=side==='home'?match.awaySentOff:match.homeSentOff;
+    const opponents=new Set(opponent.slots.map(s=>s.playerId).filter(id=>id&&!othersOut.includes(id)));
+    const limit=Math.min(active.length,opponents.size||active.length);
+    const order=new Set(selectedTakerIds.length?selectedTakerIds:[tactic.setPieces.penaltyTakerId]);
+    const chosen=[...order].map(id=>active.find(p=>p.id===id)).filter((p):p is Player=>!!p);
+    const rank=(p:Player)=>1.8*p.attributes.finalizacao+p.attributes.decisoes-(((side==='home'?match.homeStamina:match.awayStamina)[p.id]??100)<60?6:0);
+    const sorted=active.filter(p=>!order.has(p.id)).sort((a,b)=>rank(b)-rank(a));
+    const takers=[...chosen,...sorted].slice(0,limit);
+    // Quem permanecer no gol também deve integrar o grupo de elegíveis.
+    if(!takers.includes(gk))takers[takers.length-1]=gk;
+    return {takers,gk};
   };
 
 export function shootoutDecided(hTaken:number,aTaken:number,hScore:number,aScore:number){
@@ -1964,6 +2160,35 @@ export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: n
   return scored;
 }
 
+// A mesma cobrança é usada pelo botão de uma rodada, pela sequência
+// automática do estádio e pela simulação da carreira. Só a escalação pode variar.
+export function shootoutKick(state:LiveMatchState,side:'home'|'away',index:number,
+    group:ReturnType<typeof penaltyGroup>,opponent:ReturnType<typeof penaltyGroup>){
+  const taker=group.takers[index%group.takers.length];
+  const home=side==='home';
+  const studied=!!(home?state.matchPrep?.awayStudiedTakers:state.matchPrep?.homeStudiedTakers)?.includes(taker.id);
+  const energy=(home?state.homeStamina:state.awayStamina)[taker.id]??75;
+  const rng=createSeededRng(state.rngSeed+(home?100003:200003)+index*31);
+  const scored=resolvePenaltyKick(taker,opponent.gk,energy,rng,{state,side,studiedByKeeper:studied});
+  return {taker,studied,scored};
+}
+
+export function finishShootout(state:LiveMatchState){
+  if(!state.needsPenalties)return;
+  const home=penaltyGroup(state,'home'),away=penaltyGroup(state,'away');
+  let h=0,a=0;
+  for(let i=0;;i++){
+    if(shootoutKick(state,'home',i,home,away).scored)h++;
+    if(shootoutDecided(i+1,i,h,a))break;
+    if(shootoutKick(state,'away',i,away,home).scored)a++;
+    if(shootoutDecided(i+1,i+1,h,a))break;
+  }
+  state.penaltyHome=h;
+  state.penaltyAway=a;
+  state.needsPenalties=false;
+  state.finished=true;
+}
+
 export function simulateFullMatchFast(
   fixture: Fixture,
   home: Club,
@@ -1977,23 +2202,6 @@ export function simulateFullMatchFast(
   while (!state.finished && !state.needsPenalties) {
     if(options?.userClubId)stepMatchMinute(state,options.userClubId,{skipMicroSteps:true});else stepLegacyMinute(state, null, { skipMicroSteps: true });
   }
-  if (state.needsPenalties) {
-    const homeGroup=penaltyGroup(state,'home'), awayGroup=penaltyGroup(state,'away');
-    let pH=0,pA=0;
-    for(let i=0;;i++){
-      const h=homeGroup.takers[i%homeGroup.takers.length];
-      const a=awayGroup.takers[i%awayGroup.takers.length];
-      if(resolvePenaltyKick(h,awayGroup.gk,state.homeStamina[h.id]??75,
-        createSeededRng(state.rngSeed+100003+i*31),{state,side:'home',studiedByKeeper:state.matchPrep?.awayStudiedTakers.includes(h.id)}))pH++;
-      if(shootoutDecided(i+1,i,pH,pA))break;
-      if(resolvePenaltyKick(a,homeGroup.gk,state.awayStamina[a.id]??75,
-        createSeededRng(state.rngSeed+200003+i*31),{state,side:'away',studiedByKeeper:state.matchPrep?.homeStudiedTakers.includes(a.id)}))pA++;
-      if(shootoutDecided(i+1,i+1,pH,pA))break;
-    }
-    state.penaltyHome = pH;
-    state.penaltyAway = pA;
-    state.needsPenalties = false;
-    state.finished = true;
-  }
+  finishShootout(state);
   return state;
 }

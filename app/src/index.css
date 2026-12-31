@@ -266,7 +266,15 @@ html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .live-controlbar button:disabled {opacity:.45;}
 .live-more summary {cursor:pointer; list-style:none;}.live-more summary::-webkit-details-marker {display:none;}
 .live-more-menu {position:absolute; right:8px; bottom:calc(100% + 4px); z-index:1; display:grid; gap:6px; background:#111a28; border:1px solid #354456; border-radius:8px; padding:8px; box-shadow:0 6px 20px #0008;}
-.live-more-menu label {display:grid; gap:3px; font-size:11px; color:#adbdcb;}
+.live-more-menu {width:min(290px,calc(100vw - 16px));max-height:calc(100dvh - 148px);overflow:auto;overscroll-behavior:contain;}
+.live-more-menu label {display:grid; gap:3px; font-size:12px; color:#c9d9e7;}
+.live-more-menu label:has(input[type=checkbox]) {display:flex;gap:8px;align-items:center;padding-block:4px;}
+.live-broadcast :is(button,select,summary,input):focus-visible {outline:2px solid #fed766;outline-offset:-2px;}
+.tactics-dead-ball label:has(select) {min-width:0;}
+.tactics-dead-ball select {text-overflow:ellipsis;}
+@media (prefers-reduced-motion: reduce) {
+  .live-field-tools, .live-command-group, .live-broadcast .animate-pulse {transition:none;animation:none;}
+}
 .live-penalties {overflow:auto; overscroll-behavior:contain; -webkit-overflow-scrolling:touch;}
 .live-penalties > div {max-height:100%; overflow:auto;}
 @media (max-width:730px) {.live-controlbar {flex-wrap:wrap; gap:4px; padding:4px 6px;}.live-command-group {gap:3px;}.live-controlbar button,.live-controlbar select,.live-more summary {padding:4px 6px;}.live-side.live-drawer {width:min(360px,85%);}.prematch-lineup {grid-template-columns:1fr;}}
@@ -455,3 +463,27 @@ html { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
 .gf-budget thead {position:sticky; top:0; background:#1d3045; color:#fff}
 .gf-budget small {display:block; color:#b7cee1; font-weight:400}
 .gf-budget p {color:#a4b7ce; line-height:1.4}
+
+.live-cautions {margin:4px 0 8px;padding:9px 11px;font-size:12px;line-height:1.45;background:#101c2a;border:1px solid #394859;border-radius:8px;text-align:left;}
+.live-cautions h4 {font-weight:700;color:#ffdb85;}
+.live-cautions > div {border-top:1px solid #28394a;padding-top:6px;margin-top:6px;color:#e6edf5;}
+.live-cautions small {display:block;color:#b9c7d8;font-size:11px;}
+.live-cautions button {display:block;min-height:40px;padding:6px 10px;margin-top:6px;background:#243b50;border:1px solid #56738c;border-radius:6px;color:white;font-weight:600;}
+.live-cautions button:focus-visible,.live-controlbar :focus-visible,.live-drawer :focus-visible {outline:2px solid #ffdb85;outline-offset:-2px;}
+
+/* Mantém as cores dos uniformes e o gramado ao reforçar o contraste dos painéis. */
+.live-broadcast[data-contrast="true"] :is(.live-controlbar,.live-more-menu,.live-scoreboard,.live-tactics-hud,[role=dialog],.phase3-post-card) {
+  background-color:#030712;
+  border-color:#cbd5e1;
+  color:#fff;
+}
+.live-broadcast[data-contrast="true"] :is(.text-slate-500,.text-slate-400,.text-slate-300,.live-more-menu label,.live-plan-settings,.live-plan-metrics) {
+  color:#f8fafc;
+}
+.live-broadcast[data-contrast="true"] :is(button,select,summary) {
+  border-color:#e2e8f0;
+  text-decoration-thickness:2px;
+}
+.live-broadcast[data-contrast="true"] :is(button,select):disabled {opacity:.75}
+.live-broadcast[data-contrast="true"] :is(button,select,summary,input):focus-visible {outline:3px solid #ffc600;outline-offset:-3px}
+.live-broadcast[data-contrast="true"] .live-more-menu label:has(input[type=checkbox]) {min-height:36px}

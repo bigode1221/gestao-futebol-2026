@@ -24,7 +24,8 @@ export function formerAssistant(s:GameSave|undefined,opponent:Club){
 export function knowsScheme(s:GameSave|undefined,observer:Club,target:Club){
   if(!s||target.id!==s.userClubId)return false;
   const former=formerAssistant(s,observer);
-  return !!former&&former.formation===target.tactic.formation&&former.directness===target.tactic.inPossession.passingDirectness;
+  const last=target.tacticalMemory?.recentPatterns.filter(p=>p.coverage!=='resumo'&&p.dateIso<=s.currentDateIso).at(-1);
+  return !!former&&(!last||(former.formation===last.formation&&(!last.passingDirectness||former.directness===last.passingDirectness)));
 }
 
 // Antes da preparação, inclusive na simulação rápida. Só substitui as listas da cópia.

@@ -1,4 +1,4 @@
-import { promisedBonus } from './phase2Finance';
+import {userMatchOptions} from './userMatch';
 import { advanceCareerToDate, commitRoundAndAdvance } from './seasonEngine';
 import { simulateFullMatchFast, type LiveMatchState } from './matchEngine';
 import { createAuditArchive, type MatchAuditArchive } from './matchAudit';
@@ -15,7 +15,7 @@ export function resolveSeasonTaskWithAudit(task:SeasonTask):SeasonTaskResult {
     const h=save.clubs.find(c=>c.id===f.homeClubId) ?? resolveContinentalClub(save, f.homeClubId);
     const a=save.clubs.find(c=>c.id===f.awayClubId) ?? resolveContinentalClub(save, f.awayClubId);
     if(!h||!a)throw Error('Clube indisponível');
-    match=simulateFullMatchFast(f,h,a,{userClubId:save.userClubId,fanConfidence:save.fanConfidence,pressEffect:save.activePressEffect??null,showEngineAuditLog:save.showEngineAuditLog,bonusM:promisedBonus(save,f),leagueClubCount:save.clubs.length,save});
+    match=simulateFullMatchFast(f,h,a,userMatchOptions(save,f));
   }
   const fixture=[...save.fixtures,...save.cupFixtures,...(save.continentalFixtures??[])].find(f=>f.id===match.fixtureId);
   const next=commitRoundAndAdvance(save,match);

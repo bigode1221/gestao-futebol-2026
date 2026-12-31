@@ -1,3 +1,4 @@
+import {activeStamina,elapsed,auditInstant} from './matchClock';
 import { matchAttributes } from './matchSkills';
 import type { Player, PlayerAttributes, Fixture } from './types';
 import type { LiveMatchState } from './matchEngine';
@@ -117,7 +118,7 @@ export function orient(s: LiveMatchState, side: Side, kind: 'shout' | 'order', n
     const id = s.spatial.seq + 1;
     next.spatial = { ...s.spatial, seq: id };
     next.auditEntries = [...s.auditEntries, {
-      id, minute: s.minute, second: 0, teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
+      id, ...auditInstant(s), teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
       basePct: null, modifiers: [], finalPct: null, roll: null, outcome: text, benchReason: reason,
       summary: `${name} · ${reason} · ${delta} p.p. nos duelos`, rule: 'Decisão do treinador, sem sorteio.',
     }];
@@ -132,7 +133,7 @@ export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedO
   const st = side === 'home' ? s.homeStats : s.awayStats;
   const tel = s.spatial?.telemetry[side];
   const stamMap = side === 'home' ? s.homeStamina : s.awayStamina;
-  const stamVals = Object.values(stamMap);
+  const stamVals = activeStamina(s,side);
   const avgStam = stamVals.length ? stamVals.reduce((a, b) => a + b, 0) / stamVals.length : 80;
   const exposed = side === 'home' ? s.matchPrep?.homeExposedFlank : s.matchPrep?.awayExposedFlank;
   const weakSide = exposed === 'right' ? (tel?.left ?? 0) : exposed === 'left' ? (tel?.right ?? 0) : Math.min(tel?.left ?? 0, tel?.right ?? 0);
@@ -140,7 +141,7 @@ export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedO
   const order: LiveTimedOrder = {
     kind,
     label: def.label,
-    startedMinute: s.minute,
+    startedMinute: s.minute,startedExtra:s.clock?.extra,elapsedStart:elapsed(s),
     expiresMinute: Math.min(90, s.minute + 10),
     beforeBuildUpErrors: (s.marks??[]).filter(x=>x.side===side&&x.kind==='loss'&&x.minute>s.minute-10).length,
     beforeChances: (s.marks??[]).filter(x=>x.side===side&&x.kind==='shot'&&x.minute>s.minute-10).length,
@@ -148,7 +149,7 @@ export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedO
     beforeAvgStamina: avgStam,
   };
   const teamId = side === 'home' ? s.homeClubId : s.awayClubId;
-  const text = `Ordem de 10 min: ${def.label} (até ${order.expiresMinute}').`;
+  const text = `Ordem do banco · ${def.label}.`;
   const next: LiveMatchState = {
     ...s,
     timedOrder: { ...s.timedOrder, [side]: order },
@@ -158,7 +159,7 @@ export function orientTimedOrder(s: LiveMatchState, side: Side, kind: LiveTimedO
     const id = s.spatial.seq + 1;
     next.spatial = { ...s.spatial, seq: id };
     next.auditEntries = [...s.auditEntries, {
-      id, minute: s.minute, second: 0, teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
+      id, ...auditInstant(s), teamSide: side, kind: 'choice', defenders: [], zone: 'Banco',
       basePct: null, modifiers: [], finalPct: null, roll: null, outcome: text, benchReason: 'ordem',
       summary: text, rule: 'Ajuste tático temporário (10 min); efeito medido no relatório pós-jogo.',
     }];

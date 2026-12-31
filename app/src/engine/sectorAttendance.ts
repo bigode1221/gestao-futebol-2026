@@ -1,3 +1,4 @@
+import {observeSession} from './tacticalIntel';
 import {trainingStory} from './stadiumStories';
 import type { Club, Fixture, GameSave } from './types';
 import { commerce, demand, fairTicket, fanbase, gameType, SECTORS, type GameType, type Sector, recordMoney } from './phase2Finance';
@@ -389,9 +390,7 @@ export function acceptOpenTrainingDeal(
   );
 
   if (mode === 'treino_completo') {
-    nextClub.tacticalMemory ??= { recentPatterns: [], penaltyBook: {} };
-    nextClub.tacticalMemory.openTrainingLeakDate = nextFixtureDateIso ?? next.currentDateIso;
-    nextClub.tacticalMemory.openTrainingLeakLevel = 0.35;
+    observeSession(nextClub,next.currentDateIso,nextFixtureDateIso??next.currentDateIso,'treino');
   }
 
   next.fanConfidence = Math.min(100, next.fanConfidence + (mode === 'treino_completo' ? 3 : 2));

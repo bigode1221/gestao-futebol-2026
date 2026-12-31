@@ -98,7 +98,8 @@ export function coverPoint(marker: PlayerOnField, rival: Point, ball: Point, dir
   const close = marker.slot.individualInstruction === 'marcar_forte';
   const dx = (direction === 1 ? 0 : 105) - rival.x, dy = 34 - rival.y;
   const length = Math.hypot(dx, dy) || 1;
-  const gap = (close ? 1.25 : 1.85) + (20 - marking) * .045;
-  const lane = Math.max(-.85, Math.min(.85, (ball.y - rival.y) * .12));
+  const gap = (close ? 1.05 : 1.65) + (20 - marking) * .045;
+  const bias = close ? .32 : .75;
+  const lane = Math.max(-bias, Math.min(bias, (ball.y - rival.y) * .12));
   return { x: rival.x + gap * dx / length, y: rival.y + gap * dy / length + lane };
 }

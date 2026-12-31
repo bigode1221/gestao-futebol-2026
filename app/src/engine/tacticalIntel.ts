@@ -30,9 +30,7 @@ export interface MatchPrepDrillInfo {
   shotBonusPct: number;
   setPieceBonusPct: number;
   defenseBonusPct: number;
-  pressBonusPct: number;
   extraLoad: number;
-  neutralizesFlankTrap: boolean;
 }
 
 export const MATCH_PREP_DRILLS: Record<MatchPrepDrill, MatchPrepDrillInfo> = {
@@ -46,79 +44,67 @@ export const MATCH_PREP_DRILLS: Record<MatchPrepDrill, MatchPrepDrillInfo> = {
     shotBonusPct: 0,
     setPieceBonusPct: 0,
     defenseBonusPct: 0,
-    pressBonusPct: 0,
     extraLoad: 0,
-    neutralizesFlankTrap: false,
   },
   saida_inversao: {
     id: 'saida_inversao',
     label: 'Saída + Inversão com Volante',
     shortLabel: 'Inversão',
-    benefit: '+3,5% precisão na construção e anula encaixe rival no seu lado forte.',
+    benefit: 'Melhora passes na saída e prepara o lado oposto para receber sob pressão.',
     tradeoff: 'Consome tempo de treino que iria para bola parada (-1,5% em escanteios).',
     passBonusPct: 3.5,
     shotBonusPct: 0,
     setPieceBonusPct: -1.5,
     defenseBonusPct: 0,
-    pressBonusPct: 0,
     extraLoad: 3,
-    neutralizesFlankTrap: true,
   },
   bola_parada: {
     id: 'bola_parada',
     label: 'Jogada Ensaiada (Escanteios e Faltas)',
     shortLabel: 'Bola Parada',
-    benefit: '+6% precisão em escanteios/faltas laterais e bônus na rotina treinada.',
+    benefit: 'Melhora a execução de escanteios e faltas laterais.',
     tradeoff: 'Menos foco em transição defensiva aberta (-1% cobertura de contra-ataque).',
     passBonusPct: 0,
     shotBonusPct: 0.8,
     setPieceBonusPct: 6,
     defenseBonusPct: -1,
-    pressBonusPct: 0,
     extraLoad: 2,
-    neutralizesFlankTrap: false,
   },
   finalizacao: {
     id: 'finalizacao',
     label: 'Finalização & Último Terço',
     shortLabel: 'Finalização',
-    benefit: '+3,5% compostura e precisão de chutes na área.',
-    tradeoff: 'Carga física extra (+4 carga semanal) para atacantes e meias.',
+    benefit: 'Melhora a precisão de chutes na área.',
+    tradeoff: 'Aumenta a carga de treino do elenco.',
     passBonusPct: 0.5,
     shotBonusPct: 3.5,
     setPieceBonusPct: 0,
     defenseBonusPct: -0.5,
-    pressBonusPct: 0,
     extraLoad: 4,
-    neutralizesFlankTrap: false,
   },
   transicao_defensiva: {
     id: 'transicao_defensiva',
     label: 'Compactação & Cobertura de Profundidade',
     shortLabel: 'Cobertura',
-    benefit: '+4% antecipação e marcação contra bolas nas costas e contra-ataques.',
+    benefit: 'Melhora interceptações nos primeiros cinco segundos após a perda.',
     tradeoff: 'Ritmo de ataque mais cauteloso (-1% ímpeto de finalização).',
     passBonusPct: 0,
     shotBonusPct: -1,
     setPieceBonusPct: 0,
     defenseBonusPct: 4,
-    pressBonusPct: 1,
     extraLoad: 3,
-    neutralizesFlankTrap: false,
   },
   pressao_alta: {
     id: 'pressao_alta',
     label: 'Gatilhos de Pressão na Saída Rival',
     shortLabel: 'Pressão Alta',
-    benefit: '+4,5% eficiência de pressão e desarme no campo adversário.',
-    tradeoff: 'Desgaste adicional (+6 carga semanal e maior consumo de energia em campo).',
+    benefit: 'Antecipa a pressão alta sobre a saída rival.',
+    tradeoff: 'Mais carga no treino e corridas para pressionar em campo.',
     passBonusPct: 0,
     shotBonusPct: 0.5,
     setPieceBonusPct: 0,
     defenseBonusPct: 1,
-    pressBonusPct: 4.5,
     extraLoad: 6,
-    neutralizesFlankTrap: false,
   },
 };
 
@@ -130,18 +116,21 @@ export interface ExtraSpecialistSession {
 }
 
 export interface ObservedMatchPattern {
+  coverage?:'video'|'resumo';
+  exits?: [number,number,number];
   fixtureId: string;
   dateIso: string;
   opponentId: string;
   formation: FormationId;
-  focusPlay: TeamTactic['inPossession']['focusPlay'];
-  passingDirectness: TeamTactic['inPossession']['passingDirectness'];
-  defensiveLine: TeamTactic['outOfPossession']['defensiveLine'];
-  pressingIntensity: TeamTactic['outOfPossession']['pressingIntensity'];
-  cornerRoutine: NonNullable<TeamTactic['setPieces']['cornerRoutine']>;
-  dominantFlank: 'left' | 'centre' | 'right';
-  avgPassMetres: number;
-  lineHeightPct: number;
+  pressureSeconds?:number;
+  focusPlay?: TeamTactic['inPossession']['focusPlay'];
+  passingDirectness?: TeamTactic['inPossession']['passingDirectness'];
+  defensiveLine?: TeamTactic['outOfPossession']['defensiveLine'];
+  pressingIntensity?: TeamTactic['outOfPossession']['pressingIntensity'];
+  cornerRoutine?: NonNullable<TeamTactic['setPieces']['cornerRoutine']>;
+  dominantFlank?: 'left' | 'centre' | 'right';
+  avgPassMetres?: number;
+  lineHeightPct?: number;
   buildUpLosses: number;
   chancesCreated: number;
 }
@@ -162,6 +151,7 @@ export interface ClubTacticalMemory {
   /** Rival tactical leak from open full training sessions (fixture date -> intensity 0..1) */
   openTrainingLeakDate?: string;
   openTrainingLeakLevel?: number;
+  exposure?:{source:'treino'|'coletiva'|'relato';at:string;until:string;formation:FormationId;focus:TeamTactic['inPossession']['focusPlay']};
   /** Saved tactical variation note */
   savedVariations?: Array<{
     id: string;
@@ -223,6 +213,7 @@ export interface OpponentDossier {
 }
 
 export interface LiveTimedOrder {
+  elapsedStart?:number;startedExtra?:number;
   kind: 'inverter_lado' | 'lateral_construtor' | 'buscar_centroavante';
   label: string;
   startedMinute: number;
@@ -239,9 +230,9 @@ export interface PostMatchTacticalReport {
   trainingFocusUsed: Club['trainingFocus'];
   rivalReadPct: number;
   neutralizedTrap: boolean;
-  avgPassMetres: number;
-  defensiveLinePct: number;
-  flankShare: { left: number; centre: number; right: number };
+  avgPassMetres?: number;
+  defensiveLinePct?: number;
+  flankShare?: { left: number; centre: number; right: number };
   buildUpShortPct: number;
   recoveries: number;
   highPressSeconds: number;
@@ -250,6 +241,7 @@ export interface PostMatchTacticalReport {
   timedOrderComparison?: {
     orderLabel: string;
     minuteWindow: string;
+    startElapsed?:number;endElapsed?:number;
     baseline?:number; beforeSwitches?:number;
     beforeErrors: number;
     afterErrors: number;
@@ -273,6 +265,15 @@ const FLANK_LABELS: Record<'left' | 'centre' | 'right', string> = {
 };
 
 /** Evaluates how predictable a club's recent tactical pattern is to an opponent analyst. */
+export function observeSession(club:Club,at:string,until:string,source:'treino'|'coletiva'|'relato'){
+  const mem=club.tacticalMemory??={recentPatterns:[],penaltyBook:{}};
+  const previous=mem.exposure;
+  if(previous?.until===until && (source!=='treino'||previous.source==='treino'))return;
+  mem.openTrainingLeakDate=until;
+  mem.openTrainingLeakLevel=source==='treino'?.35:source==='coletiva'?.2:.26;
+  mem.exposure={source,at,until,formation:club.tactic.formation,focus:club.tactic.inPossession.focusPlay};
+}
+
 export function evaluatePatternPredictability(
   targetClub: Club,
   observerClub: Club,
@@ -280,35 +281,45 @@ export function evaluatePatternPredictability(
   formerAssistantBonus = false
 ): { level: number; flank: 'left' | 'centre' | 'right' | undefined; formationRepeat: number; reason: string } {
   const mem = targetClub.tacticalMemory;
-  const recent = mem?.recentPatterns ?? [];
+  const recent=(mem?.recentPatterns??[]).filter(p=>p.dateIso<targetNextDateIso && (p.coverage!=='resumo'||!!p.exits)
+    && Date.parse(targetNextDateIso)-Date.parse(p.dateIso)<=75*86400000);
   const analystPower = 0.55 + (observerClub.facilities?.scoutingLab?.level ?? 1) * 0.08 + observerClub.manager.stars * 0.05;
 
   let base = 0;
   let flank: 'left' | 'centre' | 'right' | undefined;
   let formationRepeat = 0;
 
-  if (recent.length >= 2) {
+  if (recent.length) {
     const sample = recent.slice(-4);
-    const currentForm = targetClub.tactic.formation;
+    const currentForm = sample.at(-1)!.formation;
     formationRepeat = sample.filter(p => p.formation === currentForm).length;
     const flankCounts: Record<'left' | 'centre' | 'right', number> = { left: 0, centre: 0, right: 0 };
-    for (const p of sample) flankCounts[p.dominantFlank]++;
+    for(const p of sample){
+      const total=p.exits?.reduce((a,b)=>a+b,0);
+      if(p.exits && (!total||total<5||Math.max(...p.exits)/total<.42))continue;
+      if(p.dominantFlank)flankCounts[p.dominantFlank]++;
+    }
     const topFlank = (Object.entries(flankCounts) as Array<['left' | 'centre' | 'right', number]>).sort((a, b) => b[1] - a[1])[0];
-    if (topFlank && topFlank[1] >= 2) {
+    if (topFlank && topFlank[1] >= (sample.length===1?1:2)) {
       flank = topFlank[0];
       base += (topFlank[1] / sample.length) * 0.42;
     }
-    const shortStreak = sample.filter(p => p.passingDirectness === targetClub.tactic.inPossession.passingDirectness).length;
+    const detailed=sample.filter(p=>p.coverage!=='resumo'&&p.passingDirectness);
+    const shortStreak=detailed.filter(p=>p.passingDirectness===detailed.at(-1)?.passingDirectness).length;
     base += (formationRepeat / sample.length) * 0.28 + (shortStreak / sample.length) * 0.16;
   }
 
-  // Open full training leak gives rival direct sight of the planned setup
-  let leakReason = '';
-  if (mem?.openTrainingLeakDate && mem.openTrainingLeakDate >= targetNextDateIso && (mem.openTrainingLeakLevel ?? 0) > 0) {
-    base += mem.openTrainingLeakLevel!;
-    leakReason = 'Treino aberto completo permitiu observação direta do adversário.';
+  if(recent.length===1)base*=.48;
+  const last=recent.at(-1);
+  if(last)base*=Math.max(.25,1-(Date.parse(targetNextDateIso)-Date.parse(last.dateIso))/(90*86400000));
+  let leakReason='';
+  const sighting=mem?.exposure;
+  if(sighting && sighting.at<=targetNextDateIso && sighting.until>=targetNextDateIso){
+    base+=mem?.openTrainingLeakLevel??0;
+    const observed=sighting.focus;
+    if(observed!=='equilibrado')flank=observed==='direita'?'right':observed==='esquerda'?'left':'centre';
+    leakReason=(sighting.source==='treino'?'Treino aberto':sighting.source==='relato'?'Relato sobre o treino':'Declaração pública')+' em '+sighting.at+' · saída '+observed+'. O plano pode ter mudado.';
   }
-
   // Former assistant coach knows old scheme until you change formation/directness
   let assistantReason = '';
   if (formerAssistantBonus) {
@@ -317,8 +328,8 @@ export function evaluatePatternPredictability(
   }
 
   const level = clamp(Number((base * analystPower).toFixed(2)), 0, 0.92);
-  const reason = leakReason || assistantReason || (level >= 0.45 && flank
-    ? `Adversário observou ${formationRepeat} jogos recentes no ${targetClub.tactic.formation} com saída frequente pelo ${FLANK_LABELS[flank]}.`
+  const reason = leakReason || assistantReason || (recent.length===1 && flank? "Hipótese baseada em uma partida pelo "+FLANK_LABELS[flank]+".":level >= 0.45 && flank
+    ? `Adversário observou ${formationRepeat} jogos recentes no ${recent.at(-1)?.formation} com saída frequente pelo ${FLANK_LABELS[flank]}.`
     : 'Padrões recentes ainda variados; rival tem leitura limitada.');
 
   return { level, flank, formationRepeat, reason };
@@ -328,7 +339,7 @@ export function evaluatePatternPredictability(
 export function pickAIMatchPrepDrill(club: Club, opponent: Club, rivalReadOfSelf: number): MatchPrepDrill {
   if (club.manager.stars <= 2) return 'nenhum';
   if (rivalReadOfSelf >= 0.52) return 'saida_inversao';
-  const oppLine = opponent.tactic.outOfPossession.defensiveLine;
+  const oppLine = opponent.tacticalMemory?.recentPatterns.filter(p=>p.coverage!=='resumo').at(-1)?.defensiveLine;
   if (oppLine === 'alta' && club.manager.style === 'Contra-Ataque') return 'transicao_defensiva';
   if (club.manager.style === 'Gegenpress') return 'pressao_alta';
   if (club.manager.style === 'Retranca Organizada') return 'bola_parada';
@@ -349,16 +360,13 @@ export function buildMatchPrepContext(
   const awayRead = evaluatePatternPredictability(home, away, fixture.dateIso, isFormerAsst(away, home));
   const homeRead = evaluatePatternPredictability(away, home, fixture.dateIso, isFormerAsst(home, away));
 
-  const homeDrill: MatchPrepDrill =
-    home.id === controlledId
-      ? (home.matchPrepDrill ?? 'nenhum')
-      : pickAIMatchPrepDrill(home, away, awayRead.level);
-
-  const awayDrill: MatchPrepDrill =
-    away.id === controlledId
-      ? (away.matchPrepDrill ?? 'nenhum')
-      : pickAIMatchPrepDrill(away, home, homeRead.level);
-
+  // Match preparation is fixed by the sessions completed before kickoff.
+  const completed=(c:Club):MatchPrepDrill=>{
+    const x=c.lastDrill;
+    return x&&x.coach===c.manager.id&&x.day<=fixture.dateIso&&Date.parse(fixture.dateIso)-Date.parse(x.day)<=6*86400000
+      && (!c.lastMatchIso||c.lastMatchIso<x.day)?x.kind:'nenhum';
+  };
+  const homeDrill=completed(home),awayDrill=completed(away);
   const homeExtra = home.extraSpecialistSession && (
     home.extraSpecialistSession.fixtureId
       ? home.extraSpecialistSession.fixtureId === fixture.id
@@ -376,11 +384,9 @@ export function buildMatchPrepContext(
   const homeStudiedTakers = away.players.filter(p => (homeBook[p.id]?.taken ?? 0) > 0).map(p => p.id);
   const awayStudiedTakers = home.players.filter(p => (awayBook[p.id]?.taken ?? 0) > 0).map(p => p.id);
 
-  const homeReadEffective = MATCH_PREP_DRILLS[awayDrill].neutralizesFlankTrap ? Math.max(0, homeRead.level - 0.45) : homeRead.level;
-  const awayReadEffective = MATCH_PREP_DRILLS[homeDrill].neutralizesFlankTrap ? Math.max(0, awayRead.level - 0.45) : awayRead.level;
-
-  const homePrepSummary = `${MATCH_PREP_DRILLS[homeDrill].shortLabel} · Foco ${home.trainingFocus}`;
-  const awayPrepSummary = `${MATCH_PREP_DRILLS[awayDrill].shortLabel} · Foco ${away.trainingFocus}`;
+  const homePrepSummary = MATCH_PREP_DRILLS[homeDrill].shortLabel+' · Foco '+home.trainingFocus;
+  const awayPrepSummary = MATCH_PREP_DRILLS[awayDrill].shortLabel+' · Foco '+away.trainingFocus;
+  const homeReadEffective=homeRead.level, awayReadEffective=awayRead.level;
 
   return {
     homeDrill,
@@ -389,8 +395,8 @@ export function buildMatchPrepContext(
     awayTrainingFocus: away.trainingFocus,
     awayReadOfHome: Number(awayReadEffective.toFixed(2)),
     homeReadOfAway: Number(homeReadEffective.toFixed(2)),
-    homeExposedFlank: awayReadEffective >= 0.35 ? awayRead.flank : undefined,
-    awayExposedFlank: homeReadEffective >= 0.35 ? homeRead.flank : undefined,
+    homeExposedFlank: awayReadEffective >= 0.23 ? awayRead.flank : undefined,
+    awayExposedFlank: homeReadEffective >= 0.23 ? homeRead.flank : undefined,
     homeExtraSpecialists: homeExtra?.playerIds ?? [],
     awayExtraSpecialists: awayExtra?.playerIds ?? [],
     homeExtraFocus: homeExtra?.focus,
@@ -421,35 +427,47 @@ export function recordPostMatchTacticalMemory(
     const tactic = side === 'home' ? state.homeTactic : state.awayTactic;
     const tel = state.spatial?.telemetry[side];
     const st = side === 'home' ? state.homeStats : state.awayStats;
+    const exits=state.summaryExits?.[side];
 
-    let dominantFlank: 'left' | 'centre' | 'right' = 'centre';
-    if (tel && (tel.left + tel.centre + tel.right) > 0) {
-      if (tel.left >= tel.centre && tel.left >= tel.right) dominantFlank = 'left';
-      else if (tel.right >= tel.centre && tel.right >= tel.left) dominantFlank = 'right';
-    } else if (tactic.inPossession.focusPlay === 'esquerda') dominantFlank = 'left';
-    else if (tactic.inPossession.focusPlay === 'direita') dominantFlank = 'right';
-
-    const avgPassMetres = tel && tel.passCount > 0 ? Number((tel.passMetres / tel.passCount).toFixed(1)) : 18;
-    const lineHeightPct = tel && tel.lineSamples > 0 ? Math.round(tel.lineSum / tel.lineSamples) : 38;
+    let dominantFlank: ObservedMatchPattern['dominantFlank'];
+    if(tel && tel.opportunities>0){
+      const {exitLeft:l,exitRight:r,exitCentral:m}=tel;
+      dominantFlank=l>m&&l>r?'left':r>m&&r>l?'right':m>l&&m>r?'centre':undefined;
+    } else if (tel && (tel.left + tel.centre + tel.right) > 0) {
+      const {left:l,centre:m,right:r}=tel;
+      dominantFlank=l>m&&l>r?'left':r>m&&r>l?'right':m>l&&m>r?'centre':undefined;
+    }
+    if(!tel&&exits){
+        const [l,m,r]=exits;
+        dominantFlank=l>m&&l>r?'left':r>m&&r>l?'right':m>l&&m>r?'centre':undefined;
+    }
+    const avgPassMetres = tel && tel.passCount > 0 ? Number((tel.passMetres / tel.passCount).toFixed(1)) : 0;
+    const lineHeightPct = tel && tel.lineSamples > 0 ? Math.round(tel.lineSum / tel.lineSamples) : 0;
     const buildUpLosses = state.marks?.filter(m=>m.side===side&&m.kind==='loss').length??0;
     const chancesCreated = st.shots;
+    // Infer only recurring, observable behaviour. A short summary has no tactical settings.
+    const observed:Partial<ObservedMatchPattern>={};
+    if(tel){
+      if(tel.passCount>=15)observed.passingDirectness=avgPassMetres<12?'muito_curto':avgPassMetres<16?'curto':avgPassMetres<20?'normal':avgPassMetres<25?'direto':'muito_direto';
+      if(tel.lineSamples>=10)observed.defensiveLine=lineHeightPct<30?'baixa':lineHeightPct>=42?'alta':'media';
+      observed.pressureSeconds=Math.round(tel.pressures);
+      if(tel.observedCorner)observed.cornerRoutine=tel.observedCorner;
+    }
 
     const mem: ClubTacticalMemory = club.tacticalMemory ?? { recentPatterns: [], penaltyBook: {} };
     mem.recentPatterns = [
       ...mem.recentPatterns.filter(p => p.fixtureId !== fixture.id),
       {
+        coverage:tel?'video' as const:'resumo' as const,
+        exits:tel?[tel.exitLeft,tel.exitCentral,tel.exitRight] as [number,number,number]:exits,
         fixtureId: fixture.id,
         dateIso: fixture.dateIso,
         opponentId: oppId,
         formation: tactic.formation,
-        focusPlay: tactic.inPossession.focusPlay,
-        passingDirectness: tactic.inPossession.passingDirectness,
-        defensiveLine: tactic.outOfPossession.defensiveLine,
-        pressingIntensity: tactic.outOfPossession.pressingIntensity,
-        cornerRoutine: tactic.setPieces.cornerRoutine ?? 'primeira_trave',
+        ...observed,
         dominantFlank,
-        avgPassMetres,
-        lineHeightPct,
+        avgPassMetres:tel?.passCount?avgPassMetres:undefined,
+        lineHeightPct:tel?.lineSamples?lineHeightPct:undefined,
         buildUpLosses,
         chancesCreated,
       },
@@ -459,6 +477,7 @@ export function recordPostMatchTacticalMemory(
     if (mem.openTrainingLeakDate && mem.openTrainingLeakDate <= fixture.dateIso) {
       delete mem.openTrainingLeakDate;
       delete mem.openTrainingLeakLevel;
+      delete mem.exposure;
     }
 
     // Record observed penalty kicks taken by opponent players (domestic OR foreign!) into THIS club's penalty book
@@ -525,7 +544,7 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
     };
   });
 
-  const patterns = oppClub.tacticalMemory?.recentPatterns ?? [];
+  const patterns = (oppClub.tacticalMemory?.recentPatterns ?? []).filter(p=>p.dateIso<(nextFixture?.dateIso??save.currentDateIso));
   const observedMatches = Math.max(patterns.length, allPlayed.length);
   const confidencePct = clamp(40 + scoutLv * 9 + Math.min(5, observedMatches) * 4, 45, 98);
 
@@ -534,10 +553,16 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
 
   if (patterns.length > 0) {
     const last = patterns[patterns.length - 1];
-    observed.push(`Formação recente observada: ${last.formation} (passe médio ${last.avgPassMetres}m, linha defensiva a ${last.lineHeightPct}%).`);
-    observed.push(`Circulação preferencial pelo ${FLANK_LABELS[last.dominantFlank]} e escanteio na ${last.cornerRoutine.replaceAll('_', ' ')}.`);
+    if(last.coverage==='resumo'){
+      observed.push('Resumo da partida · '+last.formation+' e '+last.chancesCreated+' finalizações.'+(last.exits?' Saídas estimadas (esquerda, centro, direita) · '+last.exits.join(' / '):' Sem vídeo dos corredores.'));
+    }else{
+    observed.push([String(last.formation),last.avgPassMetres?`passe médio ${last.avgPassMetres} m`:'',
+      last.lineHeightPct?`linha defensiva a ${last.lineHeightPct}%`:''].filter(Boolean).join(' · '));
+    if(last.exits)observed.push('Saídas pela esquerda, pelo centro e pela direita · '+last.exits.join(' / ')+'.');
+    if(last.cornerRoutine)observed.push('Último escanteio identificado · '+last.cornerRoutine.replaceAll('_',' ')+'.');
+    }
   } else {
-    hypotheses.push(`Hipótese (sem jogos recentes gravados): tendência de iniciar no ${oppClub.tactic.formation} com estilo ${oppClub.manager.style}.`);
+    hypotheses.push(`Hipótese (sem jogos recentes gravados): tendência de iniciar no ${oppClub.manager.preferredFormation} com estilo ${oppClub.manager.style}.`);
   }
 
   if (recentResults.length > 0) {
@@ -581,8 +606,10 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
     hypotheses.push(`Evolua a Sala de Análise & Scout (atual Nv.${scoutLv}) para separar tendências confirmadas de hipóteses do adversário.`);
   }
 
-  if (scoutLv >= 3) {
-    observed.push(`Linha defensiva configurada em "${oppClub.tactic.outOfPossession.defensiveLine}" e pressão "${oppClub.tactic.outOfPossession.pressingIntensity}".`);
+  const seen=patterns.filter(p=>p.coverage!=='resumo').at(-1);
+  if (scoutLv >= 3 && seen && seen.coverage!=='resumo') {
+    if(seen.pressureSeconds!==undefined)observed.push('Tempo de pressão registrado em campo · '+seen.pressureSeconds+' s de simulação.');
+    if(seen.defensiveLine)observed.push('Altura média do bloco sem bola · '+seen.defensiveLine+'.');
   } else {
     hypotheses.push(`Hipótese de marcação: bloco compatível com estilo "${oppClub.manager.style}".`);
   }
@@ -605,10 +632,10 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
   // Has rival learned OUR recurring exit pattern?
   const isFormerAsst = knowsScheme(save,oppClub,userClub);
   const ourRead = evaluatePatternPredictability(userClub, oppClub, nextFixture?.dateIso ?? save.currentDateIso, isFormerAsst);
-  const dominantFlank = patterns.length > 0 ? patterns[patterns.length - 1].dominantFlank : null;
+  const dominantFlank = seen?.dominantFlank ?? null;
   const recommendedDrill: MatchPrepDrill =
     ourRead.level >= 0.42 ? 'saida_inversao'
-      : oppClub.tactic.outOfPossession.defensiveLine === 'alta' ? 'transicao_defensiva'
+      : seen?.defensiveLine === 'alta' ? 'transicao_defensiva'
         : oppClub.reputation > userClub.reputation + 4 ? 'bola_parada' : 'finalizacao';
 
   const userBook = userClub.tacticalMemory?.penaltyBook ?? {};
@@ -627,12 +654,12 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
     recentResults,
     recentTransfers,
     formationChanges,
-    predictedFormation: patterns.at(-1)?.formation ?? oppClub.tactic.formation,
+    predictedFormation: patterns.at(-1)?.formation ?? oppClub.manager.preferredFormation,
     dominantFlank,
     threatPlayers,
     absentees,
     rivalLearnedOurPattern: {
-      detected: ourRead.level >= 0.42,
+      detected: ourRead.level >= 0.42 || !!(userClub.tacticalMemory?.exposure && userClub.tacticalMemory.exposure.at<=save.currentDateIso && userClub.tacticalMemory.exposure.until>=save.currentDateIso),
       levelPct: Math.round(ourRead.level * 100),
       flankLabel: ourRead.flank ? FLANK_LABELS[ourRead.flank] : 'saída principal',
       explanation: ourRead.reason,
@@ -739,7 +766,6 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
   const oppSide: 'home' | 'away' = userSide === 'home' ? 'away' : 'home';
   const myStats = userSide === 'home' ? match.homeStats : match.awayStats;
   const oppStats = userSide === 'home' ? match.awayStats : match.homeStats;
-  const myTactic = userSide === 'home' ? match.homeTactic : match.awayTactic;
   const tel = match.spatial?.telemetry[userSide];
   const oppTel = match.spatial?.telemetry[oppSide];
 
@@ -750,44 +776,42 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
   const rivalReadPct = Math.round(
     (userSide === 'home' ? (match.matchPrep?.awayReadOfHome ?? 0) : (match.matchPrep?.homeReadOfAway ?? 0)) * 100
   );
-  const neutralizedTrap = MATCH_PREP_DRILLS[drillUsed].neutralizesFlankTrap;
+  const neutralizedTrap = (tel?.trapSwitches??0)>0;
 
-  const avgPassMetres = tel && tel.passCount > 0 ? Number((tel.passMetres / tel.passCount).toFixed(1)) : 18.5;
-  const defensiveLinePct = tel && tel.lineSamples > 0 ? Math.round(tel.lineSum / tel.lineSamples) : 40;
+  const avgPassMetres = tel && tel.passCount > 0 ? Number((tel.passMetres / tel.passCount).toFixed(1)) : undefined;
+  const defensiveLinePct = tel && tel.lineSamples > 0 ? Math.round(tel.lineSum / tel.lineSamples) : undefined;
   const flankTotal = Math.max(1, (tel?.left ?? 0) + (tel?.centre ?? 0) + (tel?.right ?? 0));
-  const flankShare = {
+  const flankShare = tel&&(tel.left+tel.centre+tel.right)>0?{
     left: Math.round(((tel?.left ?? 0) / flankTotal) * 100),
     centre: Math.round(((tel?.centre ?? 0) / flankTotal) * 100),
     right: Math.round(((tel?.right ?? 0) / flankTotal) * 100),
-  };
-  const buildUpShortPct = myStats.passesAttempted > 0 ? Math.round((myStats.passesCompleted / myStats.passesAttempted) * 100) : 80;
+  }:undefined;
+  const buildUpShortPct=tel?.buildUpShort?Math.round(100*tel.shortExitsCompleted/tel.buildUpShort):0;
   const recoveries = tel?.recoveries ?? myStats.tacklesWon;
   const highPressSeconds = Math.round(tel?.highPresses ?? 0);
 
   const userClubEvents = match.events.filter(e => e.teamId === userClubId);
   const setPieceGoals = userClubEvents.filter(
-    e => e.type === 'goal' && (e.finishType === 'falta direta' || e.finishType === 'cabeça' || /escanteio|falta|ensaiada/i.test(e.text))
+    e => e.type === 'goal' && (!!e.origin || e.finishType === 'falta direta' || !!e.reason?.startsWith('corner:'))
   ).length;
-  const setPieceRoutine = (myTactic.setPieces.cornerRoutine ?? 'primeira_trave').replaceAll('_', ' ');
+  const setPieceRoutine = [...new Set(userClubEvents.flatMap(e=>e.type==='goal'&&e.reason?.startsWith('corner:')?[e.reason.slice(7).replaceAll('_',' ')]:[]))].join(', ');
 
   const insights: string[] = [];
   if (drillUsed !== 'nenhum') {
     insights.push(`Treino pré-jogo aplicado: ${MATCH_PREP_DRILLS[drillUsed].label}.`);
   }
-  if (rivalReadPct >= 40) {
-    insights.push(
-      neutralizedTrap
-        ? `Rival tentou encaixar pressão no seu lado habitual (${rivalReadPct}% leitura), mas o ensaio de inversão abriu escapes.`
-        : `O adversário previu sua saída (${rivalReadPct}% de leitura tática). Ensaiar inversão ou variar o lado de saída reduz perdas.`
-    );
-  }
-  if (buildUpShortPct < 78) {
-    insights.push(`Passes certos no jogo · ${buildUpShortPct}%. Interceptações sofridas na saída · ${match.marks?.filter(x=>x.side===userSide&&x.kind==='loss').length??0}.`);
+  if(tel?.traps){
+    insights.push('Pressão na saída · '+tel.traps+' ações, '+tel.trapLosses+' perdas e '+tel.trapEscapes+' escapes, incluindo '+tel.trapSwitches+' inversões livres.');
+  }else if(rivalReadPct>=40)insights.push('Havia sinais de estudo rival. Nenhuma pressão coordenada confirmada na saída.');
+  if(!tel)insights.push('Súmula parcial. Sem dados de trajetória para avaliar as saídas.');
+  else if(!tel.buildUpShort)insights.push('Sem tentativas de saída curta observadas.');
+  else if (buildUpShortPct < 78) {
+    insights.push(`Saídas curtas completas · ${buildUpShortPct}%. Interceptações sofridas na saída · ${match.marks?.filter(x=>x.side===userSide&&x.kind==='loss').length??0}.`);
   } else {
-    insights.push(`Circulação sólida (${buildUpShortPct}% de passes certos, média ${avgPassMetres}m).`);
+    insights.push(`Saída curta (${buildUpShortPct}% de passes certos${avgPassMetres===undefined?'':', média '+avgPassMetres+' m'}).`);
   }
   if (setPieceGoals > 0) {
-    insights.push(`Bola parada decisiva: ${setPieceGoals} gol(s) ligado(s) à rotina "${setPieceRoutine}".`);
+    insights.push('Gols de bola parada · '+setPieceGoals+'.'+(setPieceRoutine?' Jogada identificada em escanteio · '+setPieceRoutine+'.':''));
   }
   if (oppTel && oppTel.lineSamples > 0 && oppTel.lineSum / oppTel.lineSamples > 44 && myStats.shots < oppStats.shots) {
     insights.push(`Adversário subiu a linha a ${Math.round(oppTel.lineSum / oppTel.lineSamples)}%: ataques em profundidade podem explorar as costas.`);
@@ -797,8 +821,8 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
   let timedOrderComparison: PostMatchTacticalReport['timedOrderComparison'];
   const timed = match.timedOrderReport?.[userSide];
   if (timed) {
-    const [start,end]=timed.minuteWindow.match(/\d+/g)!.map(Number);
-    const verdict = start<end-start?'Sem intervalo anterior completo para comparação.':
+    const [start,end]=timed.startElapsed!==undefined&&timed.endElapsed!==undefined?[timed.startElapsed,timed.endElapsed]:timed.minuteWindow.match(/\d+/g)!.map(Number);
+    const verdict = end<=start?'Tempo insuficiente para avaliar a ordem.':start<end-start?'Sem intervalo anterior completo para comparação.':
       'Em '+(end-start)+' min, '+(timed.afterErrors===timed.beforeErrors?'o mesmo número de':timed.afterErrors<timed.beforeErrors?'menos':'mais')+
       ' passes interceptados na saída e '+(timed.afterChances===timed.beforeChances?'o mesmo número de':timed.afterChances>timed.beforeChances?'mais':'menos')+' finalizações.';
     timedOrderComparison = { ...timed, verdict };
@@ -807,19 +831,14 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
 
   // Actionable market suggestion if build-up struggled
   let suggestedMarketRole: PostMatchTacticalReport['suggestedMarketRole'];
-  if (buildUpShortPct < 78 || (rivalReadPct >= 45 && !neutralizedTrap)) {
+  if ((tel?.buildUpShort??0)>=20 && buildUpShortPct < 78 && (match.marks?.filter(m=>m.side===userSide&&m.kind==='loss').length??0)>=6) {
     suggestedMarketRole = {
       macro: 'MEI',
       label: 'Buscar volante/meia de passe longo',
       reason: 'Um volante construtor melhora a virada de jogo sob pressão rival.',
     };
-  } else if (myStats.shots >= 10 && (userSide === 'home' ? match.homeGoals : match.awayGoals) === 0) {
-    suggestedMarketRole = {
-      macro: 'ATA',
-      label: 'Buscar finalizador no mercado',
-      reason: 'A equipe criou volume, mas faltou conversão na área.',
-    };
-  }
+  } else if (myStats.shots>=10 && myStats.xg>=2 && (userSide === 'home' ? match.homeGoals : match.awayGoals) === 0) {
+    insights.push('A equipe criou chances e ficou sem marcar. Reveja as finalizações antes de avaliar o elenco.');  }
 
   return {
     userSide,

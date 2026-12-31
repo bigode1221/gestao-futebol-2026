@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web e Android 0.39.0
+# Gestão de Futebol 26 · Web 0.40.0 · Android 0.39.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.39.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.40.0 para navegador**, escolha **Técnico** no rodapé da partida para acompanhar a pressão e as chances na área. Ajuste as tarefas na prancheta e confira os efeitos no relatório. A atualização também revê cruzamentos, arbitragem, substituições e o estudo do adversário.
 
 Na **0.39.0**, em **Social → Coletivas**, faltar sem delegar aumenta a pressão a cada partida. A agenda indica os compromissos oficiais e avisa antes de avançar. Se a cobrança chegar ao nível 6, a presidência exige representação em três partidas. Ao voltar, abra **Consultar → Presenças** para conferir as datas, as declarações e quem falou pelo clube.
 

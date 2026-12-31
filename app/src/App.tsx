@@ -1,3 +1,4 @@
+import {userMatchOptions} from './engine/userMatch';
 import { Deadline, PresidentNotice, type Guard } from './components/press/Attendance'
 import { atRisk } from './engine/press/attendance'
 import { addDays } from './engine/clubWeek'
@@ -23,7 +24,7 @@ import { updateLineupPreset } from './engine/lineupPresets';
 import { ensureClubShirtNumbers, changeShirtNumber } from './engine/shirtNumbers';
 import { CheckpointView } from './components/CheckpointView';
 import { checkSlot, deleteCheckpoints, writeCheckpoint } from './engine/checkpoints';
-import { importantFixture, bonusOptions, promisedBonus , trimLedger, commerce } from './engine/phase2Finance';
+import { importantFixture, bonusOptions, trimLedger, commerce } from './engine/phase2Finance';
 import { suspended } from './engine/phase2Match';
 import {observeAction,checkCrisis,crisisSource} from './engine/confidence';
 import { runSeasonTaskWithAudit } from './engine/seasonTaskClient';
@@ -565,13 +566,7 @@ export default function App() {
     if (!home || !away) return;
     try {
       setLiveMatch(
-        createLiveMatch(nextFixture, home, away, {
-          userClubId: userClub.id,
-          fanConfidence: source.fanConfidence,
-          pressEffect: source.activePressEffect ?? null,
-          showEngineAuditLog: source.showEngineAuditLog,
-          bonusM:promisedBonus(source,nextFixture),leagueClubCount:source.clubs.length,save:source,
-        })
+        createLiveMatch(nextFixture,home,away,userMatchOptions(source,nextFixture))
       );
     } catch (e) {
       setSaveWarning(`Não foi possível iniciar a partida: ${e instanceof Error ? e.message : String(e)}`);

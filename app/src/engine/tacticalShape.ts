@@ -88,7 +88,7 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
         }
         if (overlap && ['wg_classic', 'wg_inverted'].includes(slot.roleId) && ball.x > 35)
             y = lane < 0 ? 27 : 73;
-        if (ip.underlap && ['wg_classic', 'wg_inverted'].includes(slot.roleId))
+        if (!overlap && ip.underlap && ['wg_classic', 'wg_inverted'].includes(slot.roleId))
             y = lane < 0 ? 10 : 90;
         if (ip.playOutFromBack && ball.x < 35) {
             if (slot.roleId.startsWith('cb_')) {
@@ -102,6 +102,12 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
         if(ip.runPreference==='profundidade'&&slot.macroHint==='ATA'&&slot.roleId!=='st_false9')x+=6;
         if(ip.restDefense==='protegida'&&(slot.roleId.startsWith('cb_')||slot.roleId==='dm_destroyer'||slot.roleId==='ifb_inverted'))x=Math.min(x,Math.max(24,ball.x-16));
         if(ip.restDefense==='agressiva'&&slot.macroHint==='MEI'&&slot.roleId!=='dm_destroyer')x+=4;
+        if(slot.duty==='defender')x=Math.min(x-5,Math.max(100-slot.y,ball.x-12));
+        if(slot.duty==='apoiar'){
+            x=x*.72+ball.x*.28;
+            y=y*.87+ball.y*.13;
+        }
+        if(slot.duty==='atacar')x+=slot.roleId.startsWith('cb_')?4:8;
         if (slot.individualInstruction === 'subir_mais')
             x += 9;
         if (slot.individualInstruction === 'ficar_atras')
@@ -131,6 +137,9 @@ export function phaseAnchor(slot: TacticSlot, t: TeamTactic, phase: TacticalPhas
         else
             x = back + span * (slot.roleId.startsWith('dm_') ? .3 : slot.roleId === 'am_playmaker' ? .72 : .52);
         x /= 1.05;
+        if(slot.duty==='defender')x-=phase==='perda'?4:1.5;
+        if(slot.duty==='atacar'&&slot.macroHint==='ATA'&&phase==='perda')x+=4;
+        if(slot.duty==='apoiar'&&phase==='perda')y=y*.88+ball.y*.12;
         const width = cb ? .65 : .82;
         y = 50 + (y - 50) * width * c(.76 + depth * .005, .78, 1) + (ball.y - 50) * (cb ? .18 : .25);
     }

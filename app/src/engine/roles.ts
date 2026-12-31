@@ -1,4 +1,4 @@
-import { matchAttributes } from './matchSkills';
+import { matchAttributes, matchReadiness } from './matchSkills';
 import type { MacroPosition, Player, PlayerAttributes, RoleId } from './types';
 
 export interface RoleDefinition {
@@ -361,4 +361,14 @@ export function getMacroColor(macro: MacroPosition): string {
     case 'ATA':
       return 'bg-rose-500/20 text-rose-300 border-rose-500/40';
   }
+}
+
+// The roster rating describes the player. Ability in this position and readiness
+// for today's game can differ even for two players with the same rating.
+export function roleReport(p:Player,role:RoleId,x:number){
+ const affinity=calculateRoleAffinity(p,role,x);
+ const readiness=matchReadiness(p);
+ const experience=Math.min(100,Math.round(p.roleExperience?.[role]??0));
+ const ability=Math.max(1,Math.min(99,Math.round(attributeFit(p,role))));
+ return {affinity,readiness,experience,ability,overall:p.overall};
 }

@@ -1,6 +1,6 @@
 import type { MatchMicroStep } from './matchEngine';
 
-export type SpeedMode = 'real' | 'normal' | 'rapido' | 'ultra';
+export type SpeedMode = 'tecnico' | 'real' | 'normal' | 'rapido' | 'ultra';
 
 export const MATCH_TIMING: Record<
   SpeedMode,
@@ -12,8 +12,9 @@ export const MATCH_TIMING: Record<
     slowMoMultiplier: number;
   }
 > = {
+  tecnico:{label:'Técnico',shortLabel:'Técnico',msPerMinute:5400,transitionMs:70,slowMoMultiplier:1},
   real: {
-    label: 'Tempo real',
+    label: 'Ritmo de campo',
     shortLabel: 'Real',
     msPerMinute: 18000,
     transitionMs: 120,
@@ -72,7 +73,7 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
     const checking:MatchMicroStep={
       ...previous, ballX:frame.ballX,ballY:frame.ballY,ballHeight:frame.ballHeight,
       dots:frame.dots,phaseLabel:'VAR EM ANÁLISE',
-      banner:{id:banner.id,kind:'chance',title:'VAR EM ANÁLISE',subtitle:'Possível falta na origem da jogada',accentColor:'#fbbf24'},
+      banner:{id:banner.id,kind:'chance',title:'VAR EM ANÁLISE',subtitle:'Verificando a linha do gol',accentColor:'#fbbf24'},
     };
     return [{frame:checking,ms:analysis},{frame,ms:verdict}];
   }
@@ -90,4 +91,16 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
   }
   if (speed==='ultra' && frame.throwMotion?.phase==='ready' && previous.throwMotion?.phase!=='ready')
     return [{frame,ms:160}];
+}
+
+export type Tempo={ms:number;remaining:number};
+export function technicalTempo(last:Tempo,at:MatchMicroStep,minute:number,homeId:string,prior=0,watch=false):Tempo{
+  const rivals=at.ownerTeamId===homeId?'away':'home';
+  const pressed=at.attackStage===0 && at.ballCarrierId && at.dots.some(p=>p.team===rivals&&
+    Math.hypot((p.x-at.ballX)*1.05,(p.y-at.ballY)*.68)<=3);
+  const tight=minute>85&&Math.abs((at.homeGoals??0)-(at.awayGoals??0)+prior)<=1;
+  const focus=pressed||watch||tight||at.isHighlight||at.attackStage===3||minute<=2||minute===46||minute===47;
+  const hold=!at.ballRestart&&focus?6:last.remaining;
+  const target=at.isHighlight?250:hold>0?150:75;
+  return {ms:last.ms+Math.max(-25,Math.min(25,target-last.ms)),remaining:Math.max(0,hold-1)};
 }

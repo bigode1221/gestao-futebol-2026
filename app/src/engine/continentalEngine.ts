@@ -7,6 +7,7 @@ import {regionalClub} from './nationalCup';
 import { hydrateWorldClub } from './worldDivisions';
 import { simulateFullMatchFast } from './matchEngine';
 import { recordMoney } from './phase2Finance';
+import { applyMatchResultToClubs } from './seasonEngine';
 import { compactCpuFixture } from './performance';
 
 export type ContinentalTier = 'libertadores' | 'sul_americana';
@@ -503,6 +504,7 @@ export function playContinentalWithoutUser(save: GameSave, throughDateIso: strin
       stadiumCapacity: sim.stadiumCapacity,
       ticketRevenueM: sim.ticketRevenueM,
     });
+    applyMatchResultToClubs(sim,save,f);
     compactCpuFixture(f);
     // Pay group stage win bonus or home ticket revenue for active domestic clubs
     const activeHome = save.clubs.find(c => c.id === f.homeClubId);

@@ -298,6 +298,7 @@ export type IndividualInstruction =
   | 'chutar_menos';
 
 export interface TacticSlot {
+  duty?:'defender'|'apoiar'|'atacar';
   slotIndex: number;
   label: string;
   macroHint: MacroPosition;
@@ -353,6 +354,11 @@ export interface SetPiecesConfig {
   cornerTakerId: string | null;
   cornerRoutine?: 'primeira_trave' | 'segunda_trave' | 'curto';
   cornerCover?: 2 | 3;
+  planFrom?:number;
+  planScore?:'jogo'|'agregado';
+  planNumbers?:'qualquer'|'mais'|'menos'|'iguais';
+  planMargin?:1|2|3;
+  chaseDraw?:boolean;
   gamePlanProtectLead: boolean;
   gamePlanChaseGoal: boolean;
 }
@@ -459,6 +465,7 @@ export interface Club {
   division?: 'A' | 'B' | 'C';
   marketDivision?:string;
   stateUf?: string;
+  lastDrill?:{kind:import('./tacticalIntel').MatchPrepDrill;day:string;coach:string};
   matchPrepDrill?: import('./tacticalIntel').MatchPrepDrill;
   extraSpecialistSession?: import('./tacticalIntel').ExtraSpecialistSession;
   tacticalMemory?: import('./tacticalIntel').ClubTacticalMemory;
@@ -488,6 +495,10 @@ export interface Club {
 
 export interface MatchEvent {
   minute: number;
+  extra?:number;
+  ownGoalBy?:string;
+  origin?:'corner'|'free_kick'|'penalty'|'indirect';
+  incident?:{kind:'goal_line'|'offside'|'foul';tick:number;detail:string};
   type:
     | 'kickoff'
     | 'goal'
@@ -509,7 +520,7 @@ export interface MatchEvent {
   reason?: string;
   varOutcome?: 'confirmado'|'anulado';
   scoreAfter?: {home:number;away:number};
-  substitution?: {outId:string;scoreDiff:number;staminaOut:number;staminaIn:number};
+  substitution?: {window?:number;interval?:boolean;outId:string;scoreDiff:number;staminaOut:number;staminaIn:number};
   text: string;
   zoneX: number;
   zoneY: number;
@@ -533,6 +544,8 @@ export interface MatchTeamStats {
 }
 
 export interface Fixture {
+  rules?: import('./matchRules').MatchRules;
+  settled?: boolean;
   id: string;
   competition: 'league' | 'cup' | 'continental';
   cupStage?: import('./nationalCup').CupStage;
