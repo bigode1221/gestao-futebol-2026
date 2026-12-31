@@ -96,7 +96,8 @@ const out=setup();
 Object.assign(out.spatial!.ball.flight!,{vx:0,vy:-14,destination:{x:25,y:9}});
 const line=clip(out,'lateral',5);
 assert(!line[4].ballRestart && line[5].ballRestart);
-near(line[5].ballY,0);
+assert(line[5].runOut && line[5].ballY<-.11/.68);
+near(out.microSteps[10].ballY,0);
 assert.equal(line[5].ownerTeamId,away.id);
 assert.equal(line[5].phaseLabel,'Lateral');
 

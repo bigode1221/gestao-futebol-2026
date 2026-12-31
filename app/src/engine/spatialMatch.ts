@@ -126,6 +126,7 @@ export interface SpatialState {
         aerialHeight?: number;
     } | null;
     seq: number;
+    runOut?:import('./ballPlayback').RunOut;
     visualAt?: V;
     visualHeight?: number;
     impact?:MatchMicroStep['impact'];
@@ -413,6 +414,12 @@ function contactsLog(z:SpatialState){
 }
 function counts(z:SpatialState) {
     return z.telemetry.restarts ??= restartCounts();
+}
+import {outsideBall} from './ballPlayback';
+function runOut(s:LiveMatchState,z:SpatialState,at:V,v:BallVelocity){
+    const turn=pitchPeriod(s),sign=attackDirection('home',turn);
+    z.runOut={...fieldPoint(at,turn),vx:sign*v.vx,vy:sign*v.vy,vz:v.vz,z:v.z,
+        ...ballSurface(s),start:z.time};
 }
 function restart(s: LiveMatchState, z: SpatialState, kind: Restart, side: Side, p: V,retake=false) {
     // Uma bola perdida imediatamente pela lateral também pode encerrar
@@ -725,7 +732,7 @@ function boxSupport(group:Context[],carrier:Context,b:V){
     const targets=new Map<string,V>();
     const runners=group.filter(r=>r!==carrier && (r.slot.macroHint==='ATA'||r.slot.macroHint==='MEI')
         && r.slot.duty!=='defender'&& r.slot.individualInstruction!=='ficar_atras' && d(r.a,b)<26);
-    for(const [depth,lateral] of [[5.5,-wing*3.7],[11,wing*1.2],[16,-wing*3]]){
+    for(const [depth,lateral] of [[5.5,wing*3.7],[11,-wing*1.2],[16.4,wing*5.5]]){
         const spot={x:goalX-sign*depth,y:34+lateral};
         if(d(spot,b)<3.2)continue;
         let best:Context|undefined,min=Infinity;
@@ -1754,6 +1761,9 @@ function shotImprovement(now:Finish,next:Finish){
     if(!now.clear)return 'o companheiro tem chute livre';
     return '';
 }
+export function boxOutlet(back:number,lane:number,space:number,pressure:number,leading:boolean,minute:number){
+    return back<19.5 || (back<29 && leading && minute>=80 && pressure<2.8 && lane>2.5 && space>4);
+}
 function boxDecision(q:Context,b:Ball,all:Context[],options:Option[],firstTime:boolean){
     const view=readFinish(q,b,all);
     const skill=(attr(q,'decisoes')+attr(q,'visao')+attr(q,'compostura'))/3;
@@ -2154,9 +2164,27 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
         }
     }
     const inArea = !restartKind && !b.inHands && q.slot.macroHint!=='GOL' && insideArea(b,other(q.a.side));
+    // Filtrar ANTES da escolha de chute e do sorteio do receptor.
+    if(inArea){
+        const leading=(s.homeGoals-s.awayGoals)*dir(q.a.side)>0;
+        options=options.filter(o=>boxOutlet((b.x-o.point.x)*dir(q.a.side),o.laneDistance,
+            o.receiverSpace,pressure,leading,s.minute));
+    }
     const firstTime=z.lastPass?.to===q.a.id && z.lastPass.time===z.time && (z.lastPass.aerialHeight??0)>=.4;
     const evaluate=inArea || !restartKind && !b.inHands && canFinish(q,b,all);
     const decision=evaluate?boxDecision(q,b,all,options,firstTime):undefined;
+    if(inArea && decision && !decision.view.clear && !firstTime && !decision.touch &&
+        !options.length && !b.adjustment && (decision.view.angle<.36 || !decision.view.lanes)){
+        // Ganhar tempo para o apoio ou provocar o corte em vez de chutar
+        // sem ângulo. Só uma tentativa de giro por domínio.
+        const foot=q.p.preferredFoot==='Esquerdo'?-1:1;
+        const toward=Math.sign(34-b.y)||foot*dir(q.a.side);
+        const targets=[toward,-toward].map(v=>({
+            x:c(b.x-dir(q.a.side)*1.4,.8,104.2),y:c(b.y+v*2,1,67)}));
+        const gap=(v:V)=>Math.min(...all.filter(o=>o!==q).map(o=>d(o.a,v)));
+        decision.touch=gap(targets[0])+.5>=gap(targets[1])?targets[0]:targets[1];
+        decision.rule+=' Proteger e girar para abrir o ângulo.';
+    }
     if(decision?.touch){
         observeControl(z,all,q,decision.view);
         chances.keep(finishing(z));
@@ -2212,7 +2240,7 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     }
     let passWeight = best ? Math.max(.2, best.score) * .95 : 0;
     const route=!restartKind&&!b.inHands&&q.slot.macroHint!=='GOL'&&!urgent&&
-        !(inArea&&(best||shotAllowed))&&!(byline&&best)?carryRoute(q,z,all):undefined;
+        !(inArea&&(best||decision?.view.clear))&&!(byline&&best)?carryRoute(q,z,all):undefined;
     let carryWeight=route?weighCarry(route,best&&{
         progress:(best.point.x-b.x)*dir(q.a.side),through:best.through || best.reading?.kind==='infiltração' ||
             (best.receiver.a.vx*dir(q.a.side)>3 && best.receiverSpace>3 && (best.point.x-b.x)*dir(q.a.side)>6),
@@ -2228,6 +2256,7 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     }
     const finalThird = loc.x >= 66.67 && !restartKind;
     const boxFloor = box && quality > .2 && distance < 13 ? 76 : ip.finalThird === 'rematar_sempre' ? 57 : ip.finalThird === 'levar_area' ? 36 : 43;
+    if(inArea && !best && !decision?.view.lanes && route)carryWeight=Math.max(.6,carryWeight);
     if(best && (byline||b.inHands||urgent||decision?.assist)){carryWeight=0;shotWeight=0;}
     const shotChoice = shotChoiceTrace(shotWeight, passWeight, carryWeight, finalThird, box, boxFloor);
     if (finalThird) shotWeight *= 1.5;
@@ -2611,8 +2640,10 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
             s.phaseLabel='Goleiro segura a bola';
         }
     }
-    else
+    else {
+        runOut(s,z,at,f);
         restart(s, z, 'goal_kick', opp, { x: side === 'home' ? 99.5 : 5.5, y: 34 });
+    }
 }
 function flagOffside(s: LiveMatchState, z: SpatialState, q: Context, cause='Participação no lance') {
     rate(s, q, 'offside');
@@ -2655,6 +2686,15 @@ function goalKickTouch(s:LiveMatchState,z:SpatialState,q:Context,all:Context[],p
         aerialTouch:{id:q.p.id,kind:header?'header':'body',rival:rival?.p.id}};
     s.phaseLabel=short(q.p)+(header?' desvia de cabeça':' amortece a bola');
     recordAudit(s,z,side,'duel',s.phaseLabel,point,{actorId:q.p.id,targetId:rival?.p.id,outcome:'bola em disputa'});
+}
+function stopAtContact(q:Context,at:V,elapsed:number){
+    // O encontro pode ter ocorrido no início do passo. Cortar só o
+    // restante da passada, sem deslocar o ponto físico do toque.
+    const a=q.a;
+    if(d(a,at)<=1.25)return;
+    const part=c(elapsed/STEP,0,1);
+    a.x=q.previous.x+(a.x-q.previous.x)*part;
+    a.y=q.previous.y+(a.y-q.previous.y)*part;
 }
 function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: () => number) {
     const b = z.ball, f = b.flight;
@@ -2703,6 +2743,14 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
     }
     const contacts = all.filter(q => !recovering(q.a,z.time) && !(q.p.id === f.from && f.age < (f.aerialTouch?.kind==='body'?.5:.75))).map(q => {
         let {dist,t} = segmentDistance(q.a, prev, limited);
+        // Referencial do jogador em movimento. Um pé pode atravessar o
+        // caminho da bola entre duas amostras do motor.
+        if(aimedPass && dist<4.8){
+            const fraction=atLine.time/STEP;
+            const meet=segmentDistance(q.previous,prev,{
+                x:limited.x-(q.a.x-q.previous.x)*fraction,y:limited.y-(q.a.y-q.previous.y)*fraction});
+            if(meet.dist<dist){dist=meet.dist;t=meet.t;}
+        }
         if (dist>2.5) return;
         const reach = q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(q,'impulsao') * .035;
         // O jogador pode alcançar a bola na descida, antes de ela quicar.
@@ -2757,8 +2805,9 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 recordAudit(s,z,q.a.side,'duel','A bola atingiu a barreira',q.a,{actorId:q.a.id,targetId:f.from,
                     outcome:'bloqueado',rule:'Contato pela altura do salto e trajetória da bola.'});
             }else{
-                const probability = c(25 + attr(q,'antecipacao') * 2, 30, 78), roll = rollD100(rng);
-                const blockTrace=probabilityTrace(25,[{label:'Antecipação base',deltaPct:q.p.attributes.antecipacao*2},...attrMods(q,'antecipacao',2,'Antecipação')],30,78);
+                const body=contact.dist<.31 && contact.height<1.8;
+                const probability = body?100:c(25 + attr(q,'antecipacao') * 2, 30, 78), roll = rollD100(rng);
+                const blockTrace=body?probabilityTrace(100,[]):probabilityTrace(25,[{label:'Antecipação base',deltaPct:q.p.attributes.antecipacao*2},...attrMods(q,'antecipacao',2,'Antecipação')],30,78);
                 log(s,z,q.a.side,'duel',`${short(q.p)} ${roll<=probability?'bloqueia':'tenta bloquear'} o chute`,probability,roll,q.p.id,[f.from],prev,limited,{}, {trace:blockTrace,kind:'duel',targetId:f.from,outcome:roll<=probability?'bloqueado':'não bloqueado'});
                 if (roll > probability) continue;
             }
@@ -2858,6 +2907,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 b.flight={kind:'loose',side:q.a.side,from:q.p.id,target:null,origin:at,beyondAtKick:f.beyondAtKick,
                     lastContact:'cross',vx:sign*deflection.forward,vy:deflection.lateral,vz:deflection.rise,
                     z:contact.height,age:0,offside:false,rebound:true};
+                stopAtContact(q,at,motion.time);
                 q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
                 z.lastPass=null;
                 s.phaseLabel=short(q.p)+' trava o cruzamento';
@@ -2867,7 +2917,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         }
         const safePass=f.kind==='pass' && f.precise && local(f.origin,f.side).x<=50;
         if (!own && f.kind==='pass') {
-            if(f.checked?.includes(q.p.id)) continue;
+            if(contact.dist>.32 && f.checked?.includes(q.p.id)) continue;
             (f.checked??=[]).push(q.p.id);
         }
         // Quando os dois saltam ao mesmo tempo é uma disputa. Um cruzamento
@@ -2933,12 +2983,30 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
               vx:dir(q.a.side)*(glance?.normal??Math.max(normal,-depth*speed*.48/Math.max(.2,4-Math.abs(at.y-34)))),
               vy:outward*(glance?.lateral??speed*(canClear?.64:.48)),
               vz:glance?.rise??(canClear?5.3:3.7),z:contact.height,age:0,offside:false,rebound:true};
-            q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
+            stopAtContact(q,at,motion.time);
+                q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
             s.phaseLabel=short(q.p)+(canClear?' afasta para o lado':' corta de raspão');z.lastPass=null;
             recordAudit(s,z,q.a.side,'interception',s.phaseLabel,at,{actorId:q.p.id,trace:receptionTrace,outcome:canClear?'corte':glance?'corte sem apoio':'desvio'},roll);
             return;
         }
         if (roll > prob && speed > 2) {
+            if(aimedPass && contact.dist<(contact.height>.48?.35:.26) && q.p.id!==f.target){
+                if(secondTouch(s,z,q,all))return;
+                z.secondTouchBan=undefined;
+                cornerTouch(s,q.a.side);
+                const at={x:prev.x+(limited.x-prev.x)*contact.t,y:prev.y+(limited.y-prev.y)*contact.t};
+                b.x=at.x;b.y=at.y;
+                const part=contact.height<.48?'perna':contact.height<1.48?'tronco':'cabeça';
+                b.flight={...missedControl(motion,q.a,attr(q,'primeiroToque'),.6),origin:at,
+                    age:0,side:q.a.side,kind:'loose',from:q.p.id,target:null,offside:false,
+                    lastContact:'clearance',beyondAtKick:f.beyondAtKick};
+                stopAtContact(q,at,motion.time);
+                q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
+                z.lastPass=null;
+                s.phaseLabel=short(q.p)+' desvia com '+(part==='tronco'?'o ':'a ')+part;
+                recordAudit(s,z,q.a.side,'interception',s.phaseLabel,at,{actorId:q.p.id,outcome:'desvio físico'});
+                return;
+            }
             // A missed interception normally leaves the ball untouched. A
             // glancing contact near the line changes direction and last touch.
             if (!own && aimedPass && roll-prob<=10 && contact.dist<.9 &&
@@ -2948,6 +3016,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 b.x=prev.x+(limited.x-prev.x)*contact.t;
                 b.y=prev.y+(limited.y-prev.y)*contact.t;
                 const at={x:b.x,y:b.y};
+                stopAtContact(q,at,motion.time);
                 q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
                 b.flight={kind:'loose',side:q.a.side,from:q.p.id,target:null,origin:at,beyondAtKick:f.beyondAtKick,
                     lastContact:f.kind==='cross'?'cross':'clearance',vx:motion.vx*.36,vy:(b.y<34?-1:1)*speed*.78,vz:1.2,z:contact.height,age:0,offside:false};
@@ -2956,7 +3025,8 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 recordAudit(s,z,q.a.side,'interception',s.phaseLabel,at,{actorId:q.p.id,trace:receptionTrace,outcome:'desvio'},roll);
                 return;
             }
-            recordAudit(s,z,q.a.side,own?'pass':'interception',short(q.p)+(own?': recepção':': interceptação'),prev,{actorId:q.p.id,targetId:f.from,trace:receptionTrace,outcome:'falhou'},roll);
+            recordAudit(s,z,q.a.side,own?'pass':'interception',short(q.p)+(own?': recepção':': interceptação'),prev,{actorId:q.p.id,targetId:f.from,trace:receptionTrace,outcome:'falhou',
+                rule:contact.height<.42&&contact.dist<.55?'A bola passou entre as pernas.':'Tentativa sem controle.'},roll);
             // Fora do alcance do pé, a tentativa frustrada não desvia a bola.
             if (own && q.p.id === f.target && contact.dist <= 1.05 + Math.min(.32,d(q.a,q.previous)*.24)) {
                 if(secondTouch(s,z,q,all))return;
@@ -3024,6 +3094,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             goalKickTouch(s,z,q,all,point,contact.height,speed,rival);
             return;
         }
+        if(aimedPass && contact.dist<=1.25)stopAtContact(q,{x:prev.x+motion.dx,y:prev.y+motion.dy},motion.time);
         gain(s, z, q);
         b.x = prev.x + motion.dx;
         b.y = prev.y + motion.dy;
@@ -3065,6 +3136,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             return;
         }
         if (boundary === 'touch') {
+            runOut(s,z,limited,atLine);
             restart(s, z, 'throw', other(f.side), { x: c(limited.x, 1, 104), y: limited.y < 34 ? 0 : 68 });
             return;
         }
@@ -3110,6 +3182,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             restart(s,z,'kickoff',defending,{x:52.5,y:34});
             return;
         }
+        runOut(s,z,limited,atLine);
         if (f.side === defending) {
             awardCorner(s,other(defending),f.lastContact??'other',f.from);
             recordAudit(s,z,defending,'restart','Último toque antes do escanteio',limited,
@@ -3474,6 +3547,8 @@ export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
     // Também pode ser chamado para uma partida já pausada no estádio.
     const turn:Period=(z.pitchPeriod??1)===pitchPeriod(s)?1:2;
     const sign=attackDirection('home',turn);
+    const outside=z.runOut && b.restart && ['throw','goal_kick','corner'].includes(b.restart) &&
+        !z.throwMotion && z.time-z.runOut.start<1 ? outsideBall(z.runOut,z.time-z.runOut.start+.08):undefined;
     const visual=z.visualAt && fieldPercent(z.visualAt,turn);
     const extended=z.impact?.kind==='rebound'||z.impact?.kind==='catch';
     const ballMotion=f?{vx:sign*f.vx,vy:sign*f.vy,vz:f.vz,z:f.z,...ballSurface(s)}:undefined;
@@ -3506,7 +3581,8 @@ export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
         banner:s.activeBanner,activeDuel:s.activeDuel,duelSummary:{...s.duelSummary},
         homeStats:{...s.homeStats},awayStats:{...s.awayStats},eventCount:s.events.length,
         logSeq:z.seq,ownerTeamId:s.ballOwnerTeamId,attackStage:s.attackStage,
-        isHighlight:f?.kind==='shot'||!!visual
+        isHighlight:f?.kind==='shot'||!!visual,
+        ...(outside?{runOut:true,ballX:outside.x,ballY:outside.y,ballHeight:outside.height}: {})
     };
 }
 export type LiveEdit = { frame: number; apply: (state: LiveMatchState) => LiveMatchState };
@@ -3588,6 +3664,7 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
     }
     for (let i = 0; i < FRAMES_PER_MINUTE; i++) {
         z.time += STEP;
+        if(z.runOut&&(!z.ball.restart||z.time-z.runOut.start>=1))z.runOut=undefined;
         if(z.origin&&z.time-z.origin.time>10)z.origin=undefined;
         z.throwMotion=undefined;
         z.visualAt = undefined; z.impact=undefined;
@@ -3622,7 +3699,7 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
             if (q && b.restart==='throw') {
                 if (b.thrower!==q.p.id) b.readyAt=undefined;
                 b.thrower=q.p.id;
-                if (d(q.a,b)<.01) {
+                if (d(q.a,b)<.01 && !z.runOut) {
                     b.readyAt ??= z.time;
                     const release = b.wait<=0 && z.time-b.readyAt>=.5 &&
                         all.every(o=>o.a.side===b.restartSide||opponentReady(b,o.a)) &&
@@ -3717,12 +3794,13 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
                         decide(s,z,q,all,rng);
                     }
                 } else if (out){
-                    z.visualAt={x:q.a.side==='home'?105:0,y:b.y};
+                    z.visualAt={x:q.a.side==='home'?105.11:-.11,y:b.y};
+                    runOut(s,z,z.visualAt,{vx:q.a.vx,vy:q.a.vy,z:0,vz:0});
                     restart(s,z,'goal_kick',other(q.a.side),{x:q.a.side==='home'?99.5:5.5,y:34});
                 } else if (meeting) {
                     stopBreakaway(s,z,q,meeting);
                     z.challenge=undefined;
-                } else if (!recovering(q.a,z.time) && (canFinish(q,b,all)||(depth<3.6&&wide&&z.hold>=.5&&q.slot.macroHint!=='GOL'))) {
+                } else if (!recovering(q.a,z.time) && (!b.adjustment||z.time>=b.adjustment.until) && (canFinish(q,b,all)||(depth<3.6&&wide&&z.hold>=.5&&q.slot.macroHint!=='GOL'))) {
                     z.challenge=undefined;
                     decide(s,z,q,all,rng);
                 } else if (!duel(s, z, q, all, rng) && z.ball.carrier === before) {
@@ -3856,6 +3934,7 @@ export function finishPeriod(s:LiveMatchState) {
 export function secondHalf(s:LiveMatchState) {
     const z=s.spatial??=initSpatial(s);
     restart(s,z,'kickoff','away',{x:52.5,y:34});
+    z.runOut=undefined;
     z.referee={x:48,y:42};
     z.throwMotion=undefined;
     s.ballFromX=s.ballFromY=50;

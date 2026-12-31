@@ -62,6 +62,7 @@ export interface PitchDotState {
 }
 
 export interface MatchMicroStep {
+  runOut?:boolean;
   officiating?:import('./officiating').FieldSignal;
   restartSide?:'home'|'away';
   restartKind?:'throw'|'corner'|'goal_kick'|'kickoff'|'drop_ball'|'indirect'|'free_kick'|'penalty';

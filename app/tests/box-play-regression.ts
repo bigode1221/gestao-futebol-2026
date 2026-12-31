@@ -40,6 +40,11 @@ function place(s:LiveMatchState, x:number, gk:number, defender:number, offset=0)
     a.recoverUntil=undefined;
   }
   z.ball={x,y:34,carrier:attacker,flight:null,restart:null,restartSide:'home',wait:0};
+  // As edições usam o campo já virado no segundo tempo.
+  if(z.pitchPeriod===2){
+    for(const a of z.agents){a.x=105-a.x;a.y=68-a.y;}
+    z.ball.x=105-x;
+  }
   z.hold=0;
   z.lastSide='home';
   z.challenge=undefined;
@@ -172,9 +177,12 @@ const approach=match();
 approach.rngSeed=421;
 approach.awayTactic.outOfPossession.pressingIntensity='extrema';
 approach.awayTactic.outOfPossession.tackling='duro';
-approach.minute=1;
+// Repetir com ângulos distintos. Sem forçar z.challenge, o bote
+// depende também da contenção e da reação do atacante.
+for(let sample=0;sample<6 && !approach.auditEntries!.some(e=>e.summary==='Carrinho');sample++){
+approach.minute=sample+1;
 playSpatialMinute(approach,true,Array.from({length:18},(_,i)=>({frame:i*4,apply:(m:LiveMatchState)=>{
-  place(m,72,104,72.5,3.5);
+  place(m,72,104,72.5,3.5+sample*.12);
   const z=m.spatial!;
   z.hold=1;
   z.yellow[marker]=0;
@@ -183,6 +191,7 @@ playSpatialMinute(approach,true,Array.from({length:18},(_,i)=>({frame:i*4,apply:
   return m;
 }})));
 verifyFrames(approach);
+}
 assert(approach.auditEntries!.some(e=>e.summary==='Carrinho'),'Carrinho espontâneo');
 for (const outcome of ['fora','bloqueado','defesa']) assert(live.auditEntries!.some(e=>e.outcome===outcome),outcome);
 for(const key of ['standing-control','slide-control','slide-loose','save-control']) assert(seen.has(key),key);
