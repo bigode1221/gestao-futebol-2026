@@ -82,6 +82,7 @@ const soundControls:readonly (keyof Mix)[]=CROWD_AUDIO_ENABLED?['crowd','rain','
 interface LiveMatchViewProps {
   save: GameSave;
   initialCamera?:'2d'|'3d';
+  initialView?:MatchView;
   initialState: LiveMatchState;
   homeClub: Club;
   awayClub: Club;
@@ -116,7 +117,7 @@ function useBroadcastOption(name:'contraste'|'decisao'|'cartao'|'parada'){
 }
 
 export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
-  save,initialState,initialCamera='2d',soundEnabled=true,
+  save,initialState,initialCamera='2d',initialView='tv',soundEnabled=true,
   homeClub,
   awayClub,
   userClubId,
@@ -152,7 +153,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const [tacticTab,setTacticTab]=useState('campinho');
   const [analysis,setAnalysis]=useState(false);
   const [camera,setCamera]=useState<'2d'|'3d'>(initialCamera);
-  const [venueView,setVenueView]=useState<MatchView>('tv');
+  const [venueView,setVenueView]=useState<MatchView>(initialView);
   const [quality,setQuality]=useState<MatchQuality>('auto');
   const [cameraFailed,setCameraFailed]=useState(false);
   const [venue]=useState(()=>initialState.venue??venuePlan(homeClub));

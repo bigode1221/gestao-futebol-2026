@@ -1,5 +1,6 @@
 import { attackDirection, framePeriod } from '../pitchOrientation';
 import type { MatchMicroStep } from '../matchEngine';
+import { BALL_REST_Y, FIELD_LENGTH, FIELD_WIDTH } from './scale';
 import { cameraMatrix, project, type V3 } from './mesh';
 
 export const cameraModes={tv:'TV automática',arena:'Vista geral',follow:'Seguir bola',close:'Vista próxima',opposite:'Lado dos bancos'};
@@ -9,6 +10,65 @@ const smooth=(v:number)=>{
   const u=Math.max(0,Math.min(1,v));
   return u*u*(3-2*u);
 };
+
+type Playback={frames:MatchMicroStep[];cursor:number};
+function cameraCut(a:MatchMicroStep,b:MatchMicroStep){
+  return (a.runOut&&!b.runOut) || (b.ballRestart&&!b.runOut &&
+    (a.impact?.kind==='net'||Math.hypot((a.ballX-b.ballX)*1.05,(a.ballY-b.ballY)*.68)>12));
+}
+
+// A câmera acompanha a trajetória registrada, sem copiar cada ajuste da chuteira.
+// Uma B-spline cúbica suaviza a partida e a freada. A posição depende só do
+// instante exibido, inclusive ao pausar, voltar no replay ou mudar a velocidade.
+function playFocus(playback:Playback|null,ball:V3):V3 {
+  const frames=playback?.frames;
+  if(!playback||!frames?.length)return [ball[0],Math.max(.85,ball[1]*.65),ball[2]];
+  const last=frames.length-1, cursor=Math.max(0,Math.min(last,playback.cursor));
+  const i=Math.floor(cursor),t=cursor-i;
+  let lo=i,hi=i;
+  while(lo>0&&lo>i-2&&!cameraCut(frames[lo-1],frames[lo]))lo--;
+  while(hi<last&&hi<i+3&&!cameraCut(frames[hi],frames[hi+1]))hi++;
+  const point=(n:number):V3=>{
+    const frame=frames[n];
+    return [(frame.ballX-50)*FIELD_LENGTH/100,Math.max(.85,((frame.ballHeight??0)+BALL_REST_Y)*.65),
+      (frame.ballY-50)*FIELD_WIDTH/100];
+  };
+  // Não antecipar uma reposição. Na virada do minuto preservar a posição
+  // exata das duas pontas, que também aparecem no minuto vizinho.
+  if(hi===i)return point(i);
+  function control(n:number):V3{
+    const p=point(n);
+    if(n===lo||n===hi)return p;
+    const prev=point(n-1),next=point(n+1);
+    for(let k=0;k<3;k++)p[k]=.68*p[k]+.16*(prev[k]+next[k]);
+    return p;
+  }
+  const a=control(i),b=control(i+1);
+  const before=i>lo?control(i-1):undefined,after=i+1<hi?control(i+2):undefined;
+  const focus:V3=[0,0,0],u=1-t;
+  for(let k=0;k<3;k++){
+    const left=before?.[k]??2*a[k]-b[k], right=after?.[k]??2*b[k]-a[k];
+    focus[k]=(left*u**3+a[k]*(4-6*t*t+3*t**3)+b[k]*(4-6*u*u+3*u**3)+right*t**3)/6;
+  }
+  return focus;
+}
+
+// A aproximação do limite da arquibancada também precisa frear gradualmente.
+const limit=(value:number,edge:number)=>Math.min(value,edge)-Math.max(0,2-Math.abs(value-edge))**2/8;
+export function fieldCamera(view:MatchView,aspect:number,playback:Playback|null,ball:V3){
+  const narrow=Math.max(1,1.24/aspect);
+  if(view==='arena')return {eye:[8,88*narrow,62*narrow] as V3,target:[0,0,0] as V3,fov:49};
+  const [x,y,z]=playFocus(playback,ball);
+  if(view==='follow'){
+    const target:V3=[x*.81,0,z*.60];
+    const eye:V3=[limit(target[0]+17,54),26*narrow,limit(target[2]+38*narrow,47)];
+    return {eye,target,fov:48};
+  }
+  const side=view==='opposite'?-1:1;
+  const distance=limit(13*narrow,40-side*z);
+  const eye:V3=[limit(x+6,55),Math.hypot(7.5*narrow,13*narrow-distance),z+side*distance];
+  return {eye,target:[x,y,z] as V3,fov:49};
+}
 
 // Signed intensity: positive for a home attack, negative for the visitors.
 export function chanceLevel(frame?:MatchMicroStep|null){

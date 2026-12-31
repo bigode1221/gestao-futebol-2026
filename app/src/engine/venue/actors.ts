@@ -5,6 +5,7 @@ import { bakePose, BONE_COUNT, joint, limbs, segment, setBone } from './rig';
 import { wallJump } from '../officiating';
 import { addOfficials,drawSignal,drawMarks,officialLooks,refereeKit } from './officials';
 import { posePaper } from './paperMotion';
+import { receiveBall,type ReceptionPose } from './reception';
 import { shotPose } from './finishing';
 import { gaitAt, limbAt, movementAt, movementTracks } from './locomotion';
 import { ballShadow, castPart, footShadow, groundShadow } from './shadows';
@@ -28,6 +29,7 @@ export type Person = {
   team: PitchDotState['team'] | 'official';
   carrier?:boolean; kick?:number; number?:number; flag?:boolean; flagRaised?:boolean;
   shot?:ReturnType<typeof shotPose>;
+  receive?:ReceptionPose;
   grip?:V3;
   card?:'red'|'yellow';
   instruction?:'direction'|'point'|'wait'|'advantage'|'whistle'|'indirect'|'wall'|'organize'|'brace';
@@ -176,15 +178,14 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     resolveOnPitchCaptain(a?.homeTactic??match.homeTactic,match.homePlayers,match.homeSentOff)?.id,
     resolveOnPitchCaptain(a?.awayTactic??match.awayTactic,match.awayPlayers,match.awaySentOff)?.id
   ];
-  // Reserva a animação de chute para quem de fato soltou a bola com o pé.
-  // O contato ocorre no início da interpolação que põe a bola em voo.
+  // Replays antigos podem não ter o pé e a direção registrados no passe.
   let kicker='',kick=0,aimX=0,aimZ=0,turn=1;
   for(let n=Math.max(1,i-2);n<=Math.min(i+3,frames.length-1);n++){
     const frame=frames[n],before=frames[n-1];
     const restart=frame.officiating?.phase==='released'&&frame.officiating.age===0?frame.officiating.taker:undefined;
-    if(frame.strike||frame.goalKick||frame.ballAction?.kind==='throw'||frame.throwMotion||(!before.ballCarrierId&&!restart)||frame.ballCarrierId||frame.ballRestart||!frame.ballFlight
+    if(frame.strike||frame.passKick||frame.goalKick||frame.ballAction?.kind==='throw'||frame.throwMotion||(!before.ballCarrierId&&!restart)||frame.ballCarrierId||frame.ballRestart||!frame.ballFlight
         ||frame.dots.some(p=>p.intervention?.time===0 && p.intervention.result==='loose'))continue;
-    const t=i+f-(restart?n:n-1);
+    const t=cursor-(restart||frame.ballMotion?n:n-1);
     if(t < -1.8||t>2.6)continue;
     kicker=restart??before.ballCarrierId!;
     turn=Math.min(1,Math.max(0,(t+1.8)/1.6));
@@ -254,15 +255,20 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const hit=frames[n],cue=hit.ballAction,t=cursor-n;
     // O tiro de meta usa o apoio e o balanço da perna, sem simular uma
     // finalização na transmissão, no placar ou no histórico da partida.
-    const strike=hit.goalKick??hit.strike;
-    if(strike && !cue){
+    const strike=hit.goalKick??hit.strike??hit.passKick;
+    if(strike && (!cue||cue.kind==='cross')){
       const {id,dx,dz,foot=1}=strike;
-      const p=people.find(person=>person.id===id),shot=shotPose(t,foot);
+      // O passe tem balanço mais curto. Conservar o instante de contato e
+      // encurtar o preparo se o domínio aconteceu no passo anterior.
+      const phase=hit.passKick?t*(t<0&&frames[n-1]?.reception?1.55:1.18):t;
+      const p=people.find(person=>person.id===id),shot=shotPose(phase,foot);
       if(!p || !shot || p.shot && p.shot.weight>=shot.weight)continue;
-      if(hit.goalKick){
-        const power=hit.goalKick.type==='curto'?.48:hit.goalKick.type==='elevado'?.78:1;
+      if(hit.goalKick||hit.passKick){
+        const power=hit.passKick?Math.min(.82,.32+Math.hypot(dx,dz)*.016):
+          hit.goalKick?.type==='curto'?.48:hit.goalKick?.type==='elevado'?.78:1;
         shot.reach=.18+(shot.reach-.18)*power;
         shot.rise=.03+(shot.rise-.03)*power;
+        if(hit.passKick)shot.rise+=Math.min(.16,hit.ballHeight??0);
         shot.tilt*=power;
         shot.arm*=power;
         p.ready=0;
@@ -452,10 +458,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const receiver=people.find(p=>p.id===b.keeperHands);
     if(receiver && Math.hypot(ball[0]-receiver.x,ball[2]-receiver.z)<1.2) receiver.grip=ball;
   }
-  if(!keeper&&owner&&!owner.technique&&!owner.shot&&!owner.action&&!b?.dots.some(v=>v.intervention?.time===0)&&!a?.ballRestart&&ball[1]<.4&&Math.hypot(ball[0]-owner.x,ball[2]-owner.z)<.45){
-    const scale=(.47+.13*Math.sin(owner.step)**2+.29*Math.max(0,owner.kick??0))/Math.max(.01,Math.hypot(owner.dx,owner.dz));
-    ball[0]=owner.x+owner.dx*scale;ball[2]=owner.z+owner.dz*scale;
-  }
+  if(a?.reception||b?.reception)receiveBall(a,b,f,people,ball,looks,period);
   const eventEnd=a?.eventCount??match.events.length;
   const lastEvent=match.events[eventEnd-1];
   const flag=!!a?.ballRestart&&!!lastEvent&&/impedimento/i.test(lastEvent.text);

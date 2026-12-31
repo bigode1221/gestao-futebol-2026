@@ -78,19 +78,21 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const stepOver=kind==='pedalada'||kind==='dupla pedalada';
   const swing=sin(PI*u*(kind==='dupla pedalada'?4:2));
   const fake=(stepOver||kind==='elástico'?swing:kind==='finta de corpo'?1.4*swing:feint)*feint*foot;
-  const freedom=(1-poseWeight)*(1-.7*feint)*(1-weight)*(1-effort)*(1-header)*(1-overhead)*(1-.8*miss)*(handling?.17:1);
+  const receive=p.receive,control=receive?.weight??0;
+  const highTouch=!!receive&&receive.height>.62;
+  const freedom=(1-control)*(1-poseWeight)*(1-.7*feint)*(1-weight)*(1-effort)*(1-header)*(1-overhead)*(1-.8*miss)*(handling?.17:1);
   const g=paperStride(p.speed,p.step,s,freedom);
-  const sway=g.roll*.43+.094*fake-.085*pushOff+.055*missed;
-  const dip=.302*slide+.122*stand+.255*dive-.635*high+.091*ready+.089*volley;
+  const sway=-.043*control*(receive?.foot??0)+g.roll*.43+.094*fake-.085*pushOff+.055*missed;
+  const dip=.064*control+.302*slide+.122*stand+.255*dive-.635*high+.091*ready+.089*volley;
   const strikeHeight=move?.height??1.2;
   const hipH=mix(.478+g.bounce+jump-dip-(shot?.crouch??0)*weight-.07*feint,
     bike?max(.54,strikeHeight-.45):max(.28,strikeHeight-.27),flight)*(1-.68*landing);
   const lunge=stand*min(.195,reach*.28)+slide*min(.16,reach*.21)+.18*pushOff+.05*missed;
   const hip=local(sway,hipH,lunge-.35*dive);
-  const lean=g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-(.76+.25*sin(PI*slide))*slide+1.19*dive-.83*high
+  const lean=(highTouch?-.105:.154)*control+g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-(.76+.25*sin(PI*slide))*slide+1.19*dive-.83*high
     +(shot?.tilt??0)*weight-.18*kick-.132*lift+.104*ready-.23*miss+(kind==='testada no chão'?.36:.148)*header
     +(bike?-1:1)*(1.32*flight+1.47*landing)+feint*.09;
-  const yaw=-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide+.32*pushOff+.21*stand+.4*fake+(kind==='meia-bicicleta'?foot*.73:0)*flight
+  const yaw=.29*control*(receive?.foot??0)*(.5-(receive?.pull??0))-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide+.32*pushOff+.21*stand+.4*fake+(kind==='meia-bicicleta'?foot*.73:0)*flight
     +(kind==='desvio de cabeça'?.56*foot*header:0);
   // Inclinação, rotação dos ombros e balanço lateral independentes.
   const right:V3=[-fz,0,fx],ahead:V3=[fx,0,fz];
@@ -157,6 +159,15 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       rise=mix(leg.rise,striking?shot.rise:shot.heel,weight);
       toe=mix(leg.toe,striking?shot.toe:-shot.heel*5,weight);
       width=mix(width,sign*.128*.91,weight);
+    }
+    if(receive){
+      const active=sign===receive.foot&&!highTouch;
+      // O pé livre vai ao encontro da bola e cede após o toque. O outro
+      // sustenta a flexão dos joelhos durante a mudança de direção.
+      forward=mix(forward,active?.305-.21*receive.pull:-.048,control);
+      rise=mix(rise,active?.026+receive.height+.048*(1-receive.pull)**2:0,control);
+      toe=mix(toe,active?.21-.24*receive.pull:0,control);
+      width=mix(width,sign*(active?.15:.179),control);
     }
     if(volley&&striking){
       forward=mix(forward,.54+.16*sin(t*8),volley);
@@ -234,6 +245,10 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       const swing=shot?(striking?-shot.arm:shot.arm):sign*-.56*kick;
       const outward=striking?.48:.571;
       aim(body(sign*outward,.24,.15*sin(swing)),body(sign*(outward+.136),.177+.22*abs(swing),.352*sin(swing)),weight);
+    }
+    if(receive){
+      const reach=receive.foot===sign?-.125:.145;
+      aim(body(sign*.442,.216,reach),body(sign*.586,.138,reach*1.56),control);
     }
     if(air){
       const dir=fish?1:-1;

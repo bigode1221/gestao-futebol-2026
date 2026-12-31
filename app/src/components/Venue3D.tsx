@@ -2,7 +2,7 @@ import {sides,type Stand} from '../engine/venue/arena'
 import type {StadiumProjectKey} from '../engine/clubCampus'
 import {rainLayer,type Shower} from '../engine/venue/rain';
 import { drawMatchBall } from '../engine/venue/ball';
-import { crowdResponse, broadcastCamera, type Tracking, type MatchView } from '../engine/venue/broadcast';
+import { crowdResponse, broadcastCamera, fieldCamera, type Tracking, type MatchView } from '../engine/venue/broadcast';
 import { coaches } from '../engine/venue/touchline';
 import { flags } from '../engine/venue/supporters';
 import { cityMotion } from '../engine/venue/city';
@@ -296,17 +296,9 @@ export function MatchVenue3D({clean,celebration,match,plan,light,playback,view,s
       const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current,scene.danger,
         scene.command?{cue:scene.command,official:scene.people.find(p=>p.id==='referee')}:undefined):null;
       tracking.current=tv?.state??null;
-      const opposite=view==='opposite';
-      const follow=view!=='arena', close=view==='close'||opposite;
-      const actionX=follow?scene.ball[0]*(close?1:.81):0;
-      const actionZ=follow?scene.ball[2]*(close?1:.60):0;
-      const target:V3=[actionX,close?Math.max(.85,scene.ball[1]*.65):0,actionZ];
-      const narrow=Math.max(1,1.24/(width/height));
-      // A câmera próxima mantém o lado da transmissão ao cruzar a lateral.
-      const sideDistance=Math.min(13*narrow,40-(opposite?-actionZ:actionZ));
-      const eye:V3=close?[Math.min(55,actionX+6),Math.hypot(7.5*narrow,13*narrow-sideDistance),actionZ+(opposite?-sideDistance:sideDistance)]:follow?[Math.min(54,actionX+17),26*narrow,Math.min(47,actionZ+38*narrow)]:[8,88*narrow,62*narrow];
+      const {eye,target,fov}=tv??fieldCamera(view,width/height,playback.current,scene.ball);
       return {
-        target:tv?.target??target,eye:tv?.eye??eye,ball:scene.ball,trail:scene.trail,fov:tv?.fov??(follow&&!close?48:49),
+        target,eye,ball:scene.ball,trail:scene.trail,fov,
         actors,shower,
         cheer,home:plan.primary,away:match.awayColor,
         labels:clean?[]:[

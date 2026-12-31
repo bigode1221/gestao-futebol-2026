@@ -12,7 +12,8 @@ const fixture=getNextUserFixture(save)!;
 const club=(id:string)=>save.clubs.find(c=>c.id===id)!;
 const home=club(fixture.homeClubId),away=club(fixture.awayClubId);
 const match=createLiveMatch(fixture,home,away,{save,userClubId:save.userClubId});
-const rain=new URLSearchParams(location.search).get('chuva');
+const params=new URLSearchParams(location.search);
+const rain=params.get('chuva');
 if(rain){
  const peak=rain==='forte'?3:rain==='garoa'?1:rain==='seco'?0:2;
  match.weather=initWeather(fixture,home,away,match.homePitchQuality??0,save.userClubId,
@@ -21,6 +22,6 @@ if(rain){
 }
 createRoot(document.getElementById('root')!).render(
  <LiveMatchView save={save} userClubId={save.userClubId} initialState={match} homeClub={home} awayClub={away}
-  initialCamera={new URLSearchParams(location.search).get('camera')==='3d'?'3d':'2d'} soundEnabled={true} seasonYear={save.seasonYear} autoGoalReplay={false}
+  initialView={params.get('vista')==='close'?'close':'tv'} initialCamera={params.get('camera')==='3d'?'3d':'2d'} soundEnabled={true} seasonYear={save.seasonYear} autoGoalReplay={false}
   onAutoGoalReplayChange={()=>{}} onFinishMatch={()=>location.reload()} />
 );

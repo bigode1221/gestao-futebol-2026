@@ -65,6 +65,8 @@ export interface MatchMicroStep {
   ground?:import('./weather').Ground;
   runOut?:boolean;
   technique?:import('./technique').Gesture;
+  // Direção da origem do passe em relação ao ataque, em radianos.
+  reception?:{angle:number;foot:-1|1;height:number};
   officiating?:import('./officiating').FieldSignal;
   restartSide?:'home'|'away';
   restartKind?:'throw'|'corner'|'goal_kick'|'kickoff'|'drop_ball'|'indirect'|'free_kick'|'penalty';
@@ -79,6 +81,7 @@ export interface MatchMicroStep {
   keeperHands?:string;
   impact?:{kind:'post'|'bar'|'out'|'net'|'corner'|'rebound'|'catch',height:number,shooter?:string,power?:number,bigChance?:boolean};
   strike?:{id:string;dx:number;dz:number;foot?:-1|1};
+  passKick?:{id:string;dx:number;dz:number;foot:-1|1};
   goalKick?:{id:string;dx:number;dz:number;foot:-1|1;type:import('./goalKick').GoalKick};
   aerialTouch?:{id:string;kind:'header'|'body';rival?:string};
   throwMotion?: import("./restarts").ThrowMotion;

@@ -127,6 +127,7 @@ export interface SpatialState {
         to: string;
         side: Side;
         time: number;
+        reception?:MatchMicroStep['reception'];
         aerialHeight?: number;
         falling?:boolean;
     } | null;
@@ -1454,10 +1455,11 @@ function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind:
     const line = exempt ? Infinity : legalLine(q.a.side, from, all.filter(o => o.a.side !== q.a.side));
     const beyondAtKick = all.filter(o => o !== q && o.a.side === q.a.side && local(o.a, q.a.side).x > line + 1e-6).map(o => o.p.id);
     b.flight = { kind, throwIn, keeperRelease, side: q.a.side, from: q.p.id, target: receiver?.p.id ?? null, destination: { ...target }, origin: from, vx: dx * speed, vy: dy * speed, vz, z: initial, thrown, age: 0, beyondAtKick, offside: !!receiver && beyondAtKick.includes(receiver.p.id) };
+    if ((kind==='pass'||kind==='cross')&&!throwIn&&!thrown)
+        b.flight.foot=q.p.preferredFoot==='Esquerdo'?-1:1;
     if (goalKick) {
         b.flight.goalKick=goalKick;
         b.flight.fromRestart='goal_kick';
-        b.flight.foot=q.p.preferredFoot==='Esquerdo'?-1:1;
         if(goalKick!=='curto') Object.assign(b.flight,goalKickArc(from,target,goalKick,attr(q,'forca'),attr(q,'jogoComPes')));
     }
     b.restart = null;
@@ -3201,6 +3203,12 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             if (b.inHands || contact.height < .6)
                 q.a.intervention = {kind:q.slot.macroHint==='GOL'?'smother':'standing',result:'control',time:z.time,at:{x:b.x,y:b.y}};
         }
+        // O ângulo relativo continua válido na troca de lado e no replay.
+        if(own && aimedPass && z.lastPass && q.slot.macroHint!=='GOL' && !recovering(q.a,z.time)){
+            const facing=dir(q.a.side);
+            z.lastPass.reception={height:contact.height,foot:q.p.preferredFoot==='Esquerdo'?-1:1,
+                angle:Math.atan2(-motion.vy*facing,-motion.vx*facing)};
+        }
         const aerial=own && f.kind==='cross' && (z.lastPass?.aerialHeight??0)>=.4;
         // A bola ainda está no alto no ponto de contato. O domínio no pé
         // só ocorre se o vencedor da disputa optar por controlar.
@@ -3673,7 +3681,10 @@ export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
         officiating:z.advantage?{phase:'advantage',kind:'free_kick',side:z.advantage.side,spot:fieldPoint(z.advantage.at,turn),
             age:z.time-z.advantage.start,wall:[],controlled:false,message:'Vantagem · siga o jogo'}:
             z.control?fieldSignal(z.control,z.time,turn):undefined,
+        passKick:kick && f?.foot && !f.goalKick && (f.kind==='pass'||f.kind==='cross') ? {...kick,foot:f.foot}:undefined,
         goalKick:f?.goalKick && kick ? {...kick,foot:f.foot??1,type:f.goalKick}:undefined,
+        reception:!visual && !b.restart && !f && !technique && z.lastPass?.time===z.time &&
+            z.lastPass.to===b.carrier ? z.lastPass.reception:undefined,
         technique,aerialTouch:f?.age===0?f.aerialTouch:undefined, ballMotion,
         clockAtFrame:s.clock?{...s.clock,period:pitchPeriod(s)}:undefined, minuteAtFrame:s.minute,
         scoreResponses:s.scoreResponses, autoChanges:s.autoChanges, changesDue:s.changesDue?.slice(),
