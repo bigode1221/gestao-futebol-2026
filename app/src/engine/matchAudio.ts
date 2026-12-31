@@ -4,6 +4,8 @@ export type Signal={offender?:string;whistle:'long'|'short',card?:{color:'red'|'
 export function matchSignal(events:MatchEvent[],penalty:boolean,players:Player[]):Signal|undefined {
   const yellow=events.find(e=>e.type==='yellow'),red=events.find(e=>e.type==='red');
   const offence=red??yellow;
+  if(!offence&&!penalty&&events.some(e=>e.text==='Árbitro dá vantagem'))return;
+  if(events.some(e=>e.text.startsWith('Sem vantagem')))return {whistle:'short'};
   if(!offence&&!penalty&&!events.some(e=>e.type==='buildup'&&e.text.startsWith('Falta de ')))return;
   const player=offence&&players.find(p=>p.id===offence.playerId);
   const offender=offence?.playerId??events.find(e=>e.type==='buildup'&&e.text.startsWith('Falta de '))?.playerId;

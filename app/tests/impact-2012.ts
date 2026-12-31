@@ -8,7 +8,7 @@ const f=s.fixtures[0], home=s.clubs.find(c=>c.id===f.homeClubId)!,away=s.clubs.f
 import {broadcastCue} from '../src/engine/matchTiming';
 import {broadcastCamera} from '../src/engine/venue/broadcast';
 import {cameraMatrix,color,project} from '../src/engine/venue/mesh';
-import {officials} from '../src/engine/venue/actors';
+import {refereeKit} from '../src/engine/venue/officials';
 for(const x of [-52,52])for(const z of [-34,34])for(const aspect of [1.2,2.16]){
  const {eye,target,fov}=broadcastCamera([x,.15,z],aspect,0,null);
  for(const u of [z,-3.66,3.66])for(const y of [0,2.44]){
@@ -16,9 +16,12 @@ for(const x of [-52,52])for(const z of [-34,34])for(const aspect of [1.2,2.16]){
     assert(q.x>0&&q.x<2&&q.y>0&&q.y<2);
  }
 }
-assert.equal(new Set(officials(color('#f2892c'),color('#ffc000')).map(c=>c.join())).size,3);
+const kits=[color('#f2892c'),color('#ffc000')] as const;
+assert.equal(new Set([...kits,refereeKit(...kits)].map(c=>c.join())).size,3);
 for(const side of ['home','away'] as const){
  const m=createLiveMatch(f,home,away,{userClubId:home.id});m.minute=1;
+ // Isolar a duração do impacto da pausa para revisão da linha.
+ if(m.rules)m.rules={...m.rules,videoReview:false};
  const sign=side==='home'?1:-1;
  const cases=['post','bar','out','net'];
  playSpatialMinute(m,true,cases.map((kind,i)=>({frame:i*5,apply:m=>{

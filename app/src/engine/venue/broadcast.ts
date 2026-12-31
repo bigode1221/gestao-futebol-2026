@@ -1,3 +1,4 @@
+import { attackDirection, framePeriod } from '../pitchOrientation';
 import type { MatchMicroStep } from '../matchEngine';
 import { cameraMatrix, project, type V3 } from './mesh';
 
@@ -13,7 +14,7 @@ const smooth=(v:number)=>{
 export function chanceLevel(frame?:MatchMicroStep|null){
   if(!frame)return 0;
   const x=(frame.ballX-50)*1.05,z=(frame.ballY-50)*.68;
-  const side=Math.sign(x);
+  const side=Math.sign(x)*attackDirection('home',framePeriod(frame));
   if(frame.impact)return side*(frame.impact.kind==='out'?.55:1);
   if(frame.keeperHands || frame.ballRestart || frame.signal)return 0;
   if(frame.ballFlight && frame.passTrailKind==='shot')return side;
@@ -24,7 +25,7 @@ export function chanceLevel(frame?:MatchMicroStep|null){
 }
 
 export function focusPlay(frame?:MatchMicroStep|null){
-  return !!(frame?.signal?.card || frame?.impact || frame?.strike || Math.abs(chanceLevel(frame))>.72);
+  return !!(frame?.officiating?.controlled || frame?.signal?.card || frame?.impact || frame?.strike || Math.abs(chanceLevel(frame))>.72);
 }
 
 // Home and visiting stands use opposite signs in the crowd shader.
@@ -34,7 +35,8 @@ export function crowdResponse(previous:number, danger:number, seconds:number){
 }
 
 // Uma câmera lateral mantém o sentido do ataque, inclusive junto à linha de fundo.
-export function broadcastCamera(ball:V3,aspect:number,time:number,previous:Tracking|null,danger=0){
+export function broadcastCamera(ball:V3,aspect:number,time:number,previous:Tracking|null,danger=0,
+  setup?:{cue:NonNullable<MatchMicroStep['officiating']>;official?:{x:number;z:number}}){
   const [bx,by,bz]=ball;
   const distance=Math.hypot(Math.max(0,36-Math.abs(bx)),Math.max(0,Math.abs(bz)-20.16));
   const proximity=1-smooth(distance/16);
@@ -63,7 +65,17 @@ export function broadcastCamera(ball:V3,aspect:number,time:number,previous:Track
   let goal=0;
   if(goalWeight>0)for(const post of [-3.66,3.66])for(const height of [0,2.44])
     goal=Math.max(goal,fit([side*52.5,height,post],.89)*goalWeight);
-  const desired=Math.max((13.6-5.3*zoom-1.45*focus)*Math.max(1,1.48/aspect),required,goal);
-  const span=Math.max(required,goal*.94,track(previous?.span??desired,desired,desired>(previous?.span??0)?10:4));
+  // A TV abre o quadro durante a organização. As câmeras manuais continuam livres.
+  let formation=0;
+  if(setup?.cue.controlled && setup.cue.phase!=='released'){
+    const ref=setup.official;
+    if(ref && Math.hypot(ref.x-bx,ref.z-bz)<26)formation=fit([ref.x,2.1,ref.z],.84);
+    for(const member of setup.cue.wall)
+      formation=Math.max(formation,fit([member.at.x-52.5,2.5,member.at.y-34],.86));
+    if(Math.abs(bx)>22)for(const z of [-3.66,3.66])
+      formation=Math.max(formation,fit([side*52.5,2.44,z],.87));
+  }
+  const desired=Math.max(formation,(13.6-5.3*zoom-1.45*focus)*Math.max(1,1.48/aspect),required,goal);
+  const span=Math.max(formation,required,goal*.94,track(previous?.span??desired,desired,desired>(previous?.span??0)?10:4));
   return {eye,target,fov:Math.atan(span/range)*360/Math.PI,state:{time,x,z,zoom,span,focus}};
 }

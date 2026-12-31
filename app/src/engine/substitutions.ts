@@ -1,3 +1,4 @@
+import { attackDirection, pitchPeriod } from './pitchOrientation';
 import {limits} from './matchRules';
 import type {LiveMatchState} from './matchEngine';
 import {windowCount,type Side} from './matchClock';
@@ -71,7 +72,7 @@ export function replaceDismissedKeeper(s:LiveMatchState,side:Side){
  if(home)s.homeTactic=next;else s.awayTactic=next;
  const teamId=home?s.homeClubId:s.awayClubId;
  s.events.push({minute:s.minute,extra:s.clock?.extra||undefined,type:'ai_tactic',teamId,playerId:standIn.id,
-   text:standIn.name+' assume o gol depois da expulsão.',zoneX:home?0:100,zoneY:50});
+   text:standIn.name+' assume o gol depois da expulsão.',zoneX:attackDirection(side,pitchPeriod(s))>0?0:100,zoneY:50});
  if(s.controlledClubId===undefined||s.controlledClubId===teamId||s.changesDue?.some(v=>v.side===side))return;
  const reserve=available.filter(p=>p.macroPosition==='GOL'&&p.injuryDays===0&&t.benchIds.includes(p.id))
     .sort((a,b)=>skill(b)-skill(a))[0];

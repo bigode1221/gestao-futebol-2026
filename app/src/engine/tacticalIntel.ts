@@ -1,3 +1,4 @@
+import { carriesByPosition } from './carryMetrics';
 import {knowsScheme} from './legacyStories';
 import type {
   Club,
@@ -225,6 +226,9 @@ export interface LiveTimedOrder {
 }
 
 export interface PostMatchTacticalReport {
+  finishing?: import('./opportunityMetrics').FinishingCounts;
+  possessions?: import('./possessionMetrics').PossessionCounts;
+  carriesByPosition?: ReturnType<typeof carriesByPosition>;
   userSide: 'home' | 'away';
   drillUsed: MatchPrepDrill;
   trainingFocusUsed: Club['trainingFocus'];
@@ -842,6 +846,9 @@ export function buildPostMatchTacticalReport(match: LiveMatchState, userClubId: 
 
   return {
     userSide,
+    finishing:match.spatial?.telemetry.finishing?.counts,
+    possessions:match.spatial?.telemetry.possessions?.counts,
+    carriesByPosition:match.spatial?.telemetry.carries ? carriesByPosition(match.spatial.telemetry) : undefined,
     drillUsed,
     trainingFocusUsed,
     rivalReadPct,

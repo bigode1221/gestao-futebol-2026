@@ -290,7 +290,8 @@ export function MatchVenue3D({celebration,match,plan,light,playback,view,selecte
       if(shot)return {...shot,labels:[],actors,
         cheer:run.goal.teamSide==='home'?1:-1,home:plan.primary,away:match.awayColor};
       const key=scene.carrier||selectedId;
-      const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current,scene.danger):null;
+      const tv=view==='tv'?broadcastCamera(scene.ball,width/height,time,tracking.current,scene.danger,
+        scene.command?{cue:scene.command,official:scene.people.find(p=>p.id==='referee')}:undefined):null;
       tracking.current=tv?.state??null;
       const opposite=view==='opposite';
       const follow=view!=='arena', close=view==='close'||opposite;

@@ -15,7 +15,22 @@ export function goalWindow(ball: Point, direction: number) {
   return { depth, angle, distance: Math.hypot(depth, offset) };
 }
 
-type MovingPoint = Point & {vx?:number;vy?:number};
+type MovingPoint = Point & {vx?:number;vy?:number;reaction?:number;drive?:number};
+
+// Durante o passe, o goleiro conserva o embalo inicial e recupera a linha
+// de defesa do novo ângulo. A aceleração limita quanto ele consegue cobrir.
+function keeperAtShot(keeper:MovingPoint,ball:Point,direction:number,delay:number) {
+  if(delay<=0)return keeper;
+  const vx=keeper.vx??0,vy=keeper.vy??0;
+  const reaction=keeper.reaction??.25,drive=keeper.drive??4.6;
+  const time=Math.max(0,delay-reaction);
+  const drift=Math.min(delay,reaction+time*.5);
+  const x=keeper.x+vx*drift,y=keeper.y+vy*drift;
+  const target=keeperPosition(ball,-direction,true);
+  const reach=Math.min(5*time,drive*time*time*.5);
+  const fraction=Math.min(1,reach/Math.max(.01,Math.hypot(target.x-x,target.y-y)));
+  return {x:clamp(x+(target.x-x)*fraction,0,105),y:clamp(y+(target.y-y)*fraction,0,68)};
+}
 
 // Simula o tempo até a bola cruzar cada defensor. Os três alvos ficam
 // dentro das traves. A saída do goleiro influencia a mira, não o bloqueio.
@@ -23,24 +38,32 @@ export function finishWindow(ball:Point,direction:number,defenders:readonly Movi
     keeper?:MovingPoint,delay=0,speed=28,release=.11) {
   const {depth,angle,distance}=goalWindow(ball,direction);
   const lateral=Math.abs(ball.y-34);
-  const kx=keeper ? keeper.x+(keeper.vx??0)*Math.min(delay,.45) : ball.x-direction*5;
-  const ky=keeper ? keeper.y+(keeper.vy??0)*Math.min(delay,.45) : 34;
+  const position=keeper && keeperAtShot(keeper,ball,direction,delay);
+  const kx=position?.x??ball.x-direction*5,ky=position?.y??34;
   const ahead=(kx-ball.x)*direction;
   const keeperGap=Math.hypot(ahead,ky-ball.y);
   // Ao projetar um passe curto, o goleiro ainda pode voltar ao centro.
   const fraction=clamp(ahead/depth,0,1);
   const awayFromLine=Math.abs(ky-ball.y-(34-ball.y)*fraction);
-  const beaten=!keeper || ahead<-.75 || keeperGap>3.1 && awayFromLine>2.2+3.66*fraction+Math.min(2,delay*2.5);
+  // Se o goleiro teve tempo de se reposicionar, considerar também o
+  // alcance lateral até o chute do receptor cruzar a sua linha.
+  const reachOnPass=delay>0?Math.min(1.35,(release+Math.max(0,ahead)/speed)*3.1):0;
+  const exposed=clamp((awayFromLine-3.66*fraction-reachOnPass)/2.2,0,1);
+  const beaten=!keeper || ahead<-.75 || keeperGap>3.1 && exposed===1;
   let lanes=0,widest=0,contested=false,blockTime=Infinity,target=34,best=-Infinity;
   for(const y of [34,31.28,36.72]){
     const dx=direction*depth,dy=y-ball.y,length=Math.hypot(dx,dy);
     let room=4;
     for(const p of defenders){
       const vx=p.vx??0,vy=p.vy??0;
-      const lead=Math.min(delay,.45);
+      const lead=Math.min(delay,.65);
+      // O zagueiro pode corrigir a passada enquanto a bola viaja e o
+      // companheiro domina. Para o chute imediato essa folga é zero.
+      const reaction=Math.max(0,delay-(p.reaction??.28));
+      const cover=Math.min(2.8,(p.drive??4.5)*.5*reaction*reaction);
       const x=p.x+vx*lead-ball.x,z=p.y+vy*lead-ball.y;
       // Disputa no pé da bola só conta se chegar antes do arremate.
-      if(Math.hypot(x+vx*release,z+vy*release)<1.22)contested=true;
+      if(Math.hypot(x+vx*release,z+vy*release)<1.22+cover)contested=true;
       // Um marcador atrás pode disputar a posse, mas não cortar a trajetória.
       if(x*direction<=.05 || x*direction>depth+.5)continue;
       const along=(x*dx+z*dy)/length;
@@ -48,7 +71,7 @@ export function finishWindow(ball:Point,direction:number,defenders:readonly Movi
       const time=release+along/speed;
       const travel=Math.min(.48,time);
       const offset=Math.abs((x+vx*travel)*dy-(z+vy*travel)*dx)/length;
-      const margin=offset-.92-Math.max(0,time-.18)*1.2;
+      const margin=offset-.92-Math.max(0,time-.18)*1.2-cover;
       room=Math.min(room,margin);
       if(margin<=0)blockTime=Math.min(blockTime,time);
     }
@@ -62,13 +85,24 @@ export function finishWindow(ball:Point,direction:number,defenders:readonly Movi
   const frontal=distance<=14.6 && angle>=.47 && (lateral<=3.66 || depth>=lateral*1.1);
   const useful=depth<=16.5 && (frontal && (!contested || distance<=9) ||
     beaten && angle>=.39 && (lateral<=3.66 || depth>=lateral));
-  const clear=useful && widest>=.32 && (lanes>=2 || distance<=10 || beaten);
+  const clean=useful && widest>=.32 && (lanes>=2 || distance<=10 || beaten);
+  // A linha da área não interrompe um mano a mano. Mais longe, antecipar
+  // a batida só se o goleiro abandonou o gol ou vem encurtando o espaço.
+  const advancing=!!keeper && depth-ahead>4.6 && ahead>0 && keeperGap<10.5 &&
+      ((keeper.vx??0)*direction<-.6 || keeperGap<6);
+  const oneOnOne=!beaten && !contested && lanes===3 && widest>=.55 &&
+      lateral<=Math.min(7,depth*.7) && angle>=.365 &&
+      (depth<=16.5 && distance<=17.3 || advancing && distance<=19);
+  const openGoal=beaten && !contested && distance<=25 && angle>=.26 &&
+      (lateral<=3.66 || lateral<depth*.75) && lanes>=1 && widest>=.55;
+  const clear=clean || oneOnOne || openGoal;
   const closing=!beaten && ahead>0 && keeperGap<3.1;
   // Índice para comparar decisões. A execução do chute e a defesa são
   // resolvidas depois, inclusive quando há um canto livre.
+  const keeperFactor=beaten?1.75:(closing?.64:1)*(1+.75*exposed);
   const value=(1-Math.exp(-angle*1.85))*Math.exp(-distance/28)
-    *[.24,.63,.88,1][lanes]*(beaten?1.75:closing?.64:1);
-  return {clear,beaten,closing,lanes,target,blockTime,depth,angle,distance,value,keeperGap};
+    *[.24,.63,.88,1][lanes]*keeperFactor;
+  return {clear,clean,oneOnOne,beaten,closing,contested,exposed,lanes,target,blockTime,depth,angle,distance,value,keeperGap};
 }
 
 export function clearFinish(ball:Point,direction:number,opponents:readonly MovingPoint[],breakaway=false) {

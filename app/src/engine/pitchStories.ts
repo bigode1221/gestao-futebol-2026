@@ -1,3 +1,4 @@
+import { attackDirection, pitchPeriod } from './pitchOrientation';
 import type {CareerScene} from './careerScenes';
 import type {Club,GameSave,MatchEvent,Player} from './types';
 import {penaltyGroup,simulateFullMatchFast,type LiveMatchState} from './matchEngine';
@@ -55,7 +56,8 @@ export function pitchDirector(initial:LiveMatchState,club:Club,save:GameSave){
   return {
     reception(m:LiveMatchState){
       if(!recipient||recipient.id!==m.ballCarrierId)return;
-      const x=home?m.ballX:100-m.ballX,y=home?m.ballY:100-m.ballY;
+      const forward=attackDirection(side,pitchPeriod(m))>0;
+      const x=forward?m.ballX:100-m.ballX,y=forward?m.ballY:100-m.ballY;
       const name=recipient.name;
       recipient=undefined;
       return name+' recebeu '+(x<34?'na defesa':x<67?'no meio':'no ataque')+' · '+(y<33?'esquerda':y<67?'centro':'direita');

@@ -223,11 +223,31 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       const wave=sin(p.step*1.29+sign*.81)*.083;
       aim(body(sign*.537,.275+.237*lift,.121),body(sign*(.771-.207*lift+wave),.294+.601*lift,.246),lift);
     }
+    // Braço de direção, mão no apito e sinal vertical têm poses distintas.
+    const order=p.instruction;
+    if(order==='brace')aim(body(sign*.38,.093,.16),body(sign*.132,.06,.32),1);
+    if(order==='organize')aim(body(sign*.54,.42,.14),body(sign*.73,.54,.22),1);
+    if(order==='advantage')aim(body(sign*.411,.38,.23),body(sign*.47,.49,.49),1);
+    if(order==='whistle'&&sign<0)aim(body(-.46,.389,.276),body(-.079,.681,.329),1);
+    if(sign===1){
+      if(order==='point')aim(body(.347,.207,.196),body(.303,.04,.399),1);
+      if(order==='direction'||order==='whistle')aim(body(.357,.41,.253),body(.322,.51,.555),1);
+      if(order==='indirect')aim(body(.498,.714,.072),body(.488,1.115,.112),1);
+      if(order==='wait')aim(body(.415,.371,.246),body(.38,.553,.427),1);
+      if(order==='wall')aim(body(.444,.271,.211),body(.476,.146,.444),1);
+    }
+    if(p.pointing && (sign===1 || order==='advantage')){
+      const reach:V3=[shoulder[0]+p.pointing*.555*s,shoulder[1]+.15*s,shoulder[2]+sign*.054*s];
+      aim(add(blend(shoulder,reach,.5),mul(right,sign*.06*s)),reach,1);
+    }
     if(official&&sign===1){
       if(p.flag){
         // A bandeira baixa aponta para o gramado e fica longe das pernas.
         if(p.flagRaised)aim(body(.547,.701,.092),body(.558,1.143,.16),1);
-        else aim(body(.438,.243,.108),body(.483,.27,.285),1);
+        else if(p.flagAngle!==undefined){
+          const h=Math.sin(p.flagAngle),d=Math.cos(p.flagAngle);
+          aim(body(.408,.349+.253*h,.24*d),body(.45,.35+.523*h,.506*d),1);
+        }else aim(body(.438,.243,.108),body(.483,.27,.285),1);
       }else if(p.lift||p.card){
         aim(body(.53,.698,.102),body(.551,1.135,.166),p.card?1:p.lift!);
       }

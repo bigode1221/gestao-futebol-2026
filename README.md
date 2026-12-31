@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web 0.40.0 · Android 0.39.0
+# Gestão de Futebol 26 · Web 0.41.0 · Android 0.39.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.39.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.41.0 para navegador**, os times invertem o campo no intervalo. O árbitro organiza as cobranças no 3D. Em **Transição → Reposição do Goleiro**, escolha **Ligação Direta / Pivô** para usar o tiro de meta longo. Confira **Passes por posse** e **Finalizações por oportunidade** nas estatísticas ao vivo e no relatório tático.
 
 Na **0.40.0 para navegador**, escolha **Técnico** no rodapé da partida para acompanhar a pressão e as chances na área. Ajuste as tarefas na prancheta e confira os efeitos no relatório. A atualização também revê cruzamentos, arbitragem, substituições e o estudo do adversário.
 
@@ -65,4 +67,4 @@ O APK fica em `app/android/app/build/outputs/apk/debug/app-debug.apk`. A assinat
 
 ## Publicar
 
-Atualize a referência com `git fetch origin main` e integre a versão atual antes de gerar o build. Copie o conteúdo de `app/dist` para a raiz. Depois de preparar os arquivos com `git add`, execute `node scripts/validar-publicacao.mjs` antes do commit. A verificação compara histórico de versões, arquivos removidos e versão do site com a base publicada.
+Atualize a referência com `git fetch origin main` e integre a versão atual antes de gerar o build. Copie o conteúdo de `app/dist` para a raiz. Depois de preparar os arquivos com `git add`, execute `node scripts/validar-publicacao.mjs` antes do commit. Para publicar só o site e manter o Android intacto, use `node scripts/validar-publicacao.mjs --web`. A verificação compara histórico de versões, arquivos removidos e versão do site com a base publicada.

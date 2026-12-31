@@ -1,3 +1,5 @@
+import {checkPossessions} from './possession-check';
+import {combineFinishing, opportunitySummary} from '../src/engine/opportunityMetrics';
 import { finalRating } from '../src/engine/phase2Match';
 import { commitPartnerships } from '../src/engine/partnerships';
 import { readFileSync } from 'node:fs';
@@ -48,11 +50,19 @@ for (let seed = first; seed < first + count; seed++) {
       throw new Error(`Partida incompleta ou totais divergentes na simulação ${seed}`);
     }
   }
+  const finishing=state.spatial?.telemetry.finishing?.counts;
+  if(finishing && !finishing.partial && (finishing.home.shots!==h.shots || finishing.away.shots!==a.shots))
+    throw new Error('Finalizações divergentes na simulação '+seed);
   const log = (side: 'home' | 'away') => state.spatial?.telemetry[side];
   console.log(JSON.stringify({
     ...(warm && {links:cpuOnly?(state.activeLinks?.home.length??0)+(state.activeLinks?.away.length??0):
       state.auditEntries?.filter(e=>e.modifiers.some(v=>v.label==='Entrosamento da dupla')).length}),
     ...(!cpuOnly && {metrics:state.spatial?.telemetry.restarts}),
+    possessions:state.spatial && checkPossessions(state),
+    finishing:finishing && {
+      home:opportunitySummary(finishing.home),away:opportunitySummary(finishing.away),
+      total:opportunitySummary(combineFinishing([finishing.home,finishing.away])),
+    },
     seed, fixture: fixture.id, home: state.homeGoals, away: state.awayGoals, homePoss: h.possession,
     tackles: h.tacklesWon + a.tacklesWon, corners: h.corners + a.corners,
     shots: h.shots + a.shots, onTarget: h.shotsOnTarget + a.shotsOnTarget,

@@ -1,3 +1,5 @@
+import {PossessionPanel} from './PossessionPanel';
+import {OpportunityPanel} from './OpportunityPanel';
 import {pauseAtRestart,visibleEdit} from './pausedEdit';
 import {IntervalTalk} from './IntervalTalk';
 import {StadiumSound} from './StadiumSound';
@@ -47,7 +49,7 @@ import {
   type MatchMicroStep,
 } from '../engine/matchEngine';
 import { CROWD_AUDIO_ENABLED, MatchAudio, savedVolume, type Mix } from '../engine/matchAudio';
-import { technicalTempo, broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
+import { restartFrameMs, technicalTempo, broadcastCue, saveLabel, MATCH_TIMING, type SpeedMode } from '../engine/matchTiming';
 import type { Club, Mentality, Player } from '../engine/types';
 import { Avatar3D, clubToBrandInfo } from './Avatar3D';
 import { ClubBadge } from './ClubBadge';
@@ -139,6 +141,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
   const playback=useRef<PitchPlayback|null>(null);
   const [frame,setFrame]=useState<MatchMicroStep|null>(null);
   const saveTitle=saveLabel(frame?.impact);
+  const command=frame?.officiating;
+  const shownCard=command?.card??frame?.signal?.card;
+  const [fastSetup,setFastSetup]=useState(false);
+  useEffect(()=>{if(!command?.controlled||command.phase==='released'||command.phase==='decision')setFastSetup(false);},[command?.phase,command?.controlled]);
   const [tacticOpen,setTacticOpen]=useState(false);
   const [tacticTab,setTacticTab]=useState('campinho');
   const [analysis,setAnalysis]=useState(false);
@@ -455,8 +461,10 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         visibleStep.current=at;
       }
       const normalMs=speedMode==='tecnico'?pace.current.ms:speedCfg.msPerMinute/count*(at?.isHighlight&&!ultra?speedCfg.slowMoMultiplier:1);
-      const windup=camera==='3d'&&!ultra&&speedMode!=='tecnico'&&frames[previousIndex+1]?.strike;
-      const msPerFrame=windup?Math.max(normalMs,speedMode==='rapido'?155:235):normalMs;
+      const nextFrame=frames[previousIndex+1];
+      const windup=camera==='3d'&&!ultra&&(nextFrame?.goalKick || (speedMode!=='tecnico' && nextFrame?.strike));
+      const baseDuration=windup?Math.max(normalMs,speedMode==='rapido'?155:235):normalMs;
+      const msPerFrame=camera==='3d'?restartFrameMs(at,speedMode,baseDuration,fastSetup):baseDuration;
       p.cursor=Math.min(count,p.cursor+elapsed/msPerFrame);
       const index=Math.floor(p.cursor);
       // Scan every crossed frame, including when Ultra skips most of a minute.
@@ -489,7 +497,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
         setFrame(current=>current ? {...frames[index],banner:null} : null);
       }
       else playback.current={frames,cursor:p.cursor};
-      if(!ultra&&frames.length&&index!==shown&&(now-lastUi>Math.min(220,Math.max(80,frameMs*3))||frames[index]?.impact||frames[index]?.signal||frames[index]?.homeGoals!==frames[shown]?.homeGoals||frames[index]?.awayGoals!==frames[shown]?.awayGoals||frames[index]?.eventCount!==frames[shown]?.eventCount)){shown=index;lastUi=now;setFrame(frames[index]);}
+      if(!ultra&&frames.length&&index!==shown&&(now-lastUi>Math.min(220,Math.max(80,frameMs*3))||frames[index]?.impact||frames[index]?.signal||frames[index]?.officiating?.phase!==frames[shown]?.officiating?.phase||frames[index]?.homeGoals!==frames[shown]?.homeGoals||frames[index]?.awayGoals!==frames[shown]?.awayGoals||frames[index]?.eventCount!==frames[shown]?.eventCount)){shown=index;lastUi=now;setFrame(frames[index]);}
       // O motor pré-calcula o minuto; só apresenta replay quando o gol realmente chegou à HUD.
       if(frames.length&&speedMode!=='ultra'){
         const visibleEvents=frames[index]?.eventCount??0;
@@ -547,7 +555,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
       }
       id=requestAnimationFrame(tick);
     };id=requestAnimationFrame(tick);return()=>cancelAnimationFrame(id);
-  },[scene,filmsOn,pauseDecision,pauseYellow,pauseRestart,followOrder,paused,tacticOpen,replayOpen,orientOpen,speedMode,speedCfg.msPerMinute,speedCfg.slowMoMultiplier,userClubId,goalReplayIndex,autoGoalReplay,camera]);
+  },[fastSetup,scene,filmsOn,pauseDecision,pauseYellow,pauseRestart,followOrder,paused,tacticOpen,replayOpen,orientOpen,speedMode,speedCfg.msPerMinute,speedCfg.slowMoMultiplier,userClubId,goalReplayIndex,autoGoalReplay,camera]);
   useEffect(()=>{if(!replayOpen||!replayPlaying||!lastReplay.current.length)return;let id=0,last=performance.now();const tick=(now:number)=>{if(document.hidden){last=now;id=requestAnimationFrame(tick);return;}replayCursor.current=Math.min(lastReplay.current.length-1,replayCursor.current+Math.min(200,Math.max(0,now-last))/100);last=now;playback.current={frames:lastReplay.current,cursor:replayCursor.current};setReplayPct(replayCursor.current/Math.max(1,lastReplay.current.length-1)*100);if(replayCursor.current>=lastReplay.current.length-1){setReplayPlaying(false);return;}id=requestAnimationFrame(tick);};id=requestAnimationFrame(tick);return()=>cancelAnimationFrame(id);},[replayOpen,replayPlaying]);
   const openReplay=()=>{if(!lastReplay.current.length)return;setPaused(true);setReplayOpen(true);replayCursor.current=0;setReplayPct(0);playback.current={frames:lastReplay.current,cursor:0};setReplayPlaying(true);};
   const closeReplay=()=>{setReplayOpen(false);setReplayPlaying(false);const p=pendingRef.current;playback.current=p&&p.state.microSteps.length?{frames:p.state.microSteps,cursor:p.cursor}:null;};
@@ -968,13 +976,13 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
               <div role="status" className="absolute inset-0 z-30 pointer-events-none grid place-items-center">
                 <strong className="rounded-lg bg-slate-950/90 px-5 py-2 text-lg text-amber-300">{frame.impact.kind==='post'?'NA TRAVEEE!':'NO TRAVESSÃO!'}</strong>
               </div>}
-            {!replayOpen&&frame?.signal?.card&&<aside role="status" className="absolute z-40 top-3 left-3 max-w-[45%] rounded-xl bg-slate-950/95 px-3 py-2 text-center text-xs text-white pointer-events-none">
+            {!replayOpen&&shownCard&&<aside role="status" className="absolute z-40 top-3 left-3 max-w-[45%] rounded-xl bg-slate-950/95 px-3 py-2 text-center text-xs text-white pointer-events-none">
               <div className="mb-2 flex justify-center gap-1">
-                {frame.signal.card.color!=='red'&&<div className="h-10 w-7 rounded bg-yellow-400"/>}
-                {frame.signal.card.color!=='yellow'&&<div className="h-10 w-7 rounded bg-red-600"/>}
+                {shownCard.color!=='red'&&<div className="h-10 w-7 rounded bg-yellow-400"/>}
+                {shownCard.color!=='yellow'&&<div className="h-10 w-7 rounded bg-red-600"/>}
               </div>
-              <strong>{frame.signal.card.color==='second'?'Segundo amarelo · Expulso':frame.signal.card.color==='red'?'Vermelho direto':'Cartão amarelo'}</strong>
-              <div>{frame.signal.card.name} · Nº {frame.signal.card.number??'–'}</div>
+              <strong>{shownCard.color==='second'?'Segundo amarelo · Expulso':shownCard.color==='red'?'Vermelho direto':'Cartão amarelo'}</strong>
+              <div>{shownCard.name} · Nº {shownCard.number??'–'}</div>
             </aside>}
             {frame?.impact?.kind==='out'&&!replayOpen&&<div role="status" className="absolute top-3 left-1/2 -translate-x-1/2 z-30 rounded-lg bg-slate-950/95 border border-slate-400 px-4 py-2 text-xs font-bold">PARA FORA!</div>}
             {match.activeBanner && (match.activeBanner.kind!=='save'||saveTitle) && frame?.impact?.kind!=='out' && match.activeBanner.kind!=='red' && !replayOpen && (
@@ -990,9 +998,14 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
 
           </div>
             <div className="live-phase flex items-center justify-between gap-2 px-2 py-1 bg-[#101a24] text-[10px]">
-              <span className="font-bold text-emerald-300 truncate">
-                {replayOpen?'REPLAY — último chute registrado':match.phaseLabel}{!replayOpen&&(isUserHome?base.spatial?.planHome:base.spatial?.planAway)?` • Plano: ${isUserHome?base.spatial?.planHome:base.spatial?.planAway}`:''}
+              <span className="font-bold text-emerald-300 truncate" role={command?'status':undefined}>
+                {!replayOpen&&command&&(command.phase!=='released'||command.kind==='indirect')?command.message:replayOpen?'REPLAY — último chute registrado':match.phaseLabel}{!replayOpen&&(isUserHome?base.spatial?.planHome:base.spatial?.planAway)?` • Plano: ${isUserHome?base.spatial?.planHome:base.spatial?.planAway}`:''}
               </span>
+              {camera==='3d'&&!replayOpen&&command?.controlled&&speedMode!=='ultra'&&!['released','run','whistle'].includes(command.phase)&&
+                <button type="button" aria-pressed={fastSetup} onClick={()=>setFastSetup(v=>!v)}
+                  className="shrink-0 rounded-md border border-amber-300/40 bg-amber-300/10 text-amber-200 px-2 py-1 font-bold">
+                  {fastSetup?'Ritmo normal':'Acelerar preparo'}
+                </button>}
               <span className="text-slate-400 shrink-0 font-semibold">
                 {match.ballOwnerTeamId === match.homeClubId ? match.homeShort : match.awayShort} •{' '}
                 {match.attackStage === 0
@@ -1076,7 +1089,12 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
             <LiveDiscipline side={isUserHome?'away':'home'} match={match}/>
             {[
             ['Posse',`${match.homeStats.possession}%`,`${match.awayStats.possession}%`],['Finalizações',match.homeStats.shots,match.awayStats.shots],['No alvo',match.homeStats.shotsOnTarget,match.awayStats.shotsOnTarget],['xG',match.homeStats.xg.toFixed(2),match.awayStats.xg.toFixed(2)],['Passes certos',`${homePassPct}%`,`${awayPassPct}%`],['Desarmes',match.homeStats.tacklesWon,match.awayStats.tacklesWon],['Faltas',match.homeStats.fouls,match.awayStats.fouls],['Escanteios',match.homeStats.corners,match.awayStats.corners],['Laterais cobrados',match.homeStats.throwIns??0,match.awayStats.throwIns??0],['Amarelos',match.homeStats.yellowCards,match.awayStats.yellowCards],['Vermelhos',match.homeStats.redCards,match.awayStats.redCards]
-          ].map(([label,h,a])=><div key={label}><b>{h}</b><span>{label}</span><b>{a}</b></div>)}</div>}
+          ].map(([label,h,a])=><div key={label}><b>{h}</b><span>{label}</span><b>{a}</b></div>)}
+            <OpportunityPanel live counts={frame?frame.finishing:base.spatial?.telemetry.finishing?.counts}
+              home={match.homeShort} away={match.awayShort}/>
+            <PossessionPanel live counts={frame?frame.possessions:base.spatial?.telemetry.possessions?.counts}
+              home={match.homeShort} away={match.awayShort}/>
+          </div>}
           {/* Painel do Auxiliar Técnico no Intervalo (1★–5★ + Retrato 3D Único!) */}
           {drawer!=='stats' && match.isHalftime && match.assistantTip && (
             <div className="bg-gradient-to-r from-amber-500/15 to-sky-500/10 border border-amber-400/50 rounded-xl p-2.5 shrink-0 space-y-1.5">

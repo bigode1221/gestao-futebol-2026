@@ -1094,10 +1094,10 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
           <div className="bg-[#111929] border border-slate-800 rounded-xl p-4 space-y-2.5">
             <div className="text-xs font-extrabold uppercase text-sky-400">Reposição do Goleiro</div>
             {([
-              ['curto_zagueiros', 'Distribuir aos Zagueiros', 'Combina perfeitamente com Zagueiro de Terno e Goleiro Líbero.'],
+              ['curto_zagueiros', 'Distribuir aos Zagueiros', 'Prioriza o passe curto pelo chão quando o zagueiro está livre.'],
               ['laterais', 'Distribuir aos Laterais', 'Escapa da pressão central pelos corredores.'],
               ['rapido', 'Reposição Rápida', 'Lança transições instantâneas após defesa.'],
-              ['longo', 'Ligação Direta / Pivô', 'Busca o Centroavante Pivô para ganhar a segunda bola.'],
+              ['longo', 'Ligação Direta / Pivô', 'No tiro de meta, levanta a bola e busca o pivô para disputar a segunda bola.'],
             ] as const).map(([val, title, desc]) => (
               <button
                 key={val}

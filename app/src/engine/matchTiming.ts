@@ -77,6 +77,8 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
     };
     return [{frame:checking,ms:analysis},{frame,ms:verdict}];
   }
+  if(frame.officiating?.phase==='card' && previous.officiating?.phase!=='card' && speed==='ultra')
+    return [{frame,ms:1150}];
   if(frame.signal?.card)return [{frame,ms:speed==='ultra'?1150:1550}];
   if(frame.signal)return [{frame,ms:frame.signal.whistle==='long'?760:255}];
   if(frame.impact) {
@@ -95,6 +97,8 @@ export function broadcastCue(frames: MatchMicroStep[], index:number, speed:Speed
 
 export type Tempo={ms:number;remaining:number};
 export function technicalTempo(last:Tempo,at:MatchMicroStep,minute:number,homeId:string,prior=0,watch=false):Tempo{
+  if(at.officiating?.controlled&&at.officiating.phase!=='released')
+    return {ms:at.officiating.phase==='run'?235:190,remaining:6};
   const rivals=at.ownerTeamId===homeId?'away':'home';
   const pressed=at.attackStage===0 && at.ballCarrierId && at.dots.some(p=>p.team===rivals&&
     Math.hypot((p.x-at.ballX)*1.05,(p.y-at.ballY)*.68)<=3);
@@ -103,4 +107,15 @@ export function technicalTempo(last:Tempo,at:MatchMicroStep,minute:number,homeId
   const hold=!at.ballRestart&&focus?6:last.remaining;
   const target=at.isHighlight?250:hold>0?150:75;
   return {ms:last.ms+Math.max(-25,Math.min(25,target-last.ms)),remaining:Math.max(0,hold-1)};
+}
+
+// Somente duração de exibição. Mesmo acelerando, passar por todos os sinais.
+export function restartFrameMs(frame:MatchMicroStep|undefined,speed:SpeedMode,normal:number,fast:boolean){
+  const signal=frame?.officiating;
+  if(!signal || speed==='ultra')return normal;
+  if(signal.phase==='released')return signal.wall.length&&signal.age<.75?Math.max(normal,210):normal;
+  if(!signal.controlled)return Math.max(normal,speed==='rapido'?90:130);
+  if(fast && signal.phase!=='whistle' && signal.phase!=='run')return 68;
+  const min=signal.phase==='run'?215:speed==='rapido'?110:speed==='tecnico'?190:155;
+  return Math.max(normal,min);
 }

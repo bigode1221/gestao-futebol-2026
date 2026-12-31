@@ -532,7 +532,7 @@ export const StartScreen: React.FC<StartScreenProps> = ({
               <div className="col-span-12 row-span-8 bg-[#0F172A]/95 border border-slate-800 rounded-xl p-5 flex items-center justify-between gap-5">
                 <div className="space-y-3 max-w-lg">
                   <div className="text-[10px] font-black uppercase tracking-widest text-emerald-400">
-                    TEMPORADA 2026 • VERSÃO 0.40.0
+                    TEMPORADA 2026 • VERSÃO {GAME_VERSION}
                   </div>
                   <h1 className="text-2xl font-black text-white leading-tight">
                     Crie seu técnico, vista o escudo do clube e domine a prancheta.

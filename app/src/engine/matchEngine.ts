@@ -62,6 +62,9 @@ export interface PitchDotState {
 }
 
 export interface MatchMicroStep {
+  officiating?:import('./officiating').FieldSignal;
+  restartSide?:'home'|'away';
+  restartKind?:'throw'|'corner'|'goal_kick'|'kickoff'|'drop_ball'|'indirect'|'free_kick'|'penalty';
   clockAtFrame?:LiveMatchState['clock'];
   minuteAtFrame?:number;
   scoreResponses?:ScoreResponses;
@@ -73,9 +76,13 @@ export interface MatchMicroStep {
   keeperHands?:string;
   impact?:{kind:'post'|'bar'|'out'|'net'|'corner'|'rebound'|'catch',height:number,shooter?:string,power?:number,bigChance?:boolean};
   strike?:{id:string;dx:number;dz:number;foot?:-1|1};
+  goalKick?:{id:string;dx:number;dz:number;foot:-1|1;type:import('./goalKick').GoalKick};
+  aerialTouch?:{id:string;kind:'header'|'body';rival?:string};
   throwMotion?: import("./restarts").ThrowMotion;
   individualMetrics?: Record<string, PlayerActions>;
   tacticalMetrics?: import('./spatialMatch').TacticalMetrics;
+  finishing?: import('./opportunityMetrics').FinishingCounts;
+  possessions?: import('./possessionMetrics').PossessionCounts;
   homeTactic?: TeamTactic;
   awayTactic?: TeamTactic;
   liveDisplayedRatings?: RatingSnapshot;
@@ -91,6 +98,7 @@ export interface MatchMicroStep {
   dots: PitchDotState[];
   isHighlight?: boolean;
   ballAction?: {kind:'hold'|'throw'|'header'|'volley'|'cross';playerId:string};
+  ballMotion?: import('./ballPhysics').BallVelocity & import('./ballPhysics').BallSurface;
   ballHeight?: number; ballFlight?: boolean; ballRestart?: boolean;
   homeGoals?: number; awayGoals?: number;
   banner?: LiveActionBanner | null;
@@ -2059,8 +2067,9 @@ export function stepMatchMinute(state: LiveMatchState, userClubId: string | null
   if(state.finished || state.needsPenalties)return state;
   state.controlledClubId=userClubId;
   state.spatial ??= initSpatial(state);
-  if(state.isHalftime)secondHalf(state);
+  const resume=state.isHalftime;
   beginMinute(state);
+  if(resume)secondHalf(state);
   if([30,55,62,70,76,82].includes(state.minute)){runSpatialManagerAI(state,'home',userClubId);runSpatialManagerAI(state,'away',userClubId);}
   playSpatialMinute(state,!options?.skipMicroSteps,options?.edits);
   const whistle=endMinute(state);

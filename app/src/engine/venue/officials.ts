@@ -1,9 +1,10 @@
+import { attackDirection, framePeriod, type Period } from '../pitchOrientation';
 import type { MatchMicroStep, PitchDotState } from '../matchEngine';
 import type { Person } from './actors';
 import { fallback,type PlayerLook } from './athlete';
 import { color,type Mesh,type V3 } from './mesh';
 import { limbs } from './rig';
-import { FIELD_LENGTH,FIELD_WIDTH } from './scale';
+import { FIELD_LENGTH,FIELD_WIDTH,TURF_Y } from './scale';
 import { paperCadence } from './locomotion';
 
 const pitchX=(x:number)=>(x-50)*FIELD_LENGTH/100;
@@ -23,10 +24,10 @@ type Pos={x:number;z:number};
 type Segment={start:Pos; dx:number; dz:number; speed:number; step:number; phase:number};
 const distance=(v:Pos)=>Math.hypot(v.x,v.z);
 
-function line(dots:PitchDotState[],ballX:number,north:boolean){
+function line(dots:PitchDotState[],ballX:number,north:boolean,period:Period){
   const sign=north?1:-1;
   let first=-Infinity,second=-Infinity;
-  for(const dot of dots)if(dot.team===(north?'away':'home')){
+  for(const dot of dots)if(attackDirection(dot.team,period)===-sign){
     const x=sign*pitchX(dot.x);
     if(x>first){second=first;first=x;}
     else if(x>second)second=x;
@@ -68,7 +69,7 @@ function paths(frames:MatchMicroStep[]){
     const a=ref?{x:pitchX(ref.x),z:pitchZ(ref.y)}:{x:pitchX(frame.ballX)-5,z:pitchZ(frame.ballY)+5};
     const b=next.referee?{x:pitchX(next.referee.x),z:pitchZ(next.referee.y)}
       :!ref?{x:pitchX(next.ballX)-5,z:pitchZ(next.ballY)+5}:a;
-    const card=frame.signal?.card;
+    const card=frame.officiating?undefined:frame.signal?.card;
     if(booking&&i-booking.at>=7)booking=undefined;
     if(card&&frame.referee){
       const offender=frame.signal?.offender;
@@ -92,32 +93,79 @@ function paths(frames:MatchMicroStep[]){
       }
       refs.push({x,z});
     }
-    north.push({x:line(frame.dots,frame.ballX,true),z:-34.65});
-    south.push({x:line(frame.dots,frame.ballX,false),z:34.65});
+    north.push({x:line(frame.dots,frame.ballX,true,framePeriod(frame)),z:-34.65});
+    south.push({x:line(frame.dots,frame.ballX,false,framePeriod(frame)),z:34.65});
   }
   return {ref:track(refs,samples),north:track(north),south:track(south),bookings};
 }
 const cached=new WeakMap<MatchMicroStep[],ReturnType<typeof paths>>();
 
 export function addOfficials(people:Person[],frames:MatchMicroStep[],i:number,f:number,
-  ball:V3,dots:PitchDotState[],ballX:number,flag:boolean){
+  ball:V3,dots:PitchDotState[],ballX:number,flag:boolean,period:Period=1,referee?:{x:number;y:number}){
   let path=cached.get(frames);
   if(!path&&frames.length){path=paths(frames);cached.set(frames,path);}
   const focus={x:ball[0],z:ball[2]},booking=path?.bookings[i],time=i+f;
+  const x=referee?referee.x-FIELD_LENGTH/2:ball[0]-5;
+  const z=referee?referee.y-FIELD_WIDTH/2:ball[2]+5;
   const ref:Person={id:'referee',team:'official',...(path
     ?locate(path.ref,time*samples,booking?.player??focus)
-    :{x:ball[0]-5,z:ball[2]+5,dx:5,dz:-5,speed:0,step:0})};
+    :{x,z,dx:ball[0]-x,dz:ball[2]-z,speed:0,step:0})};
   if(booking){
     const age=time-booking.at;
     ref.lift=ease((age-.35)/.25)*(1-ease((age-1.5)/.55));
     if(age>.6&&age<1.5)ref.card=booking.color==='yellow'||(booking.color==='second'&&age<.83)?'yellow':'red';
   }
+  const frame=frames[i],cue=frame?.officiating;
+  if(cue){
+    const side=attackDirection(cue.side,period);
+    const phase=cue.phase;
+    const age=cue.age+f*.25;
+    const spot={x:cue.spot.x-52.5,z:cue.spot.y-34};
+    const aim=(x:number,z:number)=>{if(!ref.speed){ref.dx=x-ref.x;ref.dz=z-ref.z;}};
+    if(phase==='card'&&cue.card){
+      const player=people.find(p=>p.id===cue.offender);
+      aim(player?.x??spot.x,player?.z??spot.z);
+      ref.lift=ease(age/.25);
+      if(age>=.18)ref.card=cue.card.color==='second'?(age<.82?'yellow':'red'):cue.card.color;
+    }else if(phase==='advantage'||phase==='decision'&&cue.kind==='free_kick'){
+      ref.instruction=phase==='advantage'?'advantage':'direction';
+      ref.pointing=side;
+      if(!ref.speed){ref.dx=side;ref.dz=0;}
+    }else if(phase==='whistle'){
+      aim(spot.x,spot.z);ref.instruction='whistle';ref.pointing=side;
+      if(cue.kind==='indirect')ref.lift=1;
+    }else if(cue.kind==='indirect' && (phase==='decision'||phase==='quick'||phase==='clear'||phase==='run'||phase==='released')){
+      ref.instruction='indirect';
+    }else if(phase==='wall'){
+      ref.instruction='wall';
+      if(ref.speed<2){
+        const w=cue.wall[Math.floor(cue.wall.length/2)];
+        if(w)aim(w.at.x-52.5,w.at.y-34);
+      }
+    }else if(phase==='decision'||phase==='mark'){
+      ref.instruction='point';aim(spot.x,spot.z);
+    }else if(phase==='check'||phase==='clear'||phase==='treatment'||phase==='review'){
+      ref.instruction='wait';
+    }
+  }
   people.push(ref);
   for(const north of [true,false]){
     const pos=path?locate(north?path.north:path.south,time,focus)
-      :{x:line(dots,ballX,north),z:north?-34.65:34.65,dx:0,dz:north?1:-1,speed:0,step:0};
-    people.push({...pos,team:'official',id:north?'assistant-north':'assistant-south',
-      flag:true,flagRaised:flag&&(north?ball[0]>=0:ball[0]<0)});
+      :{x:line(dots,ballX,north,period),z:north?-34.65:34.65,dx:0,dz:north?1:-1,speed:0,step:0};
+    const kind=frame?.restartKind;
+    const touch=kind==='throw',goal=kind==='goal_kick',corner=kind==='corner';
+    const relevant=north?ball[0]>=0:ball[0]<0;
+    const lifted=(cue?.offside?cue.phase==='decision':flag)&&relevant;
+    const indicate=touch?north===(frame.ballY<50):relevant&&(goal||corner);
+    const assistant:Person={...pos,team:'official',id:north?'assistant-north':'assistant-south',
+      flag:true,flagRaised:lifted};
+    if(indicate && frame.restartSide){
+      const dir=attackDirection(frame.restartSide,period);
+      assistant.flagAngle=touch?Math.PI/4:goal?0:-Math.PI/4;
+      assistant.flagDirection=touch?[dir,0]:corner?[north?.707:-.707,north?.707:-.707]:[0,north?1:-1];
+      if(!assistant.speed)[assistant.dx,assistant.dz]=assistant.flagDirection;
+    }
+    people.push(assistant);
   }
 }
 
@@ -133,11 +181,33 @@ export function drawSignal(mesh:Mesh,p:Person,pose:Float32Array){
   }
   if(p.flag){
     const rise=p.flagRaised?1:-1;
-    const at=(u:number,v:number):V3=>[x+u,y+rise*(.14+v)-u*.083,z+u*(.37+.17*Math.sin(p.step+u*5))];
+    const at=(u:number,v:number):V3=>{
+      if(p.flagAngle===undefined)return [x+u,y+rise*(.14+v)-u*.083,z+u*(.37+.17*Math.sin(p.step+u*5))];
+      const forward=(v+.14)*Math.cos(p.flagAngle)+u*Math.sin(p.flagAngle);
+      const [dx,dz]=p.flagDirection??[p.dx,p.dz];
+      return [x+forward*dx,y+(v+.14)*Math.sin(p.flagAngle)-u,z+forward*dz];
+    };
     mesh.beam([x,y,z],at(0,.433),.023,dark);
     for(let row=0;row<2;row++)for(let col=0;col<2;col++){
       const u=col*.27,v=row*.21;
       mesh.quad(at(u,v),at(u+.27,v),at(u+.27,v+.21),at(u,v+.21),color(row===col?'#ff5326':'#fff344'),true);
     }
   }
+}
+
+// A espuma é desenhada no gramado a partir dos mesmos pontos usados na conferência.
+export function drawMarks(mesh:Mesh,cue?:MatchMicroStep['officiating']){
+  if(!cue?.wall.length || !['wall','clear','whistle','run','released'].includes(cue.phase))return;
+  const white=color('#f8fff9');
+  const mark=(x:number,y:number):V3=>[x-52.5,TURF_Y+.025,y-34];
+  const first=cue.wall[0].at,last=cue.wall.at(-1)!.at;
+  const x=(first.x+last.x)/2,y=(first.y+last.y)/2;
+  const length=Math.hypot(x-cue.spot.x,y-cue.spot.y);
+  const dx=(x-cue.spot.x)/length,dy=(y-cue.spot.y)/length;
+  const width=cue.wall.length*.455+.15;
+  const at=(t:number)=>mark(x-.19*dx-t*dy,y-.19*dy+t*dx);
+  const end=cue.phase==='wall'?-width+2*width*ease((cue.age-.5)/.65):width;
+  if(end>-width)mesh.beam(at(-width),at(end),.047,white);
+  const circle=(angle:number)=>mark(cue.spot.x+.38*Math.cos(angle),cue.spot.y+.38*Math.sin(angle));
+  for(let i=0;i<14;i++)mesh.beam(circle(i*.4),circle((i+1)*.4),.034,white);
 }

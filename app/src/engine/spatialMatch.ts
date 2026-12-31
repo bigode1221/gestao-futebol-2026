@@ -1,3 +1,5 @@
+import {attackDirection,fieldPercent,fieldPoint,orientSpatial,pitchPeriod,type Period} from './pitchOrientation';
+import {goalKickStart, goalKickType, goalKickArc, goalKickLabel, type GoalKick} from './goalKick';
 import {supportContact,encroached,firstStep,keeperOverLine,penaltyDecision,reboundDecision,type PenaltyCheck,type PenaltyDecision} from './penaltyLaw';
 import {crossBlock,strideContact,glancingClearance,exposedPress} from './contactGeometry';
 import {aerialPriority,cornerZone,cutbackExit,emergencyCover,keeperShield,shortCornerOption} from './areaDefence';
@@ -5,8 +7,15 @@ import {currentResponse,withResponse} from './scoreResponse';
 import {coverDelay,readShortCorner} from './touchlineRead';
 import {extendedArm, aerialReach, closingPenalty, foulLocation, goalProjection, inPenaltyArea, keeperCommitment, penaltyDuel} from './boxIncidents';
 import {rollingDrag} from './stadiumStories';
+import {readCarry,carryTouch,carryWeight as weighCarry,type CarryPlan} from './carryReading';
+import * as carrying from './carryMetrics';
+import * as sequences from './possessionMetrics';
+import * as chances from './opportunityMetrics';
+import {leadPoint, passImpulse, readPass, type PassReading} from './passReading';
+import {airTravelTime, descendingTime, missedControl, travelBall, type BallSurface, type BallVelocity} from './ballPhysics';
 import { linkBonus, startPairPeriod } from './partnerships';
-import { wallPosition, freeKickPlan, restartCounts, throwHeight, throwVelocity, type RestartCounts, type ThrowMotion } from './restarts';
+import { allowKick, arrangeWall, fieldSignal, managed, refereeStep, refereeTarget, runUp, wallContact, type Management } from './officiating';
+import { freeKickPlan, restartCounts, throwHeight, throwVelocity, type RestartCounts, type ThrowMotion } from './restarts';
 import { finishWindow, goalWindow, keeperPosition, keeperContact, blockContact, canSteerClearance, strikeInstability, tackleStep, type Intervention } from './boxPlay';
 import { assignMarks, coverPoint } from './marking';
 import { matchAttributes, movementProfile, preparedRoleFit } from './matchSkills';
@@ -45,11 +54,13 @@ type Agent = V & {
 type Restart = 'kickoff' | 'throw' | 'corner' | 'goal_kick' | 'free_kick' | 'penalty' | 'indirect' | 'drop_ball';
 import {classifyContact,cautionRisk,pressureImpulse,firstTouchRisk,canCover,cautionGap,containInstead} from './sanctions';
 import {activeCorner,awardCorner,cornerTouch,type CornerSource} from './cornerLedger';
-type Flight = {
+type Flight = BallVelocity & {
     lastContact?:CornerSource;
     redirected?:{side:Side;shooter:string;onTarget:boolean;assist?:string};
     keeperDive?:number;
     fromRestart?:Restart;
+    goalKick?:GoalKick;
+    aerialTouch?:MatchMicroStep['aerialTouch'];
     shortExit?:boolean;
     switchAttempt?:boolean;
     keeperOutlet?: boolean;
@@ -62,10 +73,6 @@ type Flight = {
     target: string | null;
     destination?: V;
     origin: V;
-    vx: number;
-    vy: number;
-    vz: number;
-    z: number;
     age: number;
     offside: boolean;
     beyondAtKick?: string[];
@@ -80,7 +87,6 @@ type Flight = {
     goalExposure?: number;
     simple?: boolean;
     precise?: boolean;
-    landedAt?: number;
 };
 type Ball = V & {
     inHands?: boolean;
@@ -92,9 +98,13 @@ type Ball = V & {
     wait: number;
     thrower?: string;
     readyAt?: number;
+    goalKickRun?: string;
     adjustment?: {target:V; until:number};
+    carry?:CarryPlan;
 };
 export interface SpatialState {
+    pitchPeriod?:Period;
+    control?:Management;
     pendingPenalty?: ReturnType<typeof snapshotKick>;
     keeperWarnings?:Record<string,boolean>;
     trap?:{attack:Side;start:number;flank:'left'|'centre'|'right';presser:string};
@@ -148,6 +158,9 @@ export interface SpatialState {
     telemetry: SpatialTelemetry;
 }
 export interface SpatialTelemetry {
+    carries?:carrying.CarryLedger;
+    finishing?:chances.OpportunityLog;
+    possessions?:sequences.PossessionLog;
     restarts?: RestartCounts;
     contacts?:{boxPass:number;boxCross:number;hurried:number;dives:number;blocks:number;challenges:number;late:number;inBox:number};
     home: SideMetrics;
@@ -234,7 +247,7 @@ export const emptyPlayerActions = (): PlayerActions =>
     ({ passes: 0, completed: 0, interceptions: 0, tackles: 0, shots: 0, xg: 0, metres: 0, sprints: 0 });
 const actions = (z: SpatialState, id: string) => z.telemetry.players[id] ??= emptyPlayerActions();
 const short = (p: Player) => p.name.split(' ').slice(-1)[0];
-function event(s: LiveMatchState, type: MatchEvent['type'], side: Side, p: Player | undefined, text: string, at: V, assist?: string, details: Pick<MatchEvent,'finishType'|'reason'|'varOutcome'|'scoreAfter'|'origin'|'incident'|'ownGoalBy'>={}) { s.events.push({ ...details, extra:s.clock?.extra||undefined, minute: s.minute, type, teamId: sideId(s, side), playerId: p?.id, assistPlayerId: assist, text, zoneX: norm(at).x, zoneY: norm(at).y }); }
+function event(s: LiveMatchState, type: MatchEvent['type'], side: Side, p: Player | undefined, text: string, at: V, assist?: string, details: Pick<MatchEvent,'finishType'|'reason'|'varOutcome'|'scoreAfter'|'origin'|'incident'|'ownGoalBy'>={}) { const point=fieldPercent(at,pitchPeriod(s)); s.events.push({ ...details, extra:s.clock?.extra||undefined, minute: s.minute, type, teamId: sideId(s, side), playerId: p?.id, assistPlayerId: assist, text, zoneX: point.x, zoneY: point.y }); }
 type AuditDetail = { kind?:AuditKind; trace?:ProbabilityTrace; actorId?:string; targetId?:string; defenderIds?:string[]; outcome?:string; rule?:string; previewOnly?:boolean };
 function recordAudit(s:LiveMatchState,z:SpatialState,side:Side,kind:AuditKind,text:string,at:V,detail:AuditDetail={},roll:number|null=null,table?:DiceLog['actionTable'],actionRoll?:number,id?:number) {
     if (!s.auditEntries) return;
@@ -248,7 +261,7 @@ function recordAudit(s:LiveMatchState,z:SpatialState,side:Side,kind:AuditKind,te
 }
 function log(s: LiveMatchState, z: SpatialState, side: Side, kind: DiceLog['kind'], text: string, p: number, roll: number, winner: string, losers: string[], from: V, to: V, extra: Partial<DiceLog> = {}, audit: AuditDetail = {}) {
     const id=++z.seq;
-    s.diceLogs.unshift({ id, minute: s.minute, kind, teamSide: side, text, pAtk: Math.round(p), roll, winnerId: winner, loserIds: losers, from: norm(from), to: norm(to), probabilityLabel: kind === 'action' ? 'Execução / escolha' : kind === 'shot' ? 'Chance' : kind === 'save' ? 'Chance de gol' : kind === 'foul' ? 'Chance de falta' : 'Chance do agente', ...extra });
+    s.diceLogs.unshift({ id, minute: s.minute, kind, teamSide: side, text, pAtk: Math.round(p), roll, winnerId: winner, loserIds: losers, from: fieldPercent(from,pitchPeriod(s)), to: fieldPercent(to,pitchPeriod(s)), probabilityLabel: kind === 'action' ? 'Execução / escolha' : kind === 'shot' ? 'Chance' : kind === 'save' ? 'Chance de gol' : kind === 'foul' ? 'Chance de falta' : 'Chance do agente', ...extra });
     if (s.diceLogs.length > 60) s.diceLogs.length = 60; // somente prévia; nunca corta auditEntries.
     if(!audit.previewOnly)recordAudit(s,z,side,audit.kind??(kind==='action'?'choice':kind),text,from,{actorId:winner,defenderIds:losers,trace:probabilityTrace(p,[]),...audit},roll,extra.actionTable,extra.actionRoll,id);
 }
@@ -346,12 +359,14 @@ function sync(s: LiveMatchState, z: SpatialState): Context[] {
     return result;
 }
 export function initSpatial(s: LiveMatchState): SpatialState {
-    const z: SpatialState = { agents: [], ball: { x: 52.5, y: 34, carrier: null, flight: null, restart: 'kickoff', restartSide: 'home', wait: .75 }, time: 0, lastSide: 'home', lastChange: -20, hold: 0, lastPass: null, seq: 0, possessionSeconds: { home: 0, away: 0 }, yellow: {}, removed: [], telemetry: { home: met(), away: met(), heat: {}, players: {}, passes: {}, shots: [] } };
+    const z: SpatialState = { agents: [], ball: { x: 52.5, y: 34, carrier: null, flight: null, restart: 'kickoff', restartSide: 'home', wait: .75 }, time: 0, lastSide: 'home', lastChange: -20, hold: 0, lastPass: null, seq: 0, possessionSeconds: { home: 0, away: 0 }, yellow: {}, removed: [], telemetry: { possessions:sequences.createPossessionLog(), finishing:chances.createOpportunityLog(), home: met(), away: met(), heat: {}, players: {}, passes: {}, shots: [] } };
     sync(s, z);
+    orientSpatial(z,pitchPeriod(s));
     return z;
 }
-function snapshotIntervention(a:Agent,time:number) {
-    return a.intervention ? {...a.intervention,time:time-a.intervention.time} : undefined;
+function snapshotIntervention(a:Agent,time:number,period:Period=1) {
+    const hit=a.intervention;
+    return hit ? {...hit,time:time-hit.time,at:fieldPoint(hit.at,period)} : undefined;
 }
 export function spatialDots(s: LiveMatchState, z: SpatialState): PitchDotState[] { return z.agents.flatMap(a => { const slot = tactic(s, a.side).slots.find(v => v.playerId === a.id), p = players(s, a.side).find(v => v.id === a.id); if (!slot || !p || sent(s, a.side).includes(a.id))
     return []; return [{ intervention:snapshotIntervention(a,z.time), playerId: a.id, slotIndex: slot.slotIndex, shirtNumber: p.shirtNumber ?? 0, shortName: short(p), roleShort: ROLES[slot.roleId].shortName, team: a.side, ...norm(a), hasBall: z.ball.carrier === a.id, stamina: Math.round(stamina(s, a.side)[a.id] ?? p.stamina) }]; }); }
@@ -372,7 +387,9 @@ function gain(s: LiveMatchState, z: SpatialState, q: Context) {
     z.secondTouchBan=undefined;
     z.backPassBan=undefined;
     if(!z.ball.restart)cornerTouch(s,q.a.side);
-    z.looseOffside = undefined; const b = z.ball; b.adjustment=undefined; b.inHands=false; if(z.trap){
+    else trackControl(z,q.a.side,true);
+    carrying.control(z.telemetry,q.a.side,q.a.id);
+    z.looseOffside = undefined; const b = z.ball; b.carry=undefined; b.adjustment=undefined; b.inHands=false; if(z.trap){
     if(z.time-z.trap.start>6)endTrap(z,'expired');
     else if(q.a.side!==z.trap.attack)endTrap(z,'loss');
     else {
@@ -385,7 +402,6 @@ function gain(s: LiveMatchState, z: SpatialState, q: Context) {
 } if (z.lastSide !== q.a.side) {
     z.origin=undefined;
     z.lastChange = z.time;
-    z.telemetry[q.a.side].possessionCount++;
     z.telemetry[q.a.side].recoveries++;
     z.lastPass = null;
 } z.lastSide = q.a.side; b.inHands = false; b.carrier = q.p.id; b.flight = null; b.restart = null; b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85); b.y = q.a.y; z.hold = 0; s.phaseLabel = `${short(q.p)} controla a bola`; }
@@ -399,6 +415,16 @@ function counts(z:SpatialState) {
     return z.telemetry.restarts ??= restartCounts();
 }
 function restart(s: LiveMatchState, z: SpatialState, kind: Restart, side: Side, p: V,retake=false) {
+    // Uma bola perdida imediatamente pela lateral também pode encerrar
+    // a vantagem antes que a equipe tenha conseguido aproveitá-la.
+    const adv=z.advantage;
+    if(adv && (kind==='throw'||kind==='goal_kick') && side!==adv.side &&
+        z.time-adv.start<=2.5 && (p.x-adv.at.x)*dir(adv.side)<=6 && z.ball.flight?.kind!=='shot'){
+        contactReport(z).recalled++;
+        event(s,'buildup',adv.side,undefined,'Sem vantagem, volta à falta',adv.at);
+        z.visualAt=adv.at;kind='free_kick';side=adv.side;p=adv.at;
+    }
+    z.control=undefined;
     z.pendingPenalty=undefined;
     const last=activeCorner(s);
     if(last)last.closed=true;
@@ -419,6 +445,9 @@ function restart(s: LiveMatchState, z: SpatialState, kind: Restart, side: Side, 
     const wait = kind==='free_kick' ? (freeKickPlan(p,dir(side))==='simple'?4:6)
         : kind==='kickoff' ? 1.5 : kind==='penalty' ? 2 : kind==='corner'?3.25:1;
     z.looseOffside = undefined;
+    if(z.telemetry.finishing)chances.stop(z.telemetry.finishing,side);
+    if(z.telemetry.possessions)sequences.stop(z.telemetry.possessions);
+    carrying.interrupt(z.telemetry,side);
     z.ball = { ...p, carrier:null, flight:null, restart:kind, restartSide:side, wait };
     z.lastPass = null;
     z.hold = 0;
@@ -433,12 +462,18 @@ function nearest(list: Context[], p: V) { let best: Context | undefined, dd = In
 } return best; }
 function takerFor(z: SpatialState, all: Context[]) {
     const b = z.ball, list = all.filter(q => q.a.side === b.restartSide);
+    if (managed(b.restart) && z.control?.kind===b.restart) {
+        const chosen=list.find(q=>q.a.id===z.control?.taker);
+        if(chosen)return chosen;
+    }
     if (b.restart==='throw' && b.thrower) {
         const chosen=list.find(q=>q.p.id===b.thrower);
         if (chosen) return chosen;
     }
     const plan=b.restart==='free_kick' ? freeKickPlan(b,dir(b.restartSide)) : null;
-    if (plan==='simple') {
+    if(plan==='simple'){
+        const closest=nearest(list,b);
+        if(closest && d(closest.a,b)<2.5)return closest;
         const defensive=local(b,b.restartSide).x<35;
         const nearby=list.filter(q=>defensive ? ['GOL','DEF'].includes(q.slot.macroHint) : q.slot.macroHint==='MEI');
         return nearest(nearby,b) ?? nearest(list.filter(q=>q.slot.macroHint!=='ATA'),b) ?? nearest(list,b);
@@ -459,18 +494,20 @@ function takerFor(z: SpatialState, all: Context[]) {
     return nearest(list.filter(q => q.slot.macroHint !== 'GOL'), b) ?? nearest(list, b);
 }
 function teamOwner(z: SpatialState, all: Context[]): Side { return all.find(q => q.p.id === z.ball.carrier)?.a.side ?? z.ball.flight?.side ?? (z.ball.restart ? z.ball.restartSide : z.lastSide); }
-function looseBallPoint(ball: Ball,drag:number): V | null {
+function ballSurface(s:LiveMatchState):BallSurface {
+    const wet=!!s.matchConditions?.wet;
+    return {wet,drag:rollingDrag(s.homePitchQuality??0,wet)};
+}
+function looseBallPoint(ball: Ball, surface:BallSurface): V | null {
     const f = ball.flight;
     if (!f) return ball;
     if (f.kind === 'shot') return null;
-    const speed = Math.hypot(f.vx, f.vy);
-    const flightTime = f.z > 0 ? (f.vz + Math.sqrt(f.vz ** 2 + 19.6 * f.z)) / 9.8 : 0;
+    const flightTime = descendingTime(f.z, f.vz);
     const lookAhead = Math.min(1.1, Math.max(f.rebound ? .60 : .40, flightTime));
-    const travel = Math.min(lookAhead, speed / drag);
-    const scale = speed > .1 ? Math.max(0, travel - (flightTime ? .35 : drag) * travel ** 2 / (2 * speed)) : 0;
-    const x = ball.x + f.vx * scale, y = ball.y + f.vy * scale;
-    if (f.destination && d(ball, f.destination) < Math.hypot(f.vx * scale, f.vy * scale)) return f.destination;
-    return { x: c(x, .5, 104.5), y: c(y, .5, 67.5) };
+    const path = travelBall(f, surface, lookAhead);
+    if (f.destination && d(ball, f.destination) < path.distance &&
+        (f.destination.x-ball.x)*f.vx+(f.destination.y-ball.y)*f.vy>0) return f.destination;
+    return { x: c(ball.x+path.dx, .5, 104.5), y: c(ball.y+path.dy, .5, 67.5) };
 }
 // Medidas em metros. A equipe pode sair jogando dentro da área, o adversário só entra depois do toque.
 function insideArea(p: V, side: Side) {
@@ -485,7 +522,8 @@ export function opponentReady(b:Pick<Ball,'restart'|'restartSide'|'x'|'y'>,p:V) 
     if (b.restart==='drop_ball')return d(b,p)>=4;
     if (b.restart==='goal_kick') return !insideArea(p,b.restartSide);
     if (b.restart==='free_kick'||b.restart==='indirect')
-        return d(p,b)>=9.15 && (!insideArea(b,b.restartSide)||!insideArea(p,b.restartSide));
+        return (d(p,b)>=9.15 || (Math.abs(p.x-(b.restartSide==='home'?105:0))<.01 && Math.abs(p.y-34)<=3.66))
+            && (!insideArea(b,b.restartSide)||!insideArea(p,b.restartSide));
     return true;
 }
 function retreat(b:Ball,p:V):V {
@@ -553,23 +591,132 @@ export function penaltyReady(spot:V,p:V,keeper:boolean) {
     if(keeper)return p.x===(direction>0?105:0)&&Math.abs(p.y-34)<=3.66;
     return (p.x-spot.x)*direction<0 && !insideArea(p,direction>0?'away':'home') && d(p,spot)>=9.15;
 }
-function preparePenalty(b:Ball,all:Context[],taker:Context|undefined){
-    const direction=dir(b.restartSide), spot=direction>0?94:11;
+function preparePenalty(z:SpatialState,all:Context[],taker:Context|undefined){
+    const b=z.ball,direction=dir(b.restartSide),spot=direction>0?94:11;
     b.x=spot;b.y=34;
     for(const q of all){
-        const a=q.a, same=a.side===b.restartSide;
-        q.previous.x=a.x;q.previous.y=a.y;
-        a.vx=a.vy=0;
-        if(q===taker){
-            a.x=spot-direction*(.55+Math.min(2.5,Math.max(0,b.wait-STEP)*2.5));a.y=34;
-        } else if(!same&&q.slot.macroHint==='GOL'){
-            a.x=direction>0?105:0; a.y=34;
-        } else if(direction*(a.x-spot)>-9.5) {
+        const a=q.a,same=a.side===b.restartSide;
+        q.previous={x:a.x,y:a.y};
+        let target:V=a;
+        if(a.intervention && z.time-a.intervention.time>=1)a.intervention=undefined;
+        if(q===taker && z.control)target=runUp(z.control,z.time);
+        else if(!same&&q.slot.macroHint==='GOL')target={x:direction>0?105:0,y:34};
+        else if(!penaltyReady(b,a,false)){
             const row=q.slot.slotIndex;
-            a.x=spot-direction*(same?9.35:9.25);
-            a.y=34+(row-5.5)*2.6+(same?.6:0);
+            target={x:spot-direction*(same?10.45:9.35),y:34+(row-5.5)*2.6+(same?.65:0)};
+        }
+        const amount=Math.min(1,6.8*STEP/Math.max(.01,d(a,target)));
+        a.vx=(target.x-a.x)*amount/STEP; a.vy=(target.y-a.y)*amount/STEP;
+        a.x+=a.vx*STEP;a.y+=a.vy*STEP;
+    }
+}
+
+// Uma decisão por interrupção. A mesma sequência continua no minuto seguinte,
+// mesmo quando o treinador pausa, troca um atleta ou pula a apresentação.
+function manageRestart(s:LiveMatchState,z:SpatialState,all:Context[],events:MatchEvent[]=[]){
+    const b=z.ball;
+    if(!managed(b.restart)){
+        const c=z.control;
+        if(c && (b.restart || c.phase!=='released' || (c.kind==='indirect' ?
+            z.secondTouchBan!==c.taker : z.time-c.since>1)))z.control=undefined;
+        return;
+    }
+    const side=b.restartSide;
+    const prev=z.control;
+    const same=prev && prev.phase!=='released' && prev.kind===b.restart && prev.side===side && d(prev.spot,b)<.01;
+    if(!same)z.control=undefined;
+    const taker=takerFor(z,all);
+    if(!taker)return;
+    const defence=all.filter(q=>q.a.side!==side);
+    const keeper=defence.find(q=>q.slot.macroHint==='GOL');
+    if(same && !events.some(e=>e.type==='sub') && prev.taker===taker.a.id && prev.keeper===keeper?.a.id &&
+        prev.wall.every(w=>defence.some(q=>q.a.id===w.id)))return;
+    const signal=matchSignal(events,b.restart==='penalty',[...s.homePlayers,...s.awayPlayers]);
+    const wall=arrangeWall(b.restart,b,dir(side),defence.filter(q=>q!==keeper).map(q=>({
+        id:q.a.id,x:q.a.x,y:q.a.y,read:attr(q,'antecipacao'),focus:attr(q,'concentracao'),leap:attr(q,'impulsao')
+    })));
+    const injury=events.some(e=>e.type==='injury'),incident=events.find(e=>e.incident);
+    const offside=events.some(e=>e.text==='Impedimento');
+    const crowded=defence.filter(q=>d(q.a,b)<3).length>=2;
+    const controlled=!!(crowded || wall.length || b.restart==='penalty' || signal?.card || injury || incident || s.changesDue?.length ||
+        events.some(e=>e.type==='sub') || b.restart==='free_kick'&&freeKickPlan(b,dir(side))==='wide');
+    const spot={x:b.x,y:b.y};
+    z.control={kind:b.restart,side,spot,wall,taker:taker.a.id,name:short(taker.p),keeper:keeper?.a.id,
+        phase:same?'clear':'decision',start:same?prev.start:z.time,since:z.time,
+        controlled:!!same||controlled,offside,card:signal?.card,offender:signal?.offender,injury,
+        reason:incident?.reason,reviewed:incident&&s.rules?.videoReview!==false,
+        recall:events.some(e=>e.text.startsWith('Sem vantagem')),
+        accounted:same?prev.accounted:injury?70:incident||signal?.card?.color==='red'?35:signal?.card?10:0};
+    if(same){
+        z.control.card=prev.card;
+        z.control.injury=prev.injury;
+        z.control.reason=prev.reason;
+        z.control.reviewed=prev.reviewed;
+        z.control.offender=prev.offender;
+        if(['decision','card','review','treatment','mark','wall','check'].includes(prev.phase)){
+            z.control.phase=prev.phase;z.control.since=prev.since;
         }
     }
+    if(!z.control.controlled)b.wait=Math.min(.75,b.wait);
+}
+
+function positionReferee(z:SpatialState,all:Context[]){
+    const b=z.ball,control=z.control;
+    const ref=z.referee??={x:48,y:42};
+    if(control?.controlled && b.restart){
+        refereeStep(ref,refereeTarget(control),STEP);
+        return;
+    }
+    const side=dir(teamOwner(z,all)),wing=b.y<34?1:-1;
+    const target={x:c(b.x-7*side,4,101),y:c(b.y+wing*9,4,64)};
+    // Sair da linha de passe e acompanhar a sobra sem cruzar a bola.
+    const f=b.flight;
+    if(f){
+        const path={x:b.x+f.vx*.55,y:b.y+f.vy*.55};
+        const gap=segmentDistance(ref,b,path);
+        if(gap.dist<2 && gap.t>0 && gap.t<1){
+            const length=Math.hypot(f.vx,f.vy)||1;
+            const sign=Math.sign((ref.y-b.y)*f.vx-(ref.x-b.x)*f.vy)||1;
+            refereeStep(ref,{x:c(ref.x-sign*f.vy*2/length,0,105),y:c(ref.y+sign*f.vx*2/length,0,68)},STEP);
+            return;
+        }
+    }
+    refereeStep(ref,{x:ref.x+(target.x-ref.x)*.08,y:ref.y+(target.y-ref.y)*.08},STEP);
+}
+
+function restartReady(s:LiveMatchState,z:SpatialState,q:Context,all:Context[]){
+    const b=z.ball,control=z.control;
+    const near=d(q.a,b)<((b.restart==='goal_kick'||control?.controlled) ? .85 : 1.5);
+    if(!control)return b.wait<=0 && near && all.every(o=>(b.restart!=='drop_ball'&&o.a.side===q.a.side)||o===q||opponentReady(b,o.a));
+    const wall=control.wall;
+    const line=wall.map(w=>all.find(o=>o.a.id===w.id)!.a);
+    control.correcting=control.phase==='wall' && line.some(a=>d(a,b)<9.15);
+    const set=line.every((a,i)=>d(a,wall[i].at)<.33);
+    const ready=all.every(o=>{
+        if(o===q)return true;
+        if(b.restart==='penalty')return penaltyReady(b,o.a,o.a.side!==q.a.side&&o.slot.macroHint==='GOL');
+        if(o.a.side===q.a.side)return line.length<3 || line.every(a=>d(a,o.a)>=1);
+        if(!control.controlled && z.time-control.start<=1.5 && d(o.a,b)>2 && !insideArea(b,q.a.side))return true;
+        return opponentReady(b,o.a);
+    });
+    // Se o cobrador ainda não chegou, deixa de ser uma saída rápida.
+    if(!control.controlled && z.time-control.start>1.5 && (!near||!ready)){
+        control.controlled=true;control.phase='mark';control.since=z.time;
+    }
+    const behind=control.phase==='run'||d(q.a,runUp(control,z.time))<.65;
+    const previous=control.phase;
+    const release=allowKick(control,z.time,z.referee!,ready&&set&&behind&&b.wait<=0,near);
+    if(previous!==control.phase && control.phase==='whistle')
+        recordAudit(s,z,q.a.side,'restart','Árbitro autoriza a cobrança',b,{actorId:q.a.id,outcome:'apito'});
+    if(release){
+        // Apenas o atraso real além da preparação normal. Não somar o tempo
+        // de cartão, atendimento ou revisão já contabilizado em endMinute.
+        const delay=Math.max(0,z.time-control.start-(control.kind==='penalty'?5:4));
+        if(s.clock&&control.controlled)s.clock.lost+=Math.max(0,Math.round(delay*60/ACTIVE_SECONDS)-control.accounted);
+        control.phase='released';control.since=z.time;
+        recordAudit(s,z,q.a.side,'restart',control.controlled?'Cobrança autorizada':'Cobrança rápida',b,{actorId:q.a.id,outcome:'bola em jogo'});
+    }
+    return release;
 }
 // Distribui o apoio sem afastar os jogadores encarregados da cobertura.
 function boxSupport(group:Context[],carrier:Context,b:V){
@@ -649,9 +796,13 @@ function bookingDistance(z:SpatialState,q:Context,near:boolean){
 }
 
 function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
-    const b = z.ball, pursuit = !b.carrier && !b.restart ? looseBallPoint(b,s.matchConditions?.wet?rollingDrag(s.homePitchQuality??0,true):4.8) : null, owner = teamOwner(z, all), carrier = all.find(q => q.p.id === b.carrier), taker = b.restart ? takerFor(z, all) : undefined;
+    const b=z.ball;
+    const drop=b.flight?.goalKick && b.flight.goalKick!=='curto' ? b.flight.destination : undefined;
+    const untilDrop=drop && b.flight ? airTravelTime(d(b,drop),Math.max(.1,Math.hypot(b.flight.vx,b.flight.vy))) : 0;
+    const pursuit = drop ?? (!b.carrier && !b.restart ? looseBallPoint(b,ballSurface(s)) : null);
+    const owner = teamOwner(z, all), carrier = all.find(q => q.p.id === b.carrier), taker = b.restart ? takerFor(z, all) : undefined;
     if(b.restart==='kickoff'){prepareKickoff(z,all,taker);return;}
-    if(b.restart==='penalty'){preparePenalty(b,all,taker);return;}
+    if(b.restart==='penalty'){preparePenalty(z,all,taker);return;}
     const rebound = b.flight?.rebound && pursuit;
     if(z.trap && z.time-z.trap.start>6)endTrap(z,'expired');
     const targets = new Map<string, V>(), chasers = new Set<string>(), claimedMarks=new Set<string>();
@@ -706,9 +857,16 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 local(o.a, side).x >= 7 && local(o.a, side).x <= 30) : undefined;
         const marker = pivot && nearest(centres, pivot.a);
         const receiver = pursuit ? group.find(q => q.p.id === b.flight?.target) : undefined;
+        let coverDrop:Context|undefined;
         if (pursuit) {
-            const ready = rebound ? candidates.filter(q=>!recovering(q.a,z.time)) : candidates;
+            const ready = rebound || drop ? candidates.filter(q=>!recovering(q.a,z.time)) : candidates;
             const closest = nearest(ready, pursuit);
+            if (drop && closest) {
+                // O primeiro disputa a descida. O segundo dá cobertura, a uma
+                // distância que ainda consegue percorrer antes da sobra.
+                const helper=nearest(ready.filter(o=>o!==closest && o!==receiver),drop);
+                if(helper && d(helper.a,drop)<6+untilDrop*(4+attr(helper,'velocidade')*.16))coverDrop=helper;
+            }
             if (rebound && closest) {
                 // A second runner can contest the near end of the ricochet.
                 const second=nearest(ready.filter(q=>q!==closest),b);
@@ -728,7 +886,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 claimedMarks.add(rival.p.id);
                 if (rival.p.id === b.carrier) pressureId = id;
                 // On loose balls the nearest defender can still intercept.
-                else if ((b.carrier || b.flight?.target) && rival.p.id !== b.flight?.target
+                else if (!drop && (b.carrier || b.flight?.target) && rival.p.id !== b.flight?.target
                     && (nearBox || t.markingOrders?.[id] || marks.size >= 2)) chasers.delete(id);
             }
             if (pressureId && nearBox) {
@@ -780,10 +938,7 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
         }
         let countedPressure=false;
         const kick = has && b.restart==='free_kick' ? freeKickPlan(b,dir(side)) : null;
-        const wallPoint = !has && b.restart==='free_kick' && freeKickPlan(b,-dir(side))==='direct'
-            ? wallPosition(b,-dir(side)) : null;
-        const wall=wallPoint ? group.filter(o=>o.slot.macroHint!=='GOL')
-            .sort((a,v)=>d(a.a,wallPoint)-d(v.a,wallPoint)).slice(0,3) : [];
+        const wall=z.control?.wall;
         const support = has && b.restart==='throw'
             ? group.filter(o=>o!==taker && o.slot.macroHint!=='GOL').sort((a,v)=>d(a.a,b)-d(v.a,b)).slice(0,2) : [];
         const cornerPlan = b.restart === 'corner' && has ? t.setPieces.cornerRoutine ?? 'primeira_trave' : null;
@@ -842,12 +997,20 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
             }
             let target = world(anchor, side);
             if (b.restart) {
-                if (taker?.p.id === q.p.id)
-                    target = b.restart==='throw' ? {x:b.x,y:b.y} : { x: b.x - dir(side) * .45, y: b.y };
-                else if (wallPoint && wall.includes(q)) {
-                    const offset=(wall.indexOf(q)-1)*.91;
-                    target={x:wallPoint.x-offset*wallPoint.dy,y:wallPoint.y+offset*wallPoint.dx};
+                if (taker?.p.id === q.p.id) {
+                    if(z.control)target=runUp(z.control,z.time);
+                    else if (b.restart==='goal_kick' && b.goalKickRun!==a.id)
+                        target=goalKickStart(b,dir(side),t.inTransition.gkDistribution,q.p.preferredFoot==='Esquerdo');
+                    else target = b.restart==='throw' ? {x:b.x,y:b.y} : { x: b.x - dir(side) * .45, y: b.y };
                 }
+                else if (has && b.restart==='goal_kick' && q.slot.roleId.startsWith('cb_'))
+                    target = world({x:14,y:q.slot.x<50?33:67},side);
+                else if (has && b.restart==='goal_kick' && t.inTransition.gkDistribution==='laterais' && /^(fb_|wb_|ifb_)/.test(q.slot.roleId))
+                    target = world({x:22,y:q.slot.x<50?11:89},side);
+                else if (has && b.restart==='goal_kick' && t.inTransition.gkDistribution==='longo' && q.slot.roleId.startsWith('st_'))
+                    target = world({x:55,y:50+(q.slot.x-50)*.55},side);
+                else if (!has && wall?.length && q.slot.macroHint==='GOL')
+                    target={x:side==='home'?1.2:103.8,y:34+(b.y<34?1.05:-1.05)};
                 else if (support.includes(q)) {
                     const run = support.indexOf(q)===0 ? 6 : -8;
                     target={x:c(b.x+dir(side)*run,2,103),y:b.y<34?6:62};
@@ -1003,6 +1166,10 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
                 const depth=c(lb.x-6,7,24);
                 target=world({x:depth,y:c(50+(lb.y-50)*.44,37,63)},side);
             }
+            if(drop) {
+                if(q===receiver || chasers.has(a.id)) target={x:drop.x,y:drop.y};
+                else if(q===coverDrop) target={x:drop.x-dir(side)*4.5,y:drop.y+(q.a.y<drop.y?-1:1)*3};
+            }
             const cornerAssignment=assignments.get(q);
             if(cornerAssignment)target=cornerAssignment;
             if (cornerDrop) {
@@ -1058,12 +1225,13 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
             if(guard && q!==carrier && q!==receiver && !assigned && !chasers.has(q.p.id)
                 && d(a,b)>6 && (!pursuit || d(a,pursuit)>5))target=guard;
             target=trapRuns.get(a.id)??target;
+            if(q===carrier && b.carry && !b.inHands)target=b.carry.target;
             if(q===carrier && b.adjustment && z.time<=b.adjustment.until)target=b.adjustment.target;
             if (b.inHands && b.carrier === q.p.id)
                 target = { x: side === 'home' ? 7 : 98, y: c(a.y, 24, 44) };
             const openPlay = !b.restart || b.restart === 'free_kick' || b.restart === 'indirect';
             if (openPlay && (has || q.slot.macroHint === 'ATA') && q.slot.macroHint !== 'GOL' &&
-                q !== carrier && q !== receiver && q !== taker && !chasers.has(q.p.id)) {
+                q !== carrier && q !== receiver && q !== coverDrop && q !== taker && !chasers.has(q.p.id)) {
                 const pace = Math.max(0, dir(side) * a.vx);
                 // Na preparação do passe o corredor começa a arrancada. Uma saída
                 // mal sincronizada ou uma subida da zaga ainda pode gerar impedimento.
@@ -1076,17 +1244,45 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
             }
             target={x:c(target.x,.5,104.5),y:c(target.y,.5,67.5)};
             if (b.restart&&(!has||b.restart==='drop_ball'&&q!==taker)) target=retreat(b,opponentReady(b,a)?target:a);
+            if(b.restart && !has && wall?.length && !wall.some(w=>w.id===a.id) && q.slot.macroHint!=='GOL'){
+                const center=wall[Math.floor(wall.length/2)].at;
+                if(d(target,center)<3.5||d(a,center)<3)
+                    target={x:c(center.x+dir(b.restartSide)*2,.5,104.5),y:c(center.y+(a.y<center.y?-1:1)*4.4,.5,67.5)};
+            }
+            if(b.restart && has && (wall?.length??0)>=3 && q!==taker){
+                const close=wall!.some(w=>d(a,w.at)<1.6||d(target,w.at)<1.6);
+                if(close)target={x:wall![0].at.x-dir(side)*3,y:a.y};
+            }
             targets.set(q.p.id,target);
         }
     }
     for (const q of all) {
         const a = q.a, t = targets.get(q.p.id) ?? a;
+        const member=b.restart||z.control?.phase==='released'&&z.time-z.control.since<=.8
+            ?z.control?.wall.find(w=>w.id===a.id):undefined;
+        const staged=z.control && q===taker && b.restart;
+        // Depois do sinal a barreira e as linhas já estão conferidas. Evitar
+        // que a própria IA cruze a marca durante a corrida do cobrador.
+        if(b.restart && !staged && !member && (z.control?.phase==='whistle'||z.control?.phase==='run')
+            && (a.side===b.restartSide ? z.control.wall.length<3 || z.control.wall.every(w=>d(a,w.at)>=1) : opponentReady(b,a))){
+            q.previous={x:a.x,y:a.y};a.vx=a.vy=0;continue;
+        }
+        if(member || staged){
+            const goal=member?.at??runUp(z.control!,z.time);
+            const delta=d(a,goal),ratio=Math.min(1,(staged?6.9:5.8)*STEP/Math.max(.01,delta));
+            q.previous={x:a.x,y:a.y};
+            a.vx=(goal.x-a.x)*ratio/STEP;a.vy=(goal.y-a.y)*ratio/STEP;
+            a.x+=a.vx*STEP;a.y+=a.vy*STEP;
+            if(a.intervention && z.time-a.intervention.time>=1)a.intervention=undefined;
+            targets.set(a.id,goal);
+            continue;
+        }
         q.previous.x = a.x;
         q.previous.y = a.y;
         if (a.intervention && z.time - a.intervention.time >= 1) a.intervention = undefined;
         if(b.inHands && a.id===b.carrier){ a.vx=a.vy=0; continue; }
         const down = recovering(a,z.time);
-        const shielding = z.challenge?.carrier === a.id && b.carrier === a.id;
+        const shielding = z.challenge?.carrier === a.id && b.carrier === a.id && b.carry?.kind!=='drible';
         let dx = t.x - a.x, dy = t.y - a.y;
         for (const o of all) {
             if (o === q || Math.abs(a.x - o.a.x) >= 2.1 || Math.abs(a.y - o.a.y) >= 2.1)
@@ -1101,9 +1297,10 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
         const len = Math.hypot(dx, dy);
         const motion = movementProfile(q.p.attributes.velocidade, q.p.attributes.acceleration ?? q.p.attributes.velocidade, q.p.attributes.agilidade ?? q.p.attributes.drible, q.stam);
         const tracking=!!a.marking && len>2 && Math.min(a.x,105-a.x)<24;
-        const sprint = tracking || chasers.has(a.id) || a.id===b.flight?.target || a.id===taker?.p.id || len>13;
+        const accelerating=a.id===b.carrier && b.carry?.sprint && !down;
+        const sprint = accelerating || tracking || chasers.has(a.id) || a.id===b.flight?.target || a.id===taker?.p.id || len>13;
         const max = q.speedLimit = (down ? .18 : 1) * motion.topSpeed * (sprint?1:.77) * (q.p.id === b.carrier ? .68 + attr(q, 'drible') * .009 : 1);
-        const contest = rebound && chasers.has(a.id);
+        const contest = rebound && chasers.has(a.id) || (q===taker && b.restart==='goal_kick' && b.goalKickRun===a.id);
         const cap = Math.min(max, len * (contest || tracking ? 3.2 : 1.35+attr(q,'posicionamento')*.035));
         let vx = len > .02 ? dx / len * cap : 0, vy = len > .02 ? dy / len * cap : 0;
         const accel = (vx * a.vx + vy * a.vy < 0 || Math.hypot(vx, vy) < Math.hypot(a.vx, a.vy) ? motion.braking : motion.drive) * STEP *
@@ -1141,12 +1338,15 @@ function move(s: LiveMatchState, z: SpatialState, all: Context[]) {
 export function inspectMovement(match:LiveMatchState) {
     const copy=structuredClone(match);
     const z=copy.spatial??(copy.spatial=initSpatial(copy));
+    const period=pitchPeriod(copy);
+    orientSpatial(z,1);
     const all=sync(copy,z);
     z.time+=STEP;
     const targets=move(copy,z,all);
+    orientSpatial(z,period);
     return all.map(({a,slot,stam})=>({
         id:a.id,role:slot.roleId,side:a.side,x:a.x,y:a.y,vx:a.vx,vy:a.vy,
-        marking:a.marking,target:targets?.get(a.id),
+        marking:a.marking,target:targets?.has(a.id)?fieldPoint(targets.get(a.id)!,period):undefined,
         cost:(stamina(match,a.side)[a.id]??stam)-stam,
     }));
 }
@@ -1156,24 +1356,17 @@ function exemptRestart(kind: Restart | null) {
 function handDistribution(b:Ball, q:Context, length:number) {
     return !!b.inHands && length <= 32 && (q.t.inTransition.gkDistribution !== 'longo' || length <= 23);
 }
-function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind: Flight['kind'], receiver: Context | undefined, height: number, all: Context[], exempt = false, throwIn = false) {
+function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind: Flight['kind'], receiver: Context | undefined, height: number, all: Context[], exempt = false, throwIn = false, goalKick?:GoalKick) {
     const b = z.ball, from = { x: b.x, y: b.y }, length = Math.max(.2, d(from, target)), dx = (target.x - b.x) / length, dy = (target.y - b.y) / length;
+    if(kind==='loose')chances.loseControl(finishing(z));
+    // O primeiro toque pode ser um passe sem um quadro intermediário.
+    if(kind==='pass'||kind==='cross')trackControl(z,q.a.side);
+    carrying.release(z.telemetry,kind==='loose'&&b.carrier!==q.a.id);
+    b.carry=undefined;
     b.adjustment=undefined;
     const thrown = kind === 'pass' && handDistribution(b,q,length);
-    const highCross = kind === 'cross' && height > 0;
-    const duration = height === 2 ? 2.02 : height === 3 ? 1.25 : highCross ? 1.64 : 1.4;
-    const speed = kind === 'shot' ? 25 + q.p.attributes.finalizacao * .3
-        : thrown ? c(11 + length * .32, 12, 21)
-        : height > 0 ? c(length / duration, 7, 29)
-        : c(Math.sqrt(2 * 4.8 * length + (length <= 18 ? 15 ** 2 : 12 ** 2)), 10, 27);
-    // No cruzamento, a bola chega ao alvo ainda no ar. O arrasto é aplicado a cada STEP.
-    const initial = thrown ? 1.68 : height > 0 ? .12 : 0;
-    const arrival = highCross ? (height === 3 ? 1.46 : 1.72) : 0;
-    const travel = length / speed;
-    const flightTime = travel + .175 * travel * Math.max(0, travel - STEP) / speed;
-    const vz = thrown || highCross
-        ? Math.max(-3.8, 4.9 * flightTime + (arrival - initial) / flightTime)
-        : height > 0 ? Math.max(1.9, 4.9 * travel - .12 / travel) : 0;
+    const {speed,initial,vz}=kind==='shot'?{speed:25+q.p.attributes.finalizacao*.3,initial:0,vz:0}
+        :passImpulse(length,rollingDrag(s.homePitchQuality??0,false),height,kind==='cross',thrown);
     const keeperRelease=b.inHands;
     b.inHands = false;
     b.carrier = null;
@@ -1181,13 +1374,22 @@ function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind:
     const line = exempt ? Infinity : legalLine(q.a.side, from, all.filter(o => o.a.side !== q.a.side));
     const beyondAtKick = all.filter(o => o !== q && o.a.side === q.a.side && local(o.a, q.a.side).x > line + 1e-6).map(o => o.p.id);
     b.flight = { kind, throwIn, keeperRelease, side: q.a.side, from: q.p.id, target: receiver?.p.id ?? null, destination: { ...target }, origin: from, vx: dx * speed, vy: dy * speed, vz, z: initial, thrown, age: 0, beyondAtKick, offside: !!receiver && beyondAtKick.includes(receiver.p.id) };
+    if (goalKick) {
+        b.flight.goalKick=goalKick;
+        b.flight.fromRestart='goal_kick';
+        b.flight.foot=q.p.preferredFoot==='Esquerdo'?-1:1;
+        if(goalKick!=='curto') Object.assign(b.flight,goalKickArc(from,target,goalKick,attr(q,'forca'),attr(q,'jogoComPes')));
+    }
     b.restart = null;
     z.hold = 0;
-    s.ballFromX = norm(from).x;
-    s.ballFromY = norm(from).y;
+    const origin=fieldPercent(from,pitchPeriod(s));
+    s.ballFromX = origin.x;
+    s.ballFromY = origin.y;
     s.passTrailKind = kind === 'shot' ? 'shot' : 'pass';
     if (!throwIn && (kind === 'pass' || kind === 'cross')) {
         const st = stats(s, q.a.side), m = z.telemetry[q.a.side];
+        const pressured=all.some(o=>o.a.side!==q.a.side && d(o.a,from)<4 && !recovering(o.a,z.time));
+        sequences.attempt(possessions(z),pressured);
         st.passesAttempted++;
         actions(z, q.p.id).passes++;
         m.passCount++;
@@ -1218,7 +1420,12 @@ function launch(s: LiveMatchState, z: SpatialState, q: Context, target: V, kind:
     }
 }
 function segmentDistance(p: V, a: V, b: V) { const dx = b.x - a.x, dy = b.y - a.y; const t = c(((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1), 0, 1); return { dist: d(p, { x: a.x + dx * t, y: a.y + dy * t }), t }; }
-function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: Restart | null) {
+function passHeight(q:Context,cross:boolean,air:boolean){
+    const type=q.t.inPossession.crossType;
+    return !air?0:cross && type==='flutuados'?2:cross && type==='antecipados'?3:1;
+}
+
+function passOptions(s:LiveMatchState,q:Context,z:SpatialState,all:Context[],restartKind:Restart|null) {
     const b = z.ball, t = q.t, ip = t.inPossession, localB = local(b, q.a.side);
     const kick=restartKind==='free_kick' ? freeKickPlan(b,dir(q.a.side)) : null;
     const direct = ['muito_curto', 'curto', 'normal', 'direto', 'muito_direto'].indexOf(ip.passingDirectness);
@@ -1230,6 +1437,17 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
     const inArea = insideArea(b, other(q.a.side));
     const pressure = nearest(opponents, b);
     const underPressure = pressure ? d(pressure.a, b) < 5 : false;
+    const live=!restartKind&&!b.inHands;
+    const surface=ballSurface(s),dryDrag=rollingDrag(s.homePitchQuality??0,false);
+    const support=all.filter(o=>o!==q&&o.a.side===q.a.side&&!recovering(o.a,z.time)).map(o=>o.a);
+    const markers=live?opponents.map(o=>{
+        const a=o.a,skill=o.p.attributes;
+        const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,o.stam);
+        return {id:a.id,x:a.x,y:a.y,vx:a.vx,vy:a.vy,marking:a.marking,
+            anticipation:attr(o,'antecipacao'),drive:motion.drive,strength:attr(o,'forca'),
+            reach:o===keeper?2.35:1.5+attr(o,'impulsao')*.035,
+            unavailable:Math.max(0,(a.recoverUntil??0)-z.time,a.intervention?.kind==='slide'?a.intervention.time+.75-z.time:0)};
+    }):[];
     const opts: Array<{
         receiver: Context;
         point: V;
@@ -1238,28 +1456,34 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
         cross: boolean;
         through: boolean;
         air: boolean;
-        lane: Context | undefined;
+        reading?: PassReading;
         laneDistance: number;
         receiverSpace: number;
+        goalKick?:GoalKick;
     }> = [];
     for (const r of all) {
         if (r.a.side !== q.a.side || r.p.id === q.p.id)
             continue;
+        if(live&&recovering(r.a,z.time))continue;
         const raw = d(q.a, r.a);
-        if (raw < 2.8 || raw > 62)
+        // O pivô pode estar além do alcance no início do recuo. Projetar a
+        // aproximação durante o voo antes de decidir se o passe é viável.
+        const comingShort=restartKind==='goal_kick' && t.inTransition.gkDistribution==='longo'
+            && r.slot.roleId.startsWith('st_') && r.a.vx*dir(q.a.side)<-1;
+        if (raw < 2.8 || raw > (comingShort?74:62))
             continue;
         const at = local(r.a, q.a.side);
         const tolerance = inArea&&!restartKind ? 1e-6 : c((19 - attr(q, 'decisoes')) * .2, .16, 1.65);
         if (!exemptRestart(restartKind) && at.x > line + tolerance)
             continue;
-        const lead = c(raw / 35, .12, .55) * (direct >= 3 ? 1.3 : .75);
-        const point = { x: c(r.a.x + r.a.vx * lead, 1, 104), y: c(r.a.y + r.a.vy * lead, 1, 67) };
+        const lead = comingShort ? Math.min(1.7,raw/36) : c(raw / 35, .12, .55) * (direct >= 3 ? 1.3 : .75);
+        const point = live?leadPoint(b,r.a,surface.drag,dryDrag):
+            {x:c(r.a.x+r.a.vx*lead,1,104),y:c(r.a.y+r.a.vy*lead,1,67)};
         let through = false;
-        if (r === runner && line - at.x < 4 && raw >= 8 && raw < 34 && !underPressure) {
+        if (r === runner && r.a.vx*dir(q.a.side)>0 && Math.hypot(r.a.vx,r.a.vy)>1 && line - at.x < 4 && raw >= 8 && raw < 34 && !underPressure) {
             const depth = Math.min(92, at.x + c(raw * .33, 4.5, 9));
             const runTo = world({ x: depth, y: 50 + (at.y - 50) * .78 }, q.a.side);
-            const clear = opponents.every(o => segmentDistance(o.a, b, runTo).dist > 1.45);
-            if (clear && depth > line + 1 && (!keeper || d(keeper.a, runTo) > d(r.a, runTo) + 1)) {
+            if (depth > line + 1 && (!keeper || d(keeper.a, runTo) > d(r.a, runTo) + 1)) {
                 through = true;
                 Object.assign(point, runTo);
             }
@@ -1272,24 +1496,44 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
             wide && localB.x > (ip.crossType === 'antecipados' ? 52 : 64) && l.x > 74 && l.y > 24 && l.y < 76 && length > 10);
         let air = restartKind === 'throw' || (restartKind === 'corner' && cross) || (!through && !pullback &&
             (cross ? ip.crossType === 'variados' ? r.movement.aerial && length >= 13 : ip.crossType !== 'rasteiros' : length > 30 && direct >= 3));
-        const nearestOpp = nearest(opponents, point);
-        const space = nearestOpp ? d(nearestOpp.a, point) : 12;
-        let laneRisk = 0, laneDistance = Infinity, lane: Context | undefined;
-        for (const o of opponents) {
-            const seg = segmentDistance(o.a, b, point);
-            if (seg.t > .04 && (seg.t < .97 || d(o.a, point) < 3.5)) {
-                laneRisk = Math.max(laneRisk, c((3.8 - seg.dist) / 3.8, 0, 1) * (air ? .45 : 1));
-                if (seg.dist < laneDistance) {
-                    lane = o;
-                    laneDistance = seg.dist;
-                }
+        if(live && q.slot.macroHint==='GOL' && t.inTransition.gkDistribution==='longo')air=length>25;
+        if(length<2.3)continue;
+        let space=12,laneDistance=Infinity,reading:PassReading|undefined;
+        if(live){
+            const a=r.a,skill=r.p.attributes;
+            const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,r.stam);
+            reading=readPass({ball:b,aim:point,markers,support:support.filter(o=>o!==a),
+                receiver:{...a,pivot:r.movement.pivot,aerial:r.movement.aerial,touch:attr(r,'primeiroToque'),
+                    strength:attr(r,'forca'),balance:attr(r,'equilibrio'),speed:motion.topSpeed,drive:motion.drive},
+                through,cross,height:passHeight(q,cross,air),thrown:false,sign:dir(q.a.side),dryDrag,surface});
+            if(reading.reject)continue;
+            space=reading.space;laneDistance=reading.lane;
+            if(reading.kind==='infiltração'&&!cross&&r.a.vx*dir(q.a.side)>1 && progress>1)through=true;
+        }else{
+            const nearestOpp=nearest(opponents,point);
+            if(nearestOpp)space=d(nearestOpp.a,point);
+            for(const o of opponents){
+                const seg=segmentDistance(o.a,b,point);
+                if(seg.t>.04&&(seg.t<.97||d(o.a,point)<3.5))laneDistance=Math.min(laneDistance,seg.dist);
             }
+        }
+        let laneRisk=c((3.8-laneDistance)/3.8,0,1)*(air?.45:1);
+        const goalKick=restartKind==='goal_kick'
+            ? goalKickType(t.inTransition.gkDistribution,length,progress,laneDistance,space) : undefined;
+        if (goalKick) {
+            // O adversário na primeira linha só corta um passe baixo. A
+            // marcação no ponto da queda continua valendo para a bola alta.
+            if (goalKick!=='curto' && !air) laneRisk*=.45;
+            air=goalKick!=='curto';
         }
         const vision=attr(q,'visao'),decision=attr(q,'decisoes');
         const preference = 1 - Math.min(1, Math.abs(length - desired) / (desired + 10));
         let score = 1.4 + preference * 1.6 + progress * (direct >= 3 ? .055 : .035) + c(space, 0, 12) * .10 - laneRisk * (underPressure ? 2.3 : 1.7);
-        if (!restartKind && localB.x > 66 && progress < 0 && !pullback)
-            score -= Math.min(4, 1.45 + Math.abs(progress) * .13);
+        if (!restartKind && localB.x > 66 && progress < 0 && !pullback){
+            // Uma devolução curta e livre é saída para a pressão, mesmo no ataque.
+            const recycle=length<19 && space>3 && laneDistance>2;
+            score -= recycle?(underPressure?.12:.85):Math.min(4,1.45+Math.abs(progress)*.13);
+        }
         // The passer can misread a run behind him under pressure. Keep a
         // simple backwards outlet available when the lane is clear.
         const direction=(q.a.vx*(point.x-b.x)+q.a.vy*(point.y-b.y))/Math.max(.1,length);
@@ -1362,7 +1606,15 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
             if (length<25 && progress>0 && space>4) score+=.45;
         }
         if (q.slot.macroHint === 'GOL' || restartKind === 'goal_kick') {
-            if (b.inHands || restartKind==='goal_kick') {
+            if (goalKick) {
+                if (goalKick==='curto' && (laneDistance<1.7 || space<2.5)) score-=6;
+                if (goalKick==='elevado' && space>3 && laneDistance<2.1) score+=2;
+                if (goalKick==='longo') {
+                    const reach=40+attr(q,'forca')*.9+attr(q,'jogoComPes')*.6;
+                    score+= (attr(r,'cabeceio')+attr(r,'impulsao')+attr(r,'forca')-36)*.065
+                        + (r.slot.roleId==='st_target'||r.movement.pivot?1.8:r.slot.roleId.startsWith('st_')?.7:0) - Math.max(0,length-reach)*.3;
+                }
+            } else if (b.inHands) {
                 if (length < 25 && (laneDistance<1.7 || space<2.5)) score-=6;
                 if (progress>24 && length>30) air=true;
             }
@@ -1377,7 +1629,7 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
                 score += l.y < 25 || l.y > 75 ? 2 : -.5;
             if (dist === 'longo') {
                 score += length > 32 && progress > 22 ? 3 : -1;
-                air = length > 25;
+                if(!live&&!goalKick)air = length > 25;
             }
             if (dist === 'rapido')
                 score += progress * .035;
@@ -1393,11 +1645,18 @@ function passOptions(q: Context, z: SpatialState, all: Context[], restartKind: R
         if (restartKind==='throw') score += Math.min(6,space)*.55 - length*.13;
         if (restartKind === 'throw' && length > 22)
             continue;
-        opts.push({ receiver: r, point, score, length, cross, through, air, lane, laneDistance, receiverSpace: space });
+        if(reading){
+            score+=reading.value;
+            if(reading.kind==='pressionado')score=Math.min(score,underPressure?2.25:1.75);
+            if(reading.kind==='pivô'||reading.kind==='tabela')score+=.55;
+        }
+        opts.push({ receiver:r,point,score,length,cross,through,air,reading,laneDistance,receiverSpace:space,goalKick });
     }
     return opts.sort((a, b) => b.score - a.score);
 }
 function markPlay(s:LiveMatchState,side:Side,kind:'loss'|'shot'|'switch'|'trap',player:string,a:V,b:V){
+    const period=pitchPeriod(s);
+    a=fieldPoint(a,period); b=fieldPoint(b,period);
     (s.marks??=[]).push({minute:s.minute,elapsed:elapsed(s),frame:Math.round((s.spatial?.time??0)/STEP-1)%FRAMES_PER_MINUTE+1,side,kind,player,
       path:[a.x,a.y,b.x,b.y].map(Math.round)});
 }
@@ -1429,39 +1688,91 @@ type Option=ReturnType<typeof passOptions>[number];
 function readFinish(q:Context,b:V,all:Context[],delay=0) {
     const rivals=all.filter(o=>o.a.side!==q.a.side);
     const keeper=rivals.find(o=>o.slot.macroHint==='GOL');
-    return finishWindow(b,dir(q.a.side),rivals.filter(o=>o!==keeper).map(o=>o.a),keeper?.a,
+    const project=(o:Context)=>{
+        if(!delay)return o.a;
+        const a=o.p.attributes;
+        const motion=movementProfile(a.velocidade,a.acceleration??a.velocidade,a.agilidade??a.drible,o.stam);
+        return {x:o.a.x,y:o.a.y,vx:o.a.vx,vy:o.a.vy,drive:motion.drive,
+            reaction:c(.48-attr(o,'antecipacao')*.016,.15,.44)};
+    };
+    return finishWindow(b,dir(q.a.side),rivals.filter(o=>o!==keeper).map(project),keeper&&project(keeper),
         delay,25+q.p.attributes.finalizacao*.3,c(.19-attr(q,'compostura')*.006,.07,.18));
 }
-function canFinish(q:Context,b:V,all:Context[]){
-    return q.slot.macroHint!=='GOL' && insideArea(b,other(q.a.side)) && readFinish(q,b,all).clear;
+function possessions(z:SpatialState){
+    return z.telemetry.possessions??=sequences.createPossessionLog(z.time>0);
+}
+function trackControl(z:SpatialState,side:Side,restart=false){
+    if(sequences.control(possessions(z),side,z.ball.x,restart))z.telemetry[side].possessionCount++;
+}
+function finishing(z:SpatialState){
+    return z.telemetry.finishing??=chances.createOpportunityLog();
 }
 
-// Só substitui uma chance clara por uma oportunidade melhor após a recepção.
-// O valor previsto cai com o tempo do passe, a pressão e a chance de corte.
+// Avaliar o ponto real de domínio, depois de corrigir a posição de contato.
+// Um passe ou arremate de primeira pode não deixar um quadro com portador.
+function observeControl(z:SpatialState,all:Context[],q?:Context,view?:Finish,striking=false){
+    const b=z.ball;
+    if(!b.carrier || b.restart || b.flight)return;
+    const player=q??all.find(o=>o.a.id===b.carrier);
+    if(!player)return;
+    const a=player.a;
+    trackControl(z,a.side);
+    const canStrike=!b.inHands && player.slot.macroHint!=='GOL' && !recovering(a,z.time) &&
+        (a.side==='home'?105-b.x:b.x)<=25;
+    chances.control(finishing(z),a.side,a.id,b,canStrike?(view??readFinish(player,b,all)):undefined,striking);
+}
+
+function canFinish(q:Context,b:V,all:Context[]){
+    if(q.slot.macroHint==='GOL' || Math.abs(b.y-34)>20.16 || (dir(q.a.side)>0?105-b.x:b.x)>25)return false;
+    return readFinish(q,b,all).clear;
+}
+
+// Um segundo atacante livre ao lado não é, por si só, uma chance superior.
+// O passe precisa melhorar a posição física de batida e compensar o risco.
+function shotImprovement(now:Finish,next:Finish){
+    if(now.lanes===0)return 'a defesa bloqueia a batida atual';
+    if(next.beaten && !now.beaten && (!now.clear || next.angle>=now.angle*.90 || next.distance<=5))
+        return 'o companheiro recebe com o gol aberto';
+    if(now.closing && next.exposed>now.exposed+.5 && next.angle>now.angle+.04)
+        return 'o passe abre o ângulo e tira o goleiro do centro da jogada';
+    if(next.lanes>now.lanes && now.lanes<2)return 'o companheiro tem mais espaço para bater';
+    if(next.distance<now.distance-2.5 && next.angle>=now.angle-.03)return 'o companheiro está mais perto do gol';
+    if(next.angle>now.angle+.10)return 'o companheiro tem um ângulo melhor';
+    if(!now.clear)return 'o companheiro tem chute livre';
+    return '';
+}
 function boxDecision(q:Context,b:Ball,all:Context[],options:Option[],firstTime:boolean){
     const view=readFinish(q,b,all);
     const skill=(attr(q,'decisoes')+attr(q,'visao')+attr(q,'compostura'))/3;
     const shot=view.value*(1+(attr(q,'finalizacao')-12)*.017);
-    let best:Option|undefined,pass=0,empty=false;
+    const margin=c(.29-(skill-10)*.012,.14,.4);
+    const line=legalLine(q.a.side,b,all.filter(o=>o.a.side!==q.a.side));
+    type Alternative={option:Option;value:number;gain:string;flight:number;control:number;angle:number};
+    let best:Alternative|undefined,better:Alternative|undefined;
     for(const option of options){
-        const {point,receiver:r,length,laneDistance,receiverSpace}=option;
+        const {point,receiver:r,length,laneDistance,receiverSpace,reading}=option;
         if(length>19 || option.air || laneDistance<1.25 || receiverSpace<1.5 ||
-            r.slot.macroHint==='GOL' || !insideArea(point,other(q.a.side)))continue;
-        const delay=length/16+c(.3-attr(r,'primeiroToque')*.012,.06,.26);
+            r.slot.macroHint==='GOL' || !insideArea(point,other(q.a.side)) ||
+            local(r.a,q.a.side).x>line+1e-6)continue;
+        const flight=reading?.seconds??length/16;
+        const control=reading?.control??c(.36-attr(r,'primeiroToque')*.012,.1,.36);
+        const delay=flight+control;
         const next=readFinish(r,point,all,delay);
-        if(!next.clear)continue;
+        if(!next.clear || next.contested || next.keeperGap<=.92)continue;
         const retention=c(laneDistance/2.5,.45,1)*c(receiverSpace/3,.48,1)*c(1-delay*.19,.55,.98);
         const value=next.value*retention*(1+(attr(r,'finalizacao')-12)*.017);
-        if(value>pass){best=option;pass=value;empty=next.beaten;}
+        const gain=shotImprovement(view,next);
+        const candidate={option,value,gain,flight,control,angle:next.angle};
+        if(!best||value>best.value)best=candidate;
+        const advantage=margin+(!next.beaten && view.clear && !view.closing ? .22 : 0);
+        if(gain && !firstTime && !(view.clear && view.beaten) && value>shot*(1+advantage)+.035 &&
+            (!better || value>better.value))better=candidate;
     }
-    const margin=c(.29-(skill-10)*.012,.14,.4);
-    const advantage=margin+(!empty && view.clear && !view.closing ? .22 : 0);
-    const assist=best && !firstTime && !(view.clear && view.beaten)
-        && pass>shot*(1+advantage)+.035 ? best : undefined;
+    const assist=better?.option;
     const keeper=all.find(o=>o.a.side!==q.a.side&&o.slot.macroHint==='GOL');
     const challenge=view.closing && keeper && view.keeperGap<2.6 && view.keeperGap>1.55;
     const offset=keeper?b.y-keeper.a.y:0;
-    const canRound=challenge && Math.abs(offset)>.45 && attr(q,'drible')+attr(q,'equilibrio')>28;
+    const canRound=!view.clear && challenge && Math.abs(offset)>.45 && attr(q,'drible')+attr(q,'equilibrio')>28;
     const canSet=!view.clear && view.angle>.3 && view.depth>4
         && (view.lanes<2 || view.distance>14.6 || Math.abs(b.y-34)>5)
         && !all.some(o=>o.a.side!==q.a.side && d(o.a,b)<2.3);
@@ -1471,16 +1782,27 @@ function boxDecision(q:Context,b:Ball,all:Context[],options:Option[],firstTime:b
         const target={x:q.a.x+dir(q.a.side)*(canRound?.75:1.1),y:b.y+side*(canRound?2.45:1.35)};
         if(all.every(o=>o.a.side===q.a.side || segmentDistance(o.a,q.a,target).dist>1.35))touch=target;
     }
-    const lane=view.lanes===0?'fechado':view.target===34?'centro':view.target<34?'canto da linha norte':'canto da linha sul';
-    const block=Number.isFinite(view.blockTime)?view.blockTime.toFixed(2)+' s':'sem bloqueio';
-    const reason=assist?'Passe para chance superior':touch?canRound?'Contornar o goleiro':'Ajuste de corpo':
-        view.clear?'Corredor livre para finalizar':'Comparação com o apoio';
-    const rule=reason+'. Alvo '+lane+', '+block+'. Índice de chute '+shot.toFixed(2)+
-        ', passe '+pass.toFixed(2)+(best?' para '+short(best.receiver.p):'')+'.';
+    const option=better??best;
+    const situation=view.lanes===0?'Corredor bloqueado':view.clear && view.beaten?'Gol aberto':
+        view.oneOnOne?'Mano a mano':view.clear?'Corredor livre para finalizar':
+        view.contested?'Pressão na batida':view.angle<.36?'Ângulo fechado':'Chute sem corredor claro';
+    let reason='';
+    if(better)reason='Passe para chance superior porque '+better.gain;
+    else if(touch)reason=canRound?'Contornar o goleiro':'Ajuste de corpo';
+    else if(view.clear && option){
+        if(view.beaten)reason='Bater antes que o goleiro se recupere';
+        else if(option.angle<view.angle-.05)reason='O toque lateral fecharia o ângulo';
+        else if(!option.gain)reason='O passe não melhora a posição de chute';
+        else reason='A vantagem não compensa o tempo e o risco do passe';
+    }
+    const compared=option?' Com '+short(option.option.receiver.p)+', o índice seria '+option.value.toFixed(2)+
+        ' ('+option.flight.toFixed(2)+' s de bola e '+option.control.toFixed(2)+' s de domínio).':
+        ' Nenhum passe seguro para uma chance clara.';
+    const rule=situation+'. '+(reason?reason+'. ':'')+'Índice de chute agora '+shot.toFixed(2)+'.'+compared;
     return {view,assist,touch,rule};
 }
 
-function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rng: () => number, penalty = false, directFreeKick=false, view?:Finish) {
+function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rng: () => number, penalty = false, directFreeKick=false, view?:Finish, fromRestart=false) {
     const b = z.ball, side = q.a.side, quality = xgFor(q, all, b, penalty);
     const at = { x: b.x, y: b.y }, goalX = side === 'home' ? 105 : 0;
     const st = stats(s, side);
@@ -1490,6 +1812,10 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
         if(priorCorner.side!==side)priorCorner.counter=true;
         else if(z.origin?.kind==='corner')priorCorner.shot=true;
     }
+    const direct=penalty||directFreeKick||fromRestart;
+    if(!direct)observeControl(z,all,q,view,true);
+    chances.shoot(finishing(z),side,direct);
+    sequences.shoot(possessions(z));
     st.shots++;
     if (local(b, side).x >= 84.29 && Math.abs(local(b, side).y - 50) <= 29.65) z.telemetry[side].shotsInBox++;
 
@@ -1497,7 +1823,9 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
     const header=lastCross&&(z.lastPass?.aerialHeight??0)>=1.3;
     const window = goalWindow(b,dir(side));
     const keeper=all.find(o=>o.a.side!==side&&o.slot.macroHint==='GOL');
-    const open = !!view?.clear;
+    // A prioridade da decisão não concede bônus de precisão ou de xG
+    // à batida de fora da área.
+    const open = !!view?.clean;
     const empty = open && view.beaten;
     const pointBlank = open && !lastCross && window.distance <= 4;
     const preferred = q.p.preferredFoot;
@@ -1674,6 +2002,10 @@ function reviewPenalty(s:LiveMatchState,z:SpatialState,all:Context[],decision:Pe
     // Uma repetição invalida a tentativa. Uma falta na disputa do rebote
     // do ataque preserva a defesa e a finalização já válidas.
     if(retake||z.ball.flight?.kind==='shot'){
+        if(stats(s,side).shots>snap.shots){
+            chances.cancelDirectShot(finishing(z),side);
+            if(sequences.cancelPenalty(possessions(z),side))z.telemetry[side].possessionCount--;
+        }
         Object.assign(stats(s,side),{shots:snap.shots,shotsOnTarget:snap.onTarget,xg:snap.xg});
         Object.assign(z.telemetry[side],{shotsInBox:snap.inBox,shotThreat:snap.threat});
         Object.assign(actions(z,k.taker),{shots:snap.attempts,xg:snap.playerXg});
@@ -1720,6 +2052,42 @@ function reviewPenalty(s:LiveMatchState,z:SpatialState,all:Context[],decision:Pe
     return true;
 }
 
+function carryRoute(q:Context,z:SpatialState,all:Context[]){
+    const a=q.a,sign=dir(a.side),skill=q.p.attributes;
+    const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,q.stam);
+    const friends=all.filter(o=>o!==q && o.a.side===a.side && o.slot.macroHint!=='GOL'&&!recovering(o.a,z.time)).map(o=>o.a);
+    const opponents=all.filter(o=>o.a.side!==a.side && d(o.a,a)<28).map(o=>{
+        const r=o.a,skill=o.p.attributes;
+        const motion=movementProfile(skill.velocidade,skill.acceleration??skill.velocidade,skill.agilidade??skill.drible,o.stam);
+        const down=r.intervention?.kind==='slide'?r.intervention.time+.75:0;
+        return {x:r.x,y:r.y,vx:r.vx,vy:r.vy,id:r.id,read:attr(o,'antecipacao'),drive:motion.drive,
+            unavailable:Math.max(0,Math.max(r.recoverUntil??0,down)-z.time)};
+    });
+    const dribble=attr(q,'drible');
+    return readCarry({player:a,sign,speed:motion.topSpeed*(.68+dribble*.009),drive:motion.drive,
+        dribble,balance:attr(q,'equilibrio'),decisions:attr(q,'decisoes'),energy:q.stam,slot:q.slot,
+        ip:q.t.inPossession,opponents,friends,
+        hasCover:friends.some(f=>(a.x-f.x)*sign>2 && d(f,a)<23 && Math.abs(f.y-34)<21)});
+}
+
+// Seguir a arrancada enquanto o caminho se mantiver. Uma saída do zagueiro,
+// uma infiltração, a entrada na área ou o fim da rota antecipam a nova leitura.
+function reconsiderCarry(q:Context,z:SpatialState,all:Context[]){
+    const b=z.ball,plan=b.carry;
+    if(!plan || z.time>=plan.until || d(plan.target,q.a)<1.6 || insideArea(b,other(q.a.side)))return true;
+    if(z.time-plan.start<.5)return false;
+    const sign=dir(q.a.side);
+    for(const o of all){
+        if(o===q || recovering(o.a,z.time))continue;
+        const ahead=(o.a.x-b.x)*sign;
+        if(o.a.side===q.a.side){
+            if(ahead>4 && ahead<24 && o.a.vx*sign>3.4 && Math.abs(o.a.y-b.y)<18 &&
+                all.every(v=>v.a.side===q.a.side||d(v.a,o.a)>3))return true;
+        }else if(o.a.id!==plan.marker && ahead>-.75 && d(o.a,b)<4.8)return true;
+    }
+    return false;
+}
+
 function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rng: () => number, restartKind: Restart | null = null) {
     const b = z.ball, t = q.t, ip = t.inPossession, opp = nearest(all.filter(o => o.a.side !== q.a.side), b), pressure = opp ? d(opp.a, b) : 20;
     if(restartKind==='penalty'){
@@ -1740,7 +2108,23 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     }
     // Under pressure in our own box, release to a free outlet or clear wide.
     const urgent = !restartKind && !b.inHands && insideOwnBox(b,q.a.side) && pressure < 4.5;
-    let options = passOptions(q, z, all, restartKind);
+    let options = passOptions(s,q,z,all,restartKind);
+    if (restartKind==='goal_kick') {
+        if (t.inTransition.gkDistribution==='longo') {
+            const deep=options.filter(o=>o.goalKick==='longo' && (o.point.x-b.x)*dir(q.a.side)>22);
+            if(deep.length)options=deep;
+        } else if (t.inTransition.gkDistribution==='laterais') {
+            const wide=options.filter(o=>/^(fb_|wb_|ifb_)/.test(o.receiver.slot.roleId) &&
+                o.receiverSpace>3 && (o.air || o.laneDistance>1.7));
+            if(wide.length)options=wide;
+        }
+        // Sem companheiro ao alcance, ainda é necessário colocar a bola em jogo.
+        if (!options.length) {
+            launch(s,z,q,{x:52.5,y:34},'pass',undefined,0,all,true,false,'longo');
+            s.phaseLabel=goalKickLabel.longo;
+            return;
+        }
+    }
     if (urgent) {
         options = options.filter(o => o.laneDistance > 1.8 && o.receiverSpace > 3 &&
             (o.point.x-b.x)*dir(q.a.side)>2 && !insideOwnBox(o.point,q.a.side));
@@ -1755,8 +2139,13 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     }
     const inArea = !restartKind && !b.inHands && q.slot.macroHint!=='GOL' && insideArea(b,other(q.a.side));
     const firstTime=z.lastPass?.to===q.a.id && z.lastPass.time===z.time && (z.lastPass.aerialHeight??0)>=.4;
-    const decision=inArea?boxDecision(q,b,all,options,firstTime):undefined;
+    const evaluate=inArea || !restartKind && !b.inHands && canFinish(q,b,all);
+    const decision=evaluate?boxDecision(q,b,all,options,firstTime):undefined;
     if(decision?.touch){
+        observeControl(z,all,q,decision.view);
+        chances.keep(finishing(z));
+        carrying.release(z.telemetry);
+        b.carry=undefined;
         b.adjustment={target:decision.touch,until:z.time+2*STEP};
         s.phaseLabel=short(q.p)+(decision.view.closing?' tenta driblar o goleiro':' ajeita para finalizar');
         recordAudit(s,z,q.a.side,'choice',s.phaseLabel,b,{actorId:q.p.id,outcome:'Conduzir',rule:decision.rule});
@@ -1806,20 +2195,28 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
         else shotWeight*=quality < .135 ? .25 : .50;
     }
     let passWeight = best ? Math.max(.2, best.score) * .95 : 0;
-    let carryWeight = restartKind || b.inHands ? 0 : (ip.dribbling === 'menos' ? .30 : ip.dribbling === 'enfrentar' ? 1.65 : .85) * (pressure < 3 ? .65 : 1.25) * (attr(q,'drible') / 12);
-    if (q.slot.macroHint==='GOL' || (inArea && (best || shotAllowed))) carryWeight=0;
-    else if (loc.x<=50 && pressure<5) carryWeight*=.25;
-    else if (best && ip.dribbling !== 'enfrentar') carryWeight *= pressure < 4 ? .38 : .62;
+    const route=!restartKind&&!b.inHands&&q.slot.macroHint!=='GOL'&&!urgent&&
+        !(inArea&&(best||shotAllowed))&&!(byline&&best)?carryRoute(q,z,all):undefined;
+    let carryWeight=route?weighCarry(route,best&&{
+        progress:(best.point.x-b.x)*dir(q.a.side),through:best.through || best.reading?.kind==='infiltração' ||
+            (best.receiver.a.vx*dir(q.a.side)>3 && best.receiverSpace>3 && (best.point.x-b.x)*dir(q.a.side)>6),
+        cross:best.cross,free:best.receiverSpace>3 && best.laneDistance>1.8,area:insideArea(best.point,other(q.a.side))
+    },!!b.carry):0;
     if (ip.creativeFreedom === 'expressivo')
         carryWeight *= 1.25;
     if (ip.creativeFreedom === 'disciplinado')
         carryWeight *= .8;
+    if(best?.reading?.kind==='pressionado'){
+        passWeight*=.64;
+        if(pressure>=3.5)carryWeight*=1.35;
+    }
     const finalThird = loc.x >= 66.67 && !restartKind;
     const boxFloor = box && quality > .2 && distance < 13 ? 76 : ip.finalThird === 'rematar_sempre' ? 57 : ip.finalThird === 'levar_area' ? 36 : 43;
     if(best && (byline||b.inHands||urgent||decision?.assist)){carryWeight=0;shotWeight=0;}
     const shotChoice = shotChoiceTrace(shotWeight, passWeight, carryWeight, finalThird, box, boxFloor);
     if (finalThird) shotWeight *= 1.5;
     if (box) shotWeight = Math.max(shotWeight, (passWeight + carryWeight) * boxFloor / (100 - boxFloor));
+    if(restartKind==='indirect')shotWeight=0;
 
     if(b.inHands && (!best || pressure<3.5 || (best.laneDistance<2&&best.length<25))){
         launch(s,z,q,{x:52.5,y:34},'pass',undefined,2,all);
@@ -1830,6 +2227,11 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     const weights = [{ label: 'Passe', weight: passWeight }, { label: 'Conduzir', weight: carryWeight }, { label: 'Chute', weight: shotWeight }];
     const total = weights.reduce((a, v) => a + v.weight, 0);
     if (total <= 0) {
+        if(!restartKind && !best && q.slot.macroHint==='GOL'){
+            launch(s,z,q,{x:b.x+dir(q.a.side)*38,y:b.y<34?6:62},'loose',undefined,2,all);
+            z.lastPass=null;
+            s.phaseLabel=short(q.p)+' afasta sem saída segura';
+        }
         z.hold = 0;
         return;
     }
@@ -1840,19 +2242,33 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     recordAudit(s,z,q.a.side,'choice','Propensão de finalização',b,{actorId:q.p.id,trace:shotChoice,outcome:choice,rule:decision?.rule??'Chute ocupa o intervalo final da tabela cumulativa.'},roll,table,roll);
     if (choice === 'Chute') {
         log(s, z, q.a.side, 'action', `${short(q.p)} escolhe finalizar`, Math.round(shotWeight / total * 100), roll, q.p.id, [], b, goal, { action: 'Chute', actionTable: table, actionRoll: roll }, {kind:'choice',outcome:'Chute escolhido',rule:'Tabela cumulativa de pesos; não comparar dado com a chance isolada.'});
-        shoot(s, z, q, all, rng,false,false,decision?.view);
+        shoot(s, z, q, all, rng,false,false,decision?.view,!!restartKind);
         return;
     }
     if (choice === 'Conduzir' || !best) {
-        log(s, z, q.a.side, 'action', `${short(q.p)} escolhe conduzir`, Math.round(carryWeight / total * 100), roll, q.p.id, [], b, b, { action: 'Conduzir', actionTable: table, actionRoll: roll }, {kind:'dribble',outcome:'Condução escolhida',rule:'Tabela cumulativa de pesos; não é um teste de sucesso do drible.'});
-        s.phaseLabel = `${short(q.p)} conduz`;
+        if(!route)return;
+        observeControl(z,all,q,decision?.view);
+        chances.keep(finishing(z));
+        const {kind,target,marker,sprint,free,covered,duration}=route;
+        const protect=kind==='proteção',dribble=kind==='drible';
+        const reason=protect?(covered?'Cobertura fechou a saída.':'Manter o corpo entre a bola e a pressão.'):
+            dribble?'Marcador isolado. Toque para o lado livre.':'Espaço para avançar e atrair a marcação.';
+        s.phaseLabel=short(q.p)+(protect?' protege a bola':dribble?' parte para o drible':' conduz');
+        log(s,z,q.a.side,'action',s.phaseLabel,Math.round(carryWeight/total*100),roll,q.p.id,[],b,target,
+            {action:'Conduzir',actionTable:table,actionRoll:roll},
+            {kind:'dribble',outcome:protect?'Proteção escolhida':dribble?'Drible escolhido':'Condução escolhida',
+                defenderIds:marker?[marker]:[],rule:reason+' Espaço previsto de '+free.toFixed(1)+' m.'});
+        b.carry={kind,target,marker,sprint,start:z.time,until:z.time+duration};
+        carrying.startCarry(z.telemetry,q.a.side,q.a.id,q.slot.macroHint,b.carry);
+        b.adjustment=protect?{target,until:b.carry.until}:undefined;
         s.passTrailKind = 'dribble';
-        z.hold = 0;
         return;
     }
-    recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe passar`,b,{actorId:q.p.id,trace:probabilityTrace(passWeight/total*100,[]),outcome:'Passe escolhido',rule:'Tabela cumulativa de pesos; não é teste binário.'},roll,table,roll);
+    recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe passar`,b,{actorId:q.p.id,trace:probabilityTrace(passWeight/total*100,[]),outcome:'Passe escolhido',rule:decision?.rule??'Tabela cumulativa de pesos; não é teste binário.'},roll,table,roll);
     // Candidate selection is contextual and reproducible, not a random pitch coordinate.
-    const candidates = options.slice(0, Math.min(options.length, kick ? 1 : ip.creativeFreedom === 'disciplinado' ? 1 : ip.creativeFreedom === 'expressivo' ? 4 : 3));
+    const candidates = options.slice(0, kick ? 1 : ip.creativeFreedom === 'disciplinado' ? 1 : ip.creativeFreedom === 'expressivo' ? 4 : 3)
+        .filter(v=>v===best || !v.reading || (best.score-v.score<2.1 &&
+            (v.reading.kind!=='pressionado'||best.reading?.kind==='pressionado')));
     const ws = candidates.map(v => Math.exp(c((v.score - best.score) * (1.6+attr(q,'decisoes')*.105), -12, 0)));
     const candidateTotal=ws.reduce((a,v)=>a+v,0), candidateRoll=rng();
     let pick=candidateRoll*candidateTotal,idx=0;
@@ -1860,7 +2276,10 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
         idx++;
     const opt = candidates[idx];
     const distributedByHand=!!b.inHands;
-    recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe ${short(opt.receiver.p)} como alvo`,b,{actorId:q.p.id,targetId:opt.receiver.p.id,trace:probabilityTrace(ws[idx]/candidateTotal*100,[]),outcome:'alvo escolhido',rule:'Sorteio contínuo ponderado entre opções contextuais (não é teste binário).'},candidateRoll*100,candidates.map((v,i)=>({label:v.receiver.p.name,weight:ws[i],pct:ws[i]/candidateTotal*100})));
+    const scan=opt.reading;
+    const rule=scan?'Recepção · '+scan.kind+' · chegada em '+scan.seconds.toFixed(2)+' s · espaço previsto '+scan.space.toFixed(1)+' m':
+        'Escolha entre os alvos da reposição.';
+    recordAudit(s,z,q.a.side,'choice',`${short(q.p)} escolhe ${short(opt.receiver.p)} como alvo`,b,{actorId:q.p.id,targetId:opt.receiver.p.id,trace:probabilityTrace(ws[idx]/candidateTotal*100,[]),outcome:'alvo escolhido',rule,defenderIds:scan?.marker?[scan.marker]:[]},candidateRoll*100,candidates.map((v,i)=>({label:v.receiver.p.name,weight:ws[i],pct:ws[i]/candidateTotal*100})));
     const skillKey = q.slot.macroHint === 'GOL' ? 'jogoComPes' : opt.cross ? 'cruzamento' : 'passe';
     const tempo = ['lento', 'normal', 'elevado', 'altissimo'].indexOf(ip.tempo);
     const bonus=restartKind==='throw'?0:linkBonus(s,q.a.side,q.p.id,opt.receiver.p.id);
@@ -1908,17 +2327,21 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     const dx = (opt.point.x - b.x) / opt.length, dy = (opt.point.y - b.y) / opt.length;
     const lateral = (angleRoll < .5 ? -1 : 1) * (accurate ? .15 + scatterRoll * .35 : 2 + 3 * scatterRoll);
     const overhit = accurate ? 0 : scatterRoll*(1.8 + Math.min(10,Math.abs(dy)*opt.length*.38));
-    const toMarker = !accurate && !!opt.lane && opt.laneDistance < 1 && !buildUp;
-    const aim = toMarker ? opt.lane!.a : {
+    // O erro desvia a direção pretendida. Um corte requer contato no trajeto.
+    const aim = {
         x: opt.point.x - dy * lateral + (accurate ? 0 : dx * scatterRoll * 1.8),
         y: opt.point.y + dx * lateral + dy * overhit,
     };
     // Inaccurate balls can cross the touchline. The swept trajectory still
     // allows a defender or receiver to touch them first.
     const point = { x: accurate||restartKind==='throw'?c(aim.x,.3,104.7):aim.x, y: accurate || restartKind==='throw' ? c(aim.y,.3,67.7) : aim.y };
-    const label = handDistribution(b,q,d(b,point)) ? 'reposição com a mão' : opt.through ? 'passe em profundidade' : opt.cross ? 'cruzamento' : opt.length > 27 ? 'lançamento' : opt.length < 13 ? 'passe curto' : 'passe';
-    log(s, z, q.a.side, 'action', `${short(q.p)} → ${short(opt.receiver.p)}: ${label} | execução ${accurate ? 'precisa' : toMarker ? 'na linha do marcador' : 'imprecisa'}`, accuracy, exec, q.p.id, [], b, point, { action: 'Passe', actionTable: table, actionRoll: roll }, {kind:opt.cross?'cross':'pass',targetId:opt.receiver.p.id,trace:passTrace,outcome:accurate?'execução precisa':toMarker?'erro na direção do marcador':'desvio técnico perto do alvo',rule:'Precisão do passe; conclusão depende da recepção/interceptação.'});
-    launch(s, z, q, point, opt.cross ? 'cross' : 'pass', opt.receiver, opt.air ? (opt.cross && ip.crossType === 'flutuados' ? 2 : opt.cross && ip.crossType === 'antecipados' ? 3 : 1) : 0, all, exemptRestart(restartKind),restartKind==='throw');
+    const label = opt.goalKick ? goalKickLabel[opt.goalKick].toLowerCase() : handDistribution(b,q,d(b,point)) ? 'reposição com a mão' : opt.through ? 'passe em profundidade' : opt.cross ? 'cruzamento' : opt.length > 27 ? 'lançamento' : opt.length < 13 ? 'passe curto' : 'passe';
+    log(s, z, q.a.side, 'action', `${short(q.p)} → ${short(opt.receiver.p)}: ${label} | execução ${accurate ? 'precisa' : 'imprecisa'}`, accuracy, exec, q.p.id, [], b, point, { action: 'Passe', actionTable: table, actionRoll: roll }, {kind:opt.cross?'cross':'pass',targetId:opt.receiver.p.id,trace:passTrace,outcome:accurate?'execução precisa':'desvio técnico perto do alvo',rule:'Precisão do passe; conclusão depende da recepção/interceptação.'});
+    if(!restartKind && !b.inHands){
+        observeControl(z,all,q,decision?.view);
+        chances.pass(finishing(z),opt.receiver.a.id,decision?.assist===opt);
+    }
+    launch(s, z, q, point, opt.cross ? 'cross' : 'pass', opt.receiver, passHeight(q,opt.cross,opt.air), all, exemptRestart(restartKind),restartKind==='throw',opt.goalKick);
     if (b.flight) {
         b.flight.fromRestart=restartKind??undefined;
         b.flight.through = opt.through;
@@ -1967,8 +2390,8 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
     if (simple && restartKind !== 'throw') z.telemetry[q.a.side].shortOpenAttempts++;
     const routine = restartKind === 'corner' ? (t.setPieces.cornerRoutine ?? 'primeira_trave').replaceAll('_', ' ') : '';
     s.phaseLabel = routine ? `Escanteio · ${routine} · ${short(opt.receiver.p)}` : `${short(q.p)} ${label} para ${short(opt.receiver.p)}`;
-    if (restartKind==='throw' || kick) {
-        const name=restartKind==='throw'?'Lateral':opt.cross?'Falta cruzada':'Falta curta';
+    if (opt.goalKick || restartKind==='throw' || kick) {
+        const name=opt.goalKick?goalKickLabel[opt.goalKick]:restartKind==='throw'?'Lateral':opt.cross?'Falta cruzada':'Falta curta';
         s.phaseLabel=name+' · '+short(q.p)+' → '+short(opt.receiver.p);
         recordAudit(s,z,q.a.side,'restart',s.phaseLabel,b,{actorId:q.p.id,targetId:opt.receiver.p.id,outcome:name});
     }
@@ -1992,7 +2415,7 @@ function screenedKeeper(s:LiveMatchState,z:SpatialState,f:Flight,all:Context[],s
         if(screen){
             const logged=f.redirected?z.telemetry.shots.at(-1):undefined;
             if(logged&&logged.outcome==='block'&&logged.side===side)logged.outcome='offside';
-            else z.telemetry.shots.push({...norm(f.origin),side,xg:f.xg??0,goal:false,outcome:'offside'});
+            else z.telemetry.shots.push({...fieldPercent(f.origin,pitchPeriod(s)),side,xg:f.xg??0,goal:false,outcome:'offside'});
             if(s.rules?.videoReview!==false){
                 const detail='Impedimento · atacante obstruiu a visão do goleiro';
                 counts(z).reviews++;
@@ -2105,7 +2528,7 @@ function shotEnd(s: LiveMatchState, z: SpatialState, f: Flight, all: Context[], 
         const creator = all.find(q => q.p.id === z.lastPass?.from);
         if (creator && z.lastPass?.to === f.from && z.time - z.lastPass.time < 10 && quality >= .09) rate(s, creator, 'keyPass');
     }
-    z.telemetry.shots.push({ ...norm(f.origin), finishType:f.finishType, side, xg: f.xg ?? quality, goal, outcome:goal?'goal':inside?'save':'miss',onTargetChance:inside?goalPct/100:undefined,keeperId:keeper?.p.id });
+    z.telemetry.shots.push({ ...fieldPercent(f.origin,pitchPeriod(s)), finishType:f.finishType, side, xg: f.xg ?? quality, goal, outcome:goal?'goal':inside?'save':'miss',onTargetChance:inside?goalPct/100:undefined,keeperId:keeper?.p.id });
     if (z.telemetry.shots.length > 200)
         z.telemetry.shots.shift();
     if (inside)
@@ -2201,36 +2624,47 @@ function secondTouch(s:LiveMatchState,z:SpatialState,q:Context,all:Context[]){
     restart(s,z,'indirect',other(q.a.side),{x:q.a.x,y:q.a.y});
     return true;
 }
+// Ganhar a primeira disputa não entrega a posse da segunda bola.
+function goalKickTouch(s:LiveMatchState,z:SpatialState,q:Context,all:Context[],point:V,height:number,speed:number,rival?:Context) {
+    const b=z.ball, side=q.a.side, header=height>=1.38;
+    const support=header?nearest(all.filter(o=>o!==q && o.a.side===side && o.slot.macroHint!=='GOL'
+        && !recovering(o.a,z.time) && d(o.a,point)>2 && d(o.a,point)<15),point):undefined;
+    const dx=support ? support.a.x-point.x : dir(side),dy=support ? support.a.y-point.y : 0;
+    const distance=Math.hypot(dx,dy);
+    const strength=header ? c(speed*.21+attr(q,'cabeceio')*.22+(support?distance*.35:2),4,12)
+        : c(speed*(.19-attr(q,'primeiroToque')*.006),.9,3.6);
+    const line=legalLine(side,point,all.filter(o=>o.a.side!==side));
+    const beyondAtKick=all.filter(o=>o!==q && o.a.side===side && local(o.a,side).x>line+1e-6).map(o=>o.p.id);
+    z.secondTouchBan=undefined;
+    z.lastPass=null;
+    cornerTouch(s,side);
+    b.x=point.x; b.y=point.y;
+    b.flight={kind:'loose',side,from:q.p.id,target:null,origin:point,age:0,offside:false,beyondAtKick,
+        vx:strength*dx/distance,vy:strength*dy/distance,vz:header?(rival?2.2:.95):-1.5,z:height,rebound:true,
+        aerialTouch:{id:q.p.id,kind:header?'header':'body',rival:rival?.p.id}};
+    s.phaseLabel=short(q.p)+(header?' desvia de cabeça':' amortece a bola');
+    recordAudit(s,z,side,'duel',s.phaseLabel,point,{actorId:q.p.id,targetId:rival?.p.id,outcome:'bola em disputa'});
+}
 function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: () => number) {
     const b = z.ball, f = b.flight;
     if (!f)
         return;
     const prev = { x: b.x, y: b.y };
-    const oldZ = f.z, oldVz=f.vz;
-    const flyingCross=f.kind==='cross'&&oldZ>0;
+    const incoming = {vx:f.vx, vy:f.vy, z:f.z, vz:f.vz};
+    const oldZ = f.z;
+    const surface = ballSurface(s);
+    const path = travelBall(incoming, surface, STEP);
     f.age += STEP;
-    b.x += f.vx * STEP;
-    b.y += f.vy * STEP;
-    if (f.z > 0 || f.vz > 0) {
-        f.z = Math.max(0, f.z + f.vz * STEP - 4.9 * STEP * STEP);
-        f.vz -= 9.8 * STEP;
-        if (f.z === 0)
-            f.vz = 0;
-    }
-    const speed = Math.hypot(f.vx, f.vy);
-    const factor = Math.max(0, 1 - (f.z > 0 ? .35 : rollingDrag(s.homePitchQuality??0,!!s.matchConditions?.wet)) * STEP / Math.max(.01, speed));
-    f.vx *= factor;
-    f.vy *= factor;
-    // Swept segment: a fast ball cannot jump through a nearby player between ticks.
+    b.x += path.dx;
+    b.y += path.dy;
+    f.vx = path.vx;
+    f.vy = path.vy;
+    f.z = path.z;
+    f.vz = path.vz;
     const aimedPass = f.kind === 'pass' || f.kind === 'cross';
-    const reachesTarget = aimedPass && f.destination && f.z === 0 &&
-        !f.landedAt && d(prev, f.destination) <= d(prev, b) + .001;
-    // Não comprimir o último segmento do voo até o alvo. A bola pode
-    // cruzar a cabeça do atacante e tocar o chão no mesmo passo de 250 ms.
-    if (reachesTarget && f.destination && !flyingCross) {
-        b.x = f.destination.x;
-        b.y = f.destination.y;
-    }
+    const highKick = !!f.goalKick && f.goalKick!=='curto';
+    const contestAir = highKick || f.kind==='cross';
+    // Verificar jogadores e linhas no segmento inteiro, inclusive além do alvo.
     const end = { x: b.x, y: b.y };
     let boundaryT = 1;
     let boundary: 'goal' | 'touch' | null = null;
@@ -2245,36 +2679,54 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         }
     }
     const limited = { x: prev.x + (end.x - prev.x) * boundaryT, y: prev.y + (end.y - prev.y) * boundaryT };
-    if(z.referee&&f.kind!=='loose'&&f.z<.8&&segmentDistance(z.referee,prev,limited).dist<.8&&z.time-(z.lastRefContact??-100)>4){z.lastRefContact=z.time;const refRoll=rng()*100;recordAudit(s,z,f.side,'restart','Bola perto do árbitro',prev,{actorId:f.from,trace:probabilityTrace(1,[]),outcome:refRoll<1?'bola ao chão':'segue o jogo',rule:'Árbitro no corredor da bola.'},refRoll);if(refRoll<1){event(s,'buildup',f.side,undefined,'A bola tocou no árbitro — bola ao chão!',prev);restart(s,z,'drop_ball',f.side,prev);return;}}
-    const contacts = all.filter(q => !recovering(q.a,z.time) && !(q.p.id === f.from && f.age < .75)).map(q => {
-        let {dist,t} = segmentDistance(q.a, prev, limited);
-        const reach = q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(q,'impulsao') * .035;
-        // Na descida a bola pode entrar no alcance ainda dentro deste mesmo passo.
-        const dt=STEP*boundaryT;
-        const endZ = flyingCross?Math.max(0,oldZ+oldVz*dt-4.9*dt*dt):oldZ+(f.z-oldZ)*boundaryT;
-        if ((f.kind === 'cross'||f.thrown) && oldZ > reach && endZ < reach) {
-            const enter=flyingCross?(oldVz+Math.sqrt(oldVz**2+19.6*(oldZ-reach)))/(9.8*dt):(oldZ-reach)/(oldZ-endZ);
-            t = Math.max(t,enter);
-            dist = Math.hypot(q.a.x-prev.x-(limited.x-prev.x)*t, q.a.y-prev.y-(limited.y-prev.y)*t);
+    const atFraction = (t:number) => t>=1 || !path.distance ? path : travelBall(incoming,surface,STEP,path.distance*t);
+    const atLine = atFraction(boundaryT);
+    if (z.referee && f.kind!=='loose' && z.time-(z.lastRefContact??-100)>4) {
+        const near = segmentDistance(z.referee,prev,limited);
+        if (near.dist<.8 && atFraction(near.t*boundaryT).z<.8) {
+            z.lastRefContact=z.time;
+            const refRoll=rng()*100;
+            recordAudit(s,z,f.side,'restart','Bola perto do árbitro',prev,{actorId:f.from,trace:probabilityTrace(1,[]),outcome:refRoll<1?'bola ao chão':'segue o jogo',rule:'Árbitro no corredor da bola.'},refRoll);
+            if(refRoll<1){event(s,'buildup',f.side,undefined,'A bola tocou no árbitro — bola ao chão!',prev);restart(s,z,'drop_ball',f.side,prev);return;}
         }
-        const height = flyingCross?Math.max(0,oldZ+oldVz*dt*t-4.9*(dt*t)**2):oldZ+(endZ-oldZ)*t;
+    }
+    const contacts = all.filter(q => !recovering(q.a,z.time) && !(q.p.id === f.from && f.age < (f.aerialTouch?.kind==='body'?.5:.75))).map(q => {
+        let {dist,t} = segmentDistance(q.a, prev, limited);
+        if (dist>2.5) return;
+        const reach = q.slot.macroHint === 'GOL' ? 2.35 : 1.5 + attr(q,'impulsao') * .035;
+        // O jogador pode alcançar a bola na descida, antes de ela quicar.
+        let motion = atFraction(t*boundaryT);
+        if (motion.z > reach && atLine.z <= reach && oldZ > reach) {
+            const enter = descendingTime(oldZ,incoming.vz,reach);
+            motion = travelBall(incoming, surface, enter);
+            t = path.distance ? motion.distance/(path.distance*boundaryT) : 0;
+            dist = Math.hypot(q.a.x-prev.x-motion.dx, q.a.y-prev.y-motion.dy);
+        }
+        const height = motion.z;
+        const member=z.control?.phase==='released' && z.control.taker===f.from && f.kind==='shot' && z.control.wall.find(w=>w.id===q.a.id);
+        if(member){
+            const age=z.time-STEP-z.control!.since+motion.time;
+            if(!wallContact(member,age,height,dist))return;
+            return {q,t,dist,height,radius:.47,reach,motion,wall:true};
+        }
         // A named receiver still has to reach the ball within this step.
         const reachPass=1.18+Math.min(.65,d(q.a,q.previous)*.48)+attr(q,'primeiroToque')*.019;
         const trackingBack=q.a.side!==f.side&&q.slot.macroHint!=='GOL'&&aimedPass&&insideOwnBox(q.a,q.a.side);
-        const highBall=f.kind==='cross' && height>.7 && q.slot.macroHint!=='GOL';
+        if(f.aerialTouch && height>.55 && !(q.slot.macroHint==='GOL' && insideOwnBox(q.a,q.a.side)))return;
+        const highBall=contestAir && height>.7 && q.slot.macroHint!=='GOL';
         const radius = highBall?aerialReach(attr(q,'impulsao'),attr(q,'cabeceio'),Math.hypot(q.a.vx,q.a.vy),height):
             q.p.id === f.target ? (f.precise ? reachPass : Math.min(reachPass,1.38))
             : q.slot.macroHint === 'GOL' ? 1.55 : trackingBack?Math.min(1.30,.956+attr(q,'antecipacao')*.019):f.kind==='pass' && f.precise ? .7 : .95;
-        return {q,t,dist,height,radius,reach,reachable:dist < radius && height <= reach + 1e-6};
-    }).filter(v=>v.reachable).sort((a,b)=>a.t-b.t || a.dist-b.dist);
+        if (dist < radius && height <= reach + 1e-6) return {q,t,dist,height,radius,reach,motion};
+    }).filter(v=>v!==undefined).sort((a,b)=>a.t-b.t || a.dist-b.dist);
     // A disputa só pode trocar a prioridade entre atletas que alcançam a
     // mesma bola no mesmo instante. A bola continua a obedecer ao trajeto.
-    if(f.kind==='cross'&&contacts.length>1&&contacts[0].height>.7){
+    if(contestAir&&contacts.length>1&&contacts[0].height>.7){
         const first=contacts[0];
         let best=0,advantage=-Infinity;
         for(let i=0;i<contacts.length;i++){
             const v=contacts[i],q=v.q;
-            if((v.t-first.t)*STEP*boundaryT>.07||v.height<.7||d(q.a,first.q.a)>2.2)continue;
+            if(v.motion.time-first.motion.time>.07||v.height<.7||d(q.a,first.q.a)>2.2)continue;
             const keeper=q.slot.macroHint==='GOL'&&insideOwnBox(q.a,q.a.side);
             const value=aerialPriority(v.height,v.reach,v.dist,Math.hypot(q.a.vx,q.a.vy),
                 attr(q,keeper?'alcance':'cabeceio'),attr(q,'antecipacao'),keeper)-(v.t-first.t)*.85;
@@ -2283,24 +2735,31 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         if(best>0)contacts.unshift(...contacts.splice(best,1));
     }
     for (const contact of contacts) {
-        const q = contact.q;
+        const {q,motion} = contact;
+        const speed = motion.speed;
         if (f.kind === 'shot') {
             if (q.slot.macroHint === 'GOL')
                 continue;
             if (q.a.side === f.side)
                 continue;
-            const probability = c(25 + attr(q,'antecipacao') * 2, 30, 78), roll = rollD100(rng);
-            const blockTrace=probabilityTrace(25,[{label:'Antecipação base',deltaPct:q.p.attributes.antecipacao*2},...attrMods(q,'antecipacao',2,'Antecipação')],30,78);
-            log(s,z,q.a.side,'duel',`${short(q.p)} ${roll<=probability?'bloqueia':'tenta bloquear'} o chute`,probability,roll,q.p.id,[f.from],prev,limited,{}, {trace:blockTrace,kind:'duel',targetId:f.from,outcome:roll<=probability?'bloqueado':'não bloqueado'});
-            if (roll > probability) continue;
+            if(contact.wall){
+                recordAudit(s,z,q.a.side,'duel','A bola atingiu a barreira',q.a,{actorId:q.a.id,targetId:f.from,
+                    outcome:'bloqueado',rule:'Contato pela altura do salto e trajetória da bola.'});
+            }else{
+                const probability = c(25 + attr(q,'antecipacao') * 2, 30, 78), roll = rollD100(rng);
+                const blockTrace=probabilityTrace(25,[{label:'Antecipação base',deltaPct:q.p.attributes.antecipacao*2},...attrMods(q,'antecipacao',2,'Antecipação')],30,78);
+                log(s,z,q.a.side,'duel',`${short(q.p)} ${roll<=probability?'bloqueia':'tenta bloquear'} o chute`,probability,roll,q.p.id,[f.from],prev,limited,{}, {trace:blockTrace,kind:'duel',targetId:f.from,outcome:roll<=probability?'bloqueado':'não bloqueado'});
+                if (roll > probability) continue;
+            }
             const spot={x:prev.x+(limited.x-prev.x)*contact.t,y:prev.y+(limited.y-prev.y)*contact.t};
-            if(extendedArm(contact.height,contact.dist,q.a.vy,spot.y-q.a.y)){
+            chances.block(finishing(z),f.side);
+            if(!contact.wall && extendedArm(contact.height,contact.dist,q.a.vy,spot.y-q.a.y)){
                 const pen=inPenaltyArea(spot,q.a.side);
                 const detail='Toque de braço aberto de '+short(q.p)+(pen?' na área':' fora da área');
                 stats(s,q.a.side).fouls++;
                 contactReport(z).arm++;
                 rate(s,q,pen?'penalty':'foul');
-                z.telemetry.shots.push({...norm(f.origin),finishType:f.finishType,side:f.side,xg:f.xg??0,goal:false,outcome:'block'});
+                z.telemetry.shots.push({...fieldPercent(f.origin,pitchPeriod(s)),finishType:f.finishType,side:f.side,xg:f.xg??0,goal:false,outcome:'block'});
                 event(s,'buildup',q.a.side,q.p,detail,spot);
                 if(pen&&s.rules?.videoReview!==false){
                     counts(z).reviews++;
@@ -2316,16 +2775,17 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             cornerTouch(s,q.a.side);
             z.secondTouchBan=undefined;
             // Guardar o rumo anterior ao bloqueio enquanto a bola continuar solta.
-            const before=goalProjection(prev,{vx:(end.x-prev.x)/STEP,vy:(end.y-prev.y)/STEP,
-                vz:oldZ>0||f.z>0?f.vz+9.8*STEP:0,z:oldZ},f.side);
+            const before=goalProjection(prev,incoming,f.side);
             f.redirected={side:f.side,shooter:f.from,onTarget:!!before&&goalContact(before.y,before.height)==='inside',
                 assist:z.lastPass?.to===f.from&&z.lastPass.side===f.side&&z.time-z.lastPass.time<10?z.lastPass.from:undefined};
             f.lastContact='block';
             f.fromRestart=undefined;
-            z.telemetry.shots.push({ ...norm(f.origin), finishType:f.finishType, side: f.side, xg: f.xg ?? 0, goal: false,outcome:'block' });
+            z.telemetry.shots.push({ ...fieldPercent(f.origin,pitchPeriod(s)), finishType:f.finishType, side: f.side, xg: f.xg ?? 0, goal: false,outcome:'block' });
             rate(s, q, 'block');
             recordAudit(s,z,f.side,'shot','Finalização bloqueada',limited,{actorId:f.from,targetId:q.p.id,outcome:'bloqueado'});
-            const deflection=blockContact(prev,limited,q.a,{x:f.vx,y:f.vy},contact.radius);
+            const hit=blockContact(prev,limited,q.a,{x:incoming.vx,y:incoming.vy},contact.radius);
+            const impact=atFraction(path.distance?d(prev,hit)/path.distance:0);
+            const deflection=blockContact(prev,limited,q.a,{x:impact.vx,y:impact.vy},contact.radius);
             b.x=deflection.x;
             b.y=deflection.y;
             f.destination = undefined;
@@ -2339,8 +2799,8 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             f.vx=deflection.vx;
             f.vy=deflection.vy;
             // O corte mantém a altura do contato e absorve parte da velocidade vertical.
-            f.z = Math.max(0,oldZ+(f.z-oldZ)*contact.t*boundaryT);
-            f.vz *= .45;
+            f.z = impact.z;
+            f.vz = impact.vz*.45;
             z.lastPass = null;
             s.phaseLabel = 'Chute bloqueado';
             return;
@@ -2353,8 +2813,8 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         // Uma defesa após desvio de companheiro não é recuo deliberado.
         if(f.redirected && own && q.slot.macroHint==='GOL' && insideOwnBox(q.a,q.a.side)){
             const hit=keeperContact(prev,limited,q.previous,q.a);
-            if(!hit || oldZ+(f.z-oldZ)*hit.t*boundaryT>2.1)continue;
-            const projection=goalProjection(prev,{...f,z:oldZ},f.redirected.side);
+            if(!hit || atFraction(hit.t*boundaryT).z>2.1)continue;
+            const projection=goalProjection(prev,incoming,f.redirected.side);
             const shot=z.telemetry.shots.at(-1);
             if(f.redirected.onTarget && projection && goalContact(projection.y,projection.height)==='inside'
                 && shot?.outcome==='block' && shot.side===f.redirected.side){
@@ -2378,7 +2838,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         if(!own&&f.kind==='cross'&&!f.fromRestart&&f.age<=.5&&q.slot.macroHint!=='GOL'){
             const at={x:prev.x+(limited.x-prev.x)*contact.t,y:prev.y+(limited.y-prev.y)*contact.t};
             const sign=dir(q.a.side);
-            const deflection=d(f.origin,at)<=4.2&&crossBlock(speed,f.vx*sign,f.vy,q.a.vx*sign,at.y-34,contact.height,contact.dist);
+            const deflection=d(f.origin,at)<=4.2&&crossBlock(speed,motion.vx*sign,motion.vy,q.a.vx*sign,at.y-34,contact.height,contact.dist);
             if(deflection){
                 z.secondTouchBan=undefined;
                 cornerTouch(s,q.a.side);
@@ -2401,10 +2861,10 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         }
         // Quando os dois saltam ao mesmo tempo é uma disputa. Um cruzamento
         // livre continua com a probabilidade normal de recepção.
-        const rival=f.kind==='cross'&&contact.height>.7?contacts.find(v=>v.q.a.side!==q.a.side
-            && Math.abs(v.t-contact.t)*STEP<=.08 && d(v.q.a,q.a)<2.1)?.q:undefined;
+        const rival=contestAir&&contact.height>.7?contacts.find(v=>v.q.a.side!==q.a.side
+            && Math.abs(v.motion.time-contact.motion.time)<=.08 && d(v.q.a,q.a)<2.1)?.q:undefined;
         const jump=(v:Context)=>attr(v,'impulsao')+attr(v,'cabeceio')+attr(v,'forca')*.5;
-        const claim=!own&&f.kind==='cross'&&q.slot.macroHint==='GOL'&&insideOwnBox(q.a,q.a.side);
+        const claim=!own&&contestAir&&q.slot.macroHint==='GOL'&&insideOwnBox(q.a,q.a.side);
         const base=claim?72:rival?66:own ? (f.precise && q.p.id===f.target ? (safePass?111:f.simple?105:101) : 94)
             : (safePass?23:f.kind==='pass'&&f.precise?31:45);
         const receptionBonus=own && aimedPass && !f.throwIn && f.target===q.p.id ? 2*linkBonus(s,f.side,f.from,q.p.id) : 0;
@@ -2412,7 +2872,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             ? s.relationships?.[[f.from,q.p.id].sort().join('|')]??0:0;
         const receptionTrace = probabilityTrace(base, [
             ...(claim?[{label:'Saída pelo alto do goleiro',deltaPct:(attr(q,'alcance')-12)*1.4+(attr(q,'concentracao')-12)-contact.dist*6}]:[]),
-            ...(rival&&q.slot.macroHint!=='GOL'?[{label:'Salto disputado no cruzamento',
+            ...(rival&&q.slot.macroHint!=='GOL'?[{label:highKick?'Disputa no tiro de meta':'Salto disputado no cruzamento',
               deltaPct:c((jump(q)-jump(rival))*.75,-12,12)}]:[]),
             ...(relationship?[{label:'Comunicação da dupla em passe veloz',deltaPct:relationship*.24}]:[]),
             ...linkModifier(receptionBonus),
@@ -2420,7 +2880,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             {label:'Cobertura em transição',deltaPct:!own && z.time-z.lastChange<=5?MATCH_PREP_DRILLS[(q.a.side==='home'?s.matchPrep?.homeDrill:s.matchPrep?.awayDrill)??'nenhum'].defenseBonusPct:0},
             {label:'Controle / marcação base',deltaPct:((own ? (q.p.attributes.primeiroToque ?? q.p.attributes.drible) : q.p.attributes.marcacao)-12)*.65}, ...attrMods(q,own?'primeiroToque':'marcacao',.65,'Primeiro toque / marcação'),
             {label:'Passe / desarme base',deltaPct:(q.p.attributes[own?'passe':'desarme']-12)*.45}, ...attrMods(q,own?'passe':'desarme',.45,'Passe / desarme'),
-            {label:'Velocidade da bola',deltaPct:-speed*(f.simple && f.precise ? .12 : .32) - (own ? Math.max(0,speed-20)*(2.65-attr(q,'primeiroToque')*.07) : 0)}, {label:'Bola aérea',deltaPct:f.z>0?-8:0},
+            {label:'Velocidade da bola',deltaPct:-speed*(f.simple && f.precise ? .12 : .32) - (own ? Math.max(0,speed-20)*(2.65-attr(q,'primeiroToque')*.07) : 0)}, {label:'Bola aérea',deltaPct:contact.height>.1?-8:0},
         ], own?30:18, 99);
         const prob = receptionTrace.finalPct;
         const roll = rollD100(rng);
@@ -2437,7 +2897,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             contactsLog(z).hurried++;
             const at={x:prev.x+(limited.x-prev.x)*contact.t,y:prev.y+(limited.y-prev.y)*contact.t};
             const outward=at.y<34?-1:1;
-            const forward=f.vx*dir(q.a.side);
+            const forward=motion.vx*dir(q.a.side);
             // A defender tracking back can only steer a fast pass away from the goalmouth.
             const retreat=q.a.vx*dir(q.a.side);
             const depth=Math.abs(at.x-(q.a.side==='home'?0:105));
@@ -2471,7 +2931,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             // A missed interception normally leaves the ball untouched. A
             // glancing contact near the line changes direction and last touch.
             if (!own && aimedPass && roll-prob<=10 && contact.dist<.9 &&
-                oldZ+(f.z-oldZ)*contact.t<.6 && Math.abs(q.a.y-34)>16 && q.slot.macroHint!=='GOL') {
+                contact.height<.6 && Math.abs(q.a.y-34)>16 && q.slot.macroHint!=='GOL') {
                 z.secondTouchBan=undefined;
                 cornerTouch(s,q.a.side);
                 b.x=prev.x+(limited.x-prev.x)*contact.t;
@@ -2479,14 +2939,15 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 const at={x:b.x,y:b.y};
                 q.a.intervention={kind:'standing',result:'loose',at,time:z.time};
                 b.flight={kind:'loose',side:q.a.side,from:q.p.id,target:null,origin:at,beyondAtKick:f.beyondAtKick,
-                    lastContact:f.kind==='cross'?'cross':'clearance',vx:f.vx*.36,vy:(b.y<34?-1:1)*speed*.78,vz:1.2,z:0,age:0,offside:false};
+                    lastContact:f.kind==='cross'?'cross':'clearance',vx:motion.vx*.36,vy:(b.y<34?-1:1)*speed*.78,vz:1.2,z:contact.height,age:0,offside:false};
                 z.lastPass=null;
                 s.phaseLabel=short(q.p)+' desvia a bola';
                 recordAudit(s,z,q.a.side,'interception',s.phaseLabel,at,{actorId:q.p.id,trace:receptionTrace,outcome:'desvio'},roll);
                 return;
             }
             recordAudit(s,z,q.a.side,own?'pass':'interception',short(q.p)+(own?': recepção':': interceptação'),prev,{actorId:q.p.id,targetId:f.from,trace:receptionTrace,outcome:'falhou'},roll);
-            if (own && q.p.id === f.target) {
+            // Fora do alcance do pé, a tentativa frustrada não desvia a bola.
+            if (own && q.p.id === f.target && contact.dist <= 1.05 + Math.min(.32,d(q.a,q.previous)*.24)) {
                 if(secondTouch(s,z,q,all))return;
                 z.secondTouchBan=undefined;
                 const passer = all.find(v => v.p.id === f.from);
@@ -2494,13 +2955,13 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 else if (!f.throwIn && passer) rate(s,passer,'badPass');
                 b.x = prev.x + (limited.x - prev.x) * contact.t;
                 b.y = prev.y + (limited.y - prev.y) * contact.t;
-                f.kind = 'loose';
-                f.side = q.a.side;
-                f.from = q.p.id;
-                f.target = null;
-                f.destination = undefined;
-                f.vx *= .45;
-                f.vy *= Math.abs(b.y-34)>20 ? .8 : .45;
+                const offset = ((b.y-q.a.y)*motion.vx-(b.x-q.a.x)*motion.vy)/speed;
+                b.flight = {kind:'loose', side:q.a.side, from:q.p.id, target:null, origin:{x:b.x,y:b.y},
+                    age:0, offside:false, beyondAtKick:f.beyondAtKick,
+                    aerialTouch:highKick && contact.height>.55
+                        ? {id:q.p.id,kind:contact.height>=1.38?'header':'body',rival:rival?.p.id} : undefined,
+                    ...missedControl(motion,q.a,attr(q,'primeiroToque'),offset)};
+                z.lastPass = null;
                 s.phaseLabel = 'Domínio escapou · bola solta';
                 return;
             }
@@ -2511,6 +2972,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
         if (own && (f.kind === 'pass' || f.kind === 'cross')) {
             // A throw-in may assist a goal, but is recorded separately from foot passes.
             if (!f.throwIn) {
+                sequences.complete(possessions(z),f.side);
                 stats(s, f.side).passesCompleted++;
                 actions(z, f.from).completed++;
                 if (f.simple) z.telemetry[f.side].shortOpenCompleted++;
@@ -2546,12 +3008,17 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             }
             z.lastPass = null;
         }
+        if (highKick && contact.height>.55 && !claim) {
+            const point={x:prev.x+motion.dx,y:prev.y+motion.dy};
+            goalKickTouch(s,z,q,all,point,contact.height,speed,rival);
+            return;
+        }
         gain(s, z, q);
+        b.x = prev.x + motion.dx;
+        b.y = prev.y + motion.dy;
         if (!own) {
-            b.x = prev.x+(limited.x-prev.x)*contact.t;
-            b.y = prev.y+(limited.y-prev.y)*contact.t;
             if(q.slot.macroHint==='GOL' && insideOwnBox(b,q.a.side)) b.inHands=true;
-            if (b.inHands || oldZ + (f.z-oldZ)*contact.t < .6)
+            if (b.inHands || contact.height < .6)
                 q.a.intervention = {kind:q.slot.macroHint==='GOL'?'smother':'standing',result:'control',time:z.time,at:{x:b.x,y:b.y}};
         }
         const aerial=own && f.kind==='cross' && (z.lastPass?.aerialHeight??0)>=.4;
@@ -2569,8 +3036,8 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                 return;
             }
         }
-        if(q.slot.macroHint!=='GOL' && insideArea(b,other(q.a.side)) && !recovering(q.a,z.time) &&
-           (aerial || (own||f.rebound) && canFinish(q,b,all) &&
+        if(q.slot.macroHint!=='GOL' && !recovering(q.a,z.time) &&
+           (aerial && insideArea(b,other(q.a.side)) || (own||f.rebound) && canFinish(q,b,all) &&
             !all.some(o=>o.a.side!==q.a.side&&o.slot.macroHint==='GOL'&&d(o.a,b)<=.92))){
             q.a.intervention=undefined;
             decide(s,z,q,all,rng);
@@ -2580,9 +3047,9 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
     if (boundary) {
         b.x = limited.x;
         b.y = limited.y;
+        const {z:height,speed} = atLine;
+        f.vx=atLine.vx; f.vy=atLine.vy; f.z=height; f.vz=atLine.vz;
         if (boundary === 'goal' && f.kind === 'shot') {
-            const dt=STEP*boundaryT;
-            const height=f.vz===0&&f.z===0?0:Math.max(0,oldZ+(f.vz+9.8*STEP)*dt-4.9*dt*dt);
             shotEnd(s, z, f, all, rng, prev, limited, height);
             return;
         }
@@ -2591,7 +3058,6 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             return;
         }
         const defending: Side = limited.x < 52.5 ? 'home' : 'away';
-        const height=oldZ+(f.z-oldZ)*boundaryT;
         const redirect=f.redirected?.side===other(defending)&&f.redirected.onTarget?f.redirected:undefined;
         const ownGoal=f.side===defending&&!redirect;
         const allowed=ownGoal?!f.fromRestart&&!f.throwIn:!f.throwIn&&!f.thrown&&f.fromRestart!=='indirect';
@@ -2643,26 +3109,14 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
             restart(s, z, 'goal_kick', defending, { x: defending === 'home' ? 5.5 : 99.5, y: 34 });
         return;
     }
-    // A receiver can take the last step toward a ball arriving in space. Rivals contest the same point.
-    if (aimedPass && f.z === 0 && !f.landedAt && (reachesTarget || speed < .5)) {
-        if(flyingCross){
-            // Sem contato, a bola conserva a velocidade horizontal ao quicar.
-            f.destination=undefined;
-            f.vx*=.72; f.vy*=.72;
-            return;
-        }
-        if(!f.precise && speed>1 && !f.throwIn){
-            f.destination=undefined;
-            f.vx*=.72; f.vy*=.72;
-            return;
-        }
-        f.landedAt = f.age;
-        f.vx = f.vy = 0;
-        f.destination = { x: b.x, y: b.y };
-        return;
+    // A mira orienta a corrida do receptor. Ultrapassá-la não é um impacto.
+    if (f.destination && (f.destination.x-b.x)*incoming.vx+(f.destination.y-b.y)*incoming.vy<=0) {
+        f.destination=undefined;
     }
-    if (f.z === 0 && (aimedPass ? f.landedAt !== undefined && f.age - f.landedAt >= (f.precise ? .75 : .35) : Math.hypot(f.vx, f.vy) < .5)) {
-        if (f.kind === 'shot') z.telemetry.shots.push({ ...norm(f.origin), finishType:f.finishType, side: f.side, xg: f.xg ?? 0, goal: false });
+    if (highKick && oldZ>0 && f.vz>=0 && incoming.vz<0)
+        s.phaseLabel='Tiro de meta · bola solta';
+    if (path.speed===0 && f.z===0 && f.vz===0) {
+        if (f.kind === 'shot') z.telemetry.shots.push({ ...fieldPercent(f.origin,pitchPeriod(s)), finishType:f.finishType, side: f.side, xg: f.xg ?? 0, goal: false });
         if (f.kind === 'pass' || f.kind === 'cross') {
             const passer = all.find(v => v.p.id === f.from);
             if (passer) rate(s, passer, 'badPass');
@@ -2677,13 +3131,13 @@ function recovering(a:Agent, time:number) {
     return (a.recoverUntil??0)>time || (a.intervention?.kind==='slide' && time-a.intervention.time < .75);
 }
 
-function stopBreakaway(s:LiveMatchState,z:SpatialState,q:Context,all:Context[],from:V) {
+function keeperMeet(z:SpatialState,q:Context,all:Context[],from:V) {
     const b=z.ball, side=other(q.a.side);
-    if (!inPenaltyArea(b,side)) return false;
+    if (!inPenaltyArea(b,side)) return;
     const g=all.find(o=>o.a.side===side && o.slot.macroHint==='GOL');
-    if (!g) return false;
+    if (!g) return;
     const hit=keeperContact(from,b,g.previous,g.a);
-    if (!hit || !inPenaltyArea(hit.ball,side)) return false;
+    if (!hit || !inPenaltyArea(hit.ball,side)) return;
     // A runner can release before a closing keeper, but never after contact.
     const gap = d(from,g.previous);
     if(gap>.92 && canFinish(q,from,all) && !recovering(q.a,z.time)) {
@@ -2692,7 +3146,7 @@ function stopBreakaway(s:LiveMatchState,z:SpatialState,q:Context,all:Context[],f
         if(arrives>release){
             b.x=from.x; b.y=from.y;
             q.a.x=q.previous.x; q.a.y=q.previous.y;
-            return false;
+            return;
         }
     }
     const at=hit.ball;
@@ -2700,13 +3154,16 @@ function stopBreakaway(s:LiveMatchState,z:SpatialState,q:Context,all:Context[],f
     q.a.y=q.previous.y+(q.a.y-q.previous.y)*hit.t;
     g.a.x=hit.keeper.x; g.a.y=hit.keeper.y;
     g.a.intervention={kind:'smother',result:'control',at,time:z.time};
+    return {g,at,side};
+}
+function stopBreakaway(s:LiveMatchState,z:SpatialState,q:Context,meeting:NonNullable<ReturnType<typeof keeperMeet>>){
+    const {g,at,side}=meeting,b=z.ball;
     gain(s,z,g);
     b.inHands=true;
     b.x=at.x; b.y=at.y;
     z.lastPass=null;
     s.phaseLabel=short(g.p)+' abafa a bola';
     recordAudit(s,z,side,'save',s.phaseLabel,at,{actorId:g.p.id,targetId:q.p.id,outcome:'saída nos pés'});
-    return true;
 }
 
 function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rng: () => number) {
@@ -2973,7 +3430,22 @@ function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rn
     if(!penaltyArea)z.hold = 0;
     return false;
 }
-function publish(s: LiveMatchState, z: SpatialState, all: Context[]) { const b = z.ball, owner = teamOwner(z, all), p = all.find(q => q.p.id === b.carrier); const at = norm(b); s.ballX = c(at.x, 0, 100); s.ballY = c(at.y, 0, 100); s.ballOwnerTeamId = sideId(s, owner); s.ballCarrierId = b.carrier; s.ballCarrierName = p ? short(p.p) : ''; const prog = local(b, owner).x; s.attackStage = prog < 35 ? 0 : prog < 62 ? 1 : prog < 80 ? 2 : 3; s.dots = all.map(q => ({ intervention:snapshotIntervention(q.a,z.time), yellow: z.yellow[q.p.id]??0, playerId: q.p.id, slotIndex: q.slot.slotIndex, shirtNumber: q.p.shirtNumber ?? 0, shortName: short(q.p), roleShort: ROLES[q.slot.roleId].shortName, team: q.a.side, ...norm(q.a), hasBall: q.p.id === b.carrier, stamina: Math.round(q.stam) })); }
+function publish(s:LiveMatchState,z:SpatialState,all:Context[]) {
+    const b=z.ball,owner=teamOwner(z,all),p=all.find(q=>q.p.id===b.carrier);
+    const period=pitchPeriod(s),at=fieldPercent(b,period);
+    s.ballX=c(at.x,0,100); s.ballY=c(at.y,0,100);
+    s.ballOwnerTeamId=sideId(s,owner);
+    s.ballCarrierId=b.carrier;
+    s.ballCarrierName=p?short(p.p):'';
+    const prog=local(b,owner).x;
+    s.attackStage=prog<35 ? 0 : prog<62 ? 1 : prog<80 ? 2 : 3;
+    s.dots=all.map(q=>({
+        intervention:snapshotIntervention(q.a,z.time,period), yellow:z.yellow[q.p.id]??0,
+        playerId:q.p.id,slotIndex:q.slot.slotIndex,shirtNumber:q.p.shirtNumber??0,
+        shortName:short(q.p),roleShort:ROLES[q.slot.roleId].shortName,team:q.a.side,
+        ...fieldPercent(q.a,period),hasBall:q.p.id===b.carrier,stamina:Math.round(q.stam)
+    }));
+}
 function ballAction(b: Ball): MatchMicroStep['ballAction'] {
     if (b.inHands && b.carrier) return { kind: 'hold', playerId: b.carrier };
     const f = b.flight;
@@ -2986,11 +3458,63 @@ function ballAction(b: Ball): MatchMicroStep['ballAction'] {
 }
 import {applyChanges,replaceDismissedKeeper} from './substitutions';
 import {matchSignal} from './matchAudio';
-export function spatialFrame(s: LiveMatchState, z: SpatialState): MatchMicroStep { const b=z.ball; return { clockAtFrame:s.clock?{...s.clock}:undefined,minuteAtFrame:s.minute,scoreResponses:s.scoreResponses,autoChanges:s.autoChanges,changesDue:s.changesDue?.slice(),timedOrder:s.timedOrder?{...s.timedOrder}:undefined,bench:s.bench?{...s.bench}:undefined,ballAction:ballAction(z.ball), impact:z.impact, keeperHands:z.ball.inHands?z.ball.carrier??undefined:undefined, strike:b.flight?.kind==='shot' && b.flight.age===0 ? {id:b.flight.from,dx:b.flight.vx,dz:b.flight.vy,foot:b.flight.foot}:undefined, individualMetrics: Object.fromEntries(Object.entries(z.telemetry.players).map(([id, actions]) => [id, {...actions}])), tacticalMetrics: { home: { ...z.telemetry.home }, away: { ...z.telemetry.away } }, homeTactic: s.homeTactic, awayTactic: s.awayTactic, liveDisplayedRatings: s.liveDisplayedRatings, referee:z.referee?norm(z.referee):undefined, ballFromX: s.ballFromX, ballFromY: s.ballFromY, ballX: z.visualAt ? (z.impact?.kind==='rebound'||z.impact?.kind==='catch'?norm(z.visualAt).x:c(norm(z.visualAt).x, 0, 100)) : s.ballX, ballY: z.visualAt ? c(norm(z.visualAt).y, 0, 100) : s.ballY, ballCarrierId: z.visualAt ? null : s.ballCarrierId, ballCarrierName: s.ballCarrierName, passTrailKind: s.passTrailKind, phaseLabel: s.phaseLabel, dots: s.dots, throwMotion:z.throwMotion, ballHeight:z.impact?z.impact.height:z.throwMotion ? throwHeight(z.throwMotion.phase) : z.ball.flight?.z ?? 0, ballFlight: !!z.ball.flight, ballRestart: !!z.ball.restart, homeGoals: s.homeGoals, awayGoals: s.awayGoals, banner: s.activeBanner, activeDuel: s.activeDuel, duelSummary: { ...s.duelSummary }, homeStats: { ...s.homeStats }, awayStats: { ...s.awayStats }, eventCount: s.events.length, logSeq: z.seq, ownerTeamId: s.ballOwnerTeamId, attackStage: s.attackStage, isHighlight: z.ball.flight?.kind === 'shot' || !!z.visualAt }; }
+export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
+    const b=z.ball, f=b.flight;
+    // Também pode ser chamado para uma partida já pausada no estádio.
+    const turn:Period=(z.pitchPeriod??1)===pitchPeriod(s)?1:2;
+    const sign=attackDirection('home',turn);
+    const visual=z.visualAt && fieldPercent(z.visualAt,turn);
+    const extended=z.impact?.kind==='rebound'||z.impact?.kind==='catch';
+    const ballMotion=f?{vx:sign*f.vx,vy:sign*f.vy,vz:f.vz,z:f.z,...ballSurface(s)}:undefined;
+    const kick=f?.age===0 ? {id:f.from,dx:sign*f.vx,dz:sign*f.vy,foot:f.foot} : undefined;
+    return {
+        restartKind:b.restart??undefined,restartSide:b.restart?b.restartSide:undefined,
+        officiating:z.advantage?{phase:'advantage',kind:'free_kick',side:z.advantage.side,spot:fieldPoint(z.advantage.at,turn),
+            age:z.time-z.advantage.start,wall:[],controlled:false,message:'Vantagem · siga o jogo'}:
+            z.control?fieldSignal(z.control,z.time,turn):undefined,
+        goalKick:f?.goalKick && kick ? {...kick,foot:f.foot??1,type:f.goalKick}:undefined,
+        aerialTouch:f?.age===0?f.aerialTouch:undefined, ballMotion,
+        clockAtFrame:s.clock?{...s.clock,period:pitchPeriod(s)}:undefined, minuteAtFrame:s.minute,
+        scoreResponses:s.scoreResponses, autoChanges:s.autoChanges, changesDue:s.changesDue?.slice(),
+        timedOrder:s.timedOrder?{...s.timedOrder}:undefined, bench:s.bench?{...s.bench}:undefined,
+        ballAction:ballAction(b), impact:z.impact, keeperHands:b.inHands?b.carrier??undefined:undefined,
+        strike:f?.kind==='shot'?kick:undefined,
+        individualMetrics:Object.fromEntries(Object.entries(z.telemetry.players).map(([id,actions])=>[id,{...actions}])),
+        tacticalMetrics:{home:{...z.telemetry.home},away:{...z.telemetry.away}},
+        finishing:z.telemetry.finishing?.counts,
+        possessions:z.telemetry.possessions?.counts,
+        homeTactic:s.homeTactic,awayTactic:s.awayTactic,liveDisplayedRatings:s.liveDisplayedRatings,
+        referee:z.referee?fieldPercent(z.referee,turn):undefined,
+        ballFromX:s.ballFromX,ballFromY:s.ballFromY,
+        ballX:visual?(extended?visual.x:c(visual.x,0,100)):s.ballX, ballY:visual?c(visual.y,0,100):s.ballY,
+        ballCarrierId:visual?null:s.ballCarrierId, ballCarrierName:s.ballCarrierName,
+        passTrailKind:s.passTrailKind,phaseLabel:s.phaseLabel,dots:s.dots,
+        throwMotion:z.throwMotion?{...z.throwMotion,inward:sign*z.throwMotion.inward}:undefined,
+        ballHeight:z.impact?z.impact.height:z.throwMotion?throwHeight(z.throwMotion.phase):f?.z??0,
+        ballFlight:!!f,ballRestart:!!b.restart,homeGoals:s.homeGoals,awayGoals:s.awayGoals,
+        banner:s.activeBanner,activeDuel:s.activeDuel,duelSummary:{...s.duelSummary},
+        homeStats:{...s.homeStats},awayStats:{...s.awayStats},eventCount:s.events.length,
+        logSeq:z.seq,ownerTeamId:s.ballOwnerTeamId,attackStage:s.attackStage,
+        isHighlight:f?.kind==='shot'||!!visual
+    };
+}
 export type LiveEdit = { frame: number; apply: (state: LiveMatchState) => LiveMatchState };
 
+function withTacticalCoordinates(s:LiveMatchState, run:(z:SpatialState)=>void) {
+    const z=s.spatial??=initSpatial(s);
+    orientSpatial(z,1);
+    try {
+        run(z);
+    } finally {
+        orientSpatial(s.spatial!,pitchPeriod(s));
+    }
+}
+
 export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: readonly LiveEdit[] = []) {
-    let z = s.spatial ?? (s.spatial = initSpatial(s));
+    withTacticalCoordinates(s, z=>simulateSpatialMinute(s,z,record,edits));
+}
+
+function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,edits:readonly LiveEdit[]) {
     for (const side of ['home', 'away'] as const) {
         const reason=planFor(s,side);
         const plan=reason==='none'?'':actionName[reason];
@@ -3005,12 +3529,19 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
     let nextEdit = 0;
     const applyEdits = (frame: number) => {
         if (edits[nextEdit]?.frame !== frame) return;
+        // Uma edição durante a pausa vê o mesmo campo que o treinador.
+        publish(s,z,all);
+        orientSpatial(z,pitchPeriod(s));
         while (edits[nextEdit]?.frame === frame) {
             Object.assign(s, edits[nextEdit++].apply(s));
         }
         z = s.spatial!;
+        orientSpatial(z,1);
         all = sync(s, z);
         if (z.ball.carrier && !all.some(q => q.p.id === z.ball.carrier)) {
+            carrying.release(z.telemetry);
+            z.ball.carry=undefined;
+            z.ball.adjustment=undefined;
             z.ball.carrier = null;
             z.ball.inHands = false;
             z.ball.flight = null;
@@ -3022,11 +3553,22 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
     s.lastTickHighlight = false;
     s.activeBanner = null;
     if (z.ball.carrier && !all.some(q => q.p.id === z.ball.carrier)) {
+        carrying.release(z.telemetry);
+        z.ball.carry=undefined;
+        z.ball.adjustment=undefined;
         z.ball.carrier = null;
         z.ball.inHands = false;
         z.ball.flight = { kind: 'loose', side: z.lastSide, from: '', target: null, origin: { x: z.ball.x, y: z.ball.y }, vx: 0, vy: 0, vz: 0, z: 0, age: 1, offside: false };
     }
+    // Na retomada, até uma edição no quadro zero já vê os novos lados.
+    const kickoff=z.ball.restart==='kickoff' && (s.minute===1 || s.minute===46);
+    if(kickoff)prepareKickoff(z,all,takerFor(z,all));
     applyEdits(0);
+    if(kickoff && nextEdit && z.ball.restart==='kickoff')prepareKickoff(z,all,takerFor(z,all));
+    manageRestart(s,z,all);
+    z.telemetry.possessions??=sequences.createPossessionLog(z.time>0 || s.homeStats.passesAttempted+s.awayStats.passesAttempted+s.homeStats.shots+s.awayStats.shots>0);
+    z.telemetry.finishing??=chances.createOpportunityLog(z.time>0 || s.homeStats.shots+s.awayStats.shots>0);
+    observeControl(z,all);
     let periodStart=0;
     let finishPairs=startPairPeriod(s);
     if (record) {
@@ -3048,11 +3590,12 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
         }
         const beforeEvents = s.events.length;
         const b = z.ball;
+        if(!b.restart)sequences.advance(possessions(z),STEP,!b.carrier && (!b.flight || b.flight.kind==='loose'));
         if (z.challenge && (z.challenge.carrier!==b.carrier || !all.some(o=>o.p.id===z.challenge!.defender)))
             z.challenge=undefined;
+        manageRestart(s,z,all);
         move(s, z, all);
-        const refTarget={x:c(b.x-7*dir(teamOwner(z,all)),4,101),y:c(b.y+(b.y<34?9:-9),4,64)};
-        z.referee??={x:48,y:42};z.referee.x+=(refTarget.x-z.referee.x)*.08;z.referee.y+=(refTarget.y-z.referee.y)*.08;
+        positionReferee(z,all);
         // Same clock as playerSeconds. Count an interval only once per cohort.
         const academy=s.userAcademy;
         if(academy){
@@ -3082,10 +3625,11 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                         if(b.flight)z.secondTouchBan=q.p.id;
                     }
                 }
-            } else if (q && b.wait <= 0 && d(q.a,b)<1.5 &&
-                all.every(o=>b.restart==='penalty'?
-                    o===q||penaltyReady(b,o.a,o.a.side!==q.a.side&&o.slot.macroHint==='GOL'):
-                    (b.restart!=='drop_ball'&&o.a.side===b.restartSide)||o===q||opponentReady(b,o.a))) {
+            } else if (q && b.restart==='goal_kick' && b.goalKickRun!==q.a.id) {
+                const start=goalKickStart(b,dir(q.a.side),q.t.inTransition.gkDistribution,q.p.preferredFoot==='Esquerdo');
+                if (b.wait<=0 && d(q.a,start)<.65 && all.every(o=>o.a.side===q.a.side||opponentReady(b,o.a)))
+                    b.goalKickRun=q.a.id;
+            } else if (q && restartReady(s,z,q,all)) {
                 const kind = b.restart;
                 const spot={x:b.x,y:b.y};
                 gain(s, z, q);
@@ -3093,6 +3637,10 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                 b.x=spot.x;b.y=spot.y;
                 if(kind!=='drop_ball'){
                     decide(s,z,q,all,rng,kind);
+                    if(managed(kind) && z.ball===b && !b.flight){
+                        launch(s,z,q,{x:52.5,y:34},'pass',undefined,0,all);
+                        if(z.ball.flight)z.ball.flight.fromRestart=kind;
+                    }
                     if(b.flight)z.secondTouchBan=q.p.id;
                 }
             }
@@ -3121,12 +3669,25 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
             const q = all.find(v => v.p.id === b.carrier);
             if (q) {
                 const from={x:b.x,y:b.y};
+                const onFeet=!b.inHands && q.slot.macroHint!=='GOL' && !recovering(q.a,z.time);
+                carrying.control(z.telemetry,q.a.side,q.a.id,onFeet?q.slot.macroHint:undefined);
                 z.hold += STEP;
-                b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85);
-                b.y = q.a.y;
+                if(b.carry&&!b.inHands){
+                    const marker=b.carry.marker?z.agents.find(a=>a.id===b.carry?.marker):undefined;
+                    Object.assign(b,carryTouch(q.a,b.carry,z.time,marker));
+                }else{
+                    b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85);
+                    b.y = q.a.y;
+                }
                 const before = z.ball.carrier;
                 const depth=q.a.side==='home'?105-b.x:b.x;
                 const wide=Math.abs(b.y-34)>4.2;
+                const out=depth<.2 && wide && q.a.vx*dir(q.a.side)>3.2 && q.slot.macroHint!=='GOL';
+                // A saída nos pés limita a passada até o instante do contato.
+                // Medir antes de transferir a posse ao goleiro.
+                const meeting=!b.inHands && !out ? keeperMeet(z,q,all,from) : undefined;
+                trackControl(z,q.a.side);
+                if(onFeet)carrying.advanceCarry(z.telemetry,q.previous,q.a,dir(q.a.side),z.agents);
                 if (b.inHands) {
                     z.challenge=undefined;
                     if(z.hold>8){
@@ -3144,12 +3705,13 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                         z.challenge=undefined;
                         decide(s,z,q,all,rng);
                     }
-                } else if (depth<.2 && wide && q.a.vx*dir(q.a.side)>3.2 && q.slot.macroHint!=='GOL'){
+                } else if (out){
                     z.visualAt={x:q.a.side==='home'?105:0,y:b.y};
                     restart(s,z,'goal_kick',other(q.a.side),{x:q.a.side==='home'?99.5:5.5,y:34});
-                } else if (stopBreakaway(s,z,q,all,from)) {
+                } else if (meeting) {
+                    stopBreakaway(s,z,q,meeting);
                     z.challenge=undefined;
-                } else if (!recovering(q.a,z.time) && ((!b.adjustment||z.time>=b.adjustment.until)&&canFinish(q,b,all)||(depth<3.6&&wide&&z.hold>=.5&&q.slot.macroHint!=='GOL'))) {
+                } else if (!recovering(q.a,z.time) && (canFinish(q,b,all)||(depth<3.6&&wide&&z.hold>=.5&&q.slot.macroHint!=='GOL'))) {
                     z.challenge=undefined;
                     decide(s,z,q,all,rng);
                 } else if (!duel(s, z, q, all, rng) && z.ball.carrier === before) {
@@ -3171,7 +3733,8 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                         delay=Math.min(delay, q.slot.macroHint==='GOL'?.48:.44);
                     if (insideArea(b, other(q.a.side)))
                         delay = Math.min(delay, 1.03 - attr(q, 'decisoes') * .024);
-                    if (z.hold >= delay && (!b.adjustment || z.time>=b.adjustment.until) && !recovering(q.a,z.time))
+                    if (z.hold >= delay && (!b.adjustment || z.time>=b.adjustment.until) && !recovering(q.a,z.time)
+                        && reconsiderCarry(q,z,all))
                         decide(s, z, q, all, rng);
                 }
             }
@@ -3189,6 +3752,7 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
                 restart(s,z,'free_kick',adv.side,adv.at);
             }
         }
+        if(z.ball.carrier)observeControl(z,all);
         if (z.ball.carrier || z.ball.flight && z.ball.flight.kind !== 'loose')
             z.possessionSeconds[teamOwner(z, all)] += STEP;
         const total = z.possessionSeconds.home + z.possessionSeconds.away;
@@ -3231,6 +3795,8 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
         if (i === FRAMES_PER_MINUTE - 1 && (s.minute % 10 === 0 || s.minute === 45))
             refreshLiveRatings(s);
         applyEdits(i + 1);
+        const incidents=s.events.length>beforeEvents?s.events.slice(beforeEvents):[];
+        manageRestart(s,z,all,incidents);
         if (boundary && i+1<FRAMES_PER_MINUTE) {
             periodStart=i+1;
             finishPairs=startPairPeriod(s);
@@ -3238,7 +3804,13 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
         if (record) {
             publish(s, z, all);
             const frame=spatialFrame(s,z);
-            if(s.events.length>beforeEvents)frame.signal=matchSignal(s.events.slice(beforeEvents),z.ball.restart==='penalty',[...s.homePlayers,...s.awayPlayers]);
+            const ctrl=z.control;
+            if(ctrl?.phase==='whistle' && ctrl.since===z.time)
+                frame.signal={whistle:'short'};
+            else if(ctrl?.start===z.time && ctrl.phase==='decision')
+                frame.signal={offender:ctrl.offender,whistle:ctrl.kind==='penalty'||ctrl.card?.color==='red'?'long':'short'};
+            else if(incidents.length && !z.advantage && !ctrl)
+                frame.signal=matchSignal(incidents,false,[...s.homePlayers,...s.awayPlayers]);
             s.microSteps.push(frame);
         }
         if(kickComplete)break;
@@ -3250,14 +3822,34 @@ export function playSpatialMinute(s: LiveMatchState, record: boolean, edits: rea
     s.momentumHistory = [...s.momentumHistory.slice(-44), dir(owner) * (20 + local(z.ball, owner).x * .65)];
 }
 export function finishPeriod(s:LiveMatchState) {
-    const z=s.spatial,f=z?.ball.flight;
-    if(z && f?.kind==='shot'){
-      z.telemetry.shots.push({...norm(f.origin),side:f.side,xg:f.xg??0,goal:false,outcome:'whistle'});
-      event(s,'chance',f.side,undefined,'Chute interrompido pelo apito',z.ball);
-      z.ball.flight=null;
+    const passes=s.spatial?.telemetry.possessions;
+    if(passes){
+        sequences.stop(passes);
+        const last=s.microSteps.at(-1);
+        if(last)last.possessions=passes.counts;
     }
+    const log=s.spatial?.telemetry.finishing;
+    if(log){
+        chances.stop(log);
+        const last=s.microSteps.at(-1);
+        if(last)last.finishing=log.counts;
+    }
+    if(s.spatial?.ball.flight?.kind!=='shot')return;
+    withTacticalCoordinates(s,z=>{
+        const f=z.ball.flight!;
+        z.telemetry.shots.push({...fieldPercent(f.origin,pitchPeriod(s)),side:f.side,xg:f.xg??0,goal:false,outcome:'whistle'});
+        event(s,'chance',f.side,undefined,'Chute interrompido pelo apito',z.ball);
+        z.ball.flight=null;
+    });
 }
-export function secondHalf(s: LiveMatchState) { const z = s.spatial ?? (s.spatial = initSpatial(s)); restart(s, z, 'kickoff', 'away', { x: 52.5, y: 34 }); }
+export function secondHalf(s:LiveMatchState) {
+    const z=s.spatial??=initSpatial(s);
+    restart(s,z,'kickoff','away',{x:52.5,y:34});
+    z.referee={x:48,y:42};
+    z.throwMotion=undefined;
+    s.ballFromX=s.ballFromY=50;
+    s.passTrailKind='none';
+}
 export function recordTacticChange(s: LiveMatchState, side: Side) { const z = s.spatial; if (!z)
     return; z.changes ??= {}; if (z.changes[side]?.minute !== s.minute)
     z.changes[side] = { minute: s.minute, baseline: { ...z.telemetry[side] } }; }
@@ -3273,7 +3865,7 @@ export function applyLiveTactic(s: LiveMatchState, side: Side, next: TeamTactic)
     const fixed = { ...next, benchIds: old.benchIds };
     if (side === 'home') s.homeTactic = fixed;
     else s.awayTactic = fixed;
-    if (s.spatial) publish(s, s.spatial, sync(s, s.spatial));
+    if (s.spatial) withTacticalCoordinates(s,z=>publish(s,z,sync(s,z)));
     s.events.push({ minute: s.minute, type: 'ai_tactic', teamId: sideId(s, side),
         text: old.formation !== next.formation ? `Nova formação: ${next.formation}.` : 'Ajuste tático aplicado.',
         zoneX: s.ballX, zoneY: s.ballY });

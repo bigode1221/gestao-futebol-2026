@@ -4,6 +4,12 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.41.0',date:'2026-12-31',title:'Do primeiro toque à finalização',changes:[
+    'O time troca de lado no intervalo. No 3D, acompanhe o árbitro, a barreira e o sinal para cobrar. Acelerar preparo encurta a espera na tela.',
+    'A bola perde velocidade depois de um passe errado. Para ver a saída longa do goleiro, escolha Transição → Reposição do Goleiro → Ligação Direta / Pivô.',
+    'O passador considera se o companheiro consegue escapar da marcação. O portador aproveita o espaço para avançar e prioriza o chute em chances claras.',
+    'Compare passes por posse e finalizações por oportunidade nas estatísticas ao vivo e no relatório tático. No pós-jogo, veja também as conduções por setor.'
+  ]},
   {version:'0.40.0',date:'2026-12-30',title:'O jogo visto do banco',changes:[
     'A velocidade Técnico abre tempo para ler uma saída pressionada, uma chance na área e um fim de jogo apertado. Você pode mudar o ritmo no rodapé.',
     'Escolha a tarefa de cada jogador na prancheta. O auxiliar acompanha perdas e escapes quando o rival fecha um lado da saída.',

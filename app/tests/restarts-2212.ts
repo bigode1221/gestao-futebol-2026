@@ -33,8 +33,12 @@ for (const [x,y,plan,taker,action] of [
   position(s,slot('DEF',1),x+10,y);
   position(s,taker,x-.45,y);
   z.ball={x,y,carrier:null,flight:null,restart:'free_kick',restartSide:'home',wait:.25};
-  playSpatialMinute(s,true,[{frame:1,apply(state){
-    const flight=state.spatial!.ball.flight!;
+  // Observar a primeira cobrança depois do preparo e da autorização.
+  let released=0;
+  playSpatialMinute(s,true,Array.from({length:72},(_,index)=>({frame:index+1,apply(state:LiveMatchState){
+    const flight=state.spatial!.ball.flight;
+    if(!flight||released)return state;
+    released=index+1;
     assert.equal(flight.from,taker);
     assert.equal(flight.kind,action);
     if(plan==='simple') {
@@ -44,8 +48,8 @@ for (const [x,y,plan,taker,action] of [
     if(plan==='wide')assert(flight.vz>0);
     if(plan==='direct')assert.equal(flight.finishType,'falta direta');
     return state;
-  }}]);
-  assert(s.microSteps[1].ballFlight);
+  }})));
+  assert(released && s.microSteps[released].ballFlight);
 }
 
 assert.equal(freeKickPlan({x:80,y:34},1),'direct');
@@ -133,14 +137,10 @@ assert.equal(awarded.ballY,0);
 
 for (const cancel of [false,true]){
   const s=match(),z=s.spatial!;
-  let seed=1;
-  for(;;seed++) {
-    const rng=createSeededRng(seed);
-    if (rollD100(rng)<=10 && (rollD100(rng)<=9)===cancel) break;
-  }
-  s.rngSeed=seed-997;
+  // A revisão exige um incidente na linha. Usar o lado interno e externo da trave.
+  s.rngSeed=41;
   for(const a of z.agents)position(s,a.id,49,11);
-  const origin={x:103,y:34};
+  const origin={x:103,y:34+(cancel?3.68:3.56)};
   z.ball={...origin,carrier:null,flight:{kind:'shot',side:'home',from:striker,target:null,origin,
     vx:24,vy:0,vz:0,z:0,age:0,offside:false,goalRoll:1},restart:null,restartSide:'home',wait:0};
   stepMatchMinute(s,home.id);
@@ -160,7 +160,7 @@ for (const cancel of [false,true]){
     assert(!broadcastCue(frames,2,mode));
   }
   const archive=new GoalReplayArchive();
-  archive.ingest({...s,microSteps:frames.slice(0,2)});
+  archive.ingest({...s,microSteps:[frames[0],...frames.slice(0,2)]});
   assert.equal(archive.goals.length,cancel?0:1);
 }
 console.log('OK: faltas por setor, chute e cruzamento, laterais nos dois lados, VAR confirmado e anulado nas três velocidades.', observed);

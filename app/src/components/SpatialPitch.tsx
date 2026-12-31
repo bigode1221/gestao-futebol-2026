@@ -1,3 +1,5 @@
+import { framePeriod, heatCell, tacticalPoint } from '../engine/pitchOrientation';
+import { sampleBall } from '../engine/ballPlayback';
 import { throwPose } from '../engine/restarts';
 import { interventionPose } from '../engine/boxPlay';
 import { kitStyle } from '../engine/kitContrast';
@@ -152,7 +154,9 @@ export function SpatialPitch(props: Props) {
             const dotList = a?.dots ?? match.dots;
             const byId = new Map((b?.dots ?? dotList).map(v => [v.playerId, v]));
             const pos = dotList.map(v => { const next = byId.get(v.playerId); return { ...v, x: next ? mix(v.x, next.x, f) : v.x, y: next ? mix(v.y, next.y, f) : v.y }; });
-            const home = match.homeClubId === userClubId, t = home ? match.homeTactic : match.awayTactic;
+            const period=framePeriod(a,match), home = match.homeClubId === userClubId;
+            const homeTactic=a?.homeTactic??match.homeTactic, awayTactic=a?.awayTactic??match.awayTactic;
+            const t=home?homeTactic:awayTactic;
             if (ghosts) {
                 ctx.setLineDash([3, 3]);
                 ctx.strokeStyle = 'rgba(255,255,255,.32)';
@@ -160,7 +164,8 @@ export function SpatialPitch(props: Props) {
                     if (!slot.playerId || !(pos.some(v => v.playerId === slot.playerId)))
                         continue;
                     ctx.beginPath();
-                    ctx.arc(X(home ? 100 - slot.y : slot.y, home ? slot.x : 100 - slot.x), Y(home ? slot.x : 100 - slot.x), 6, 0, Math.PI * 2);
+                    const ghost=tacticalPoint(slot,home?'home':'away',period);
+                    ctx.arc(X(ghost.x,ghost.y),Y(ghost.y),6,0,Math.PI*2);
                     ctx.stroke();
                 }
                 ctx.setLineDash([]);
@@ -170,8 +175,14 @@ export function SpatialPitch(props: Props) {
                 const heat = tm.heat[selectedId];
                 if (heat) {
                     const max = Math.max(1, ...heat);
-                    heat.forEach((v, i) => { if (!v)
-                        return; ctx.fillStyle = `rgba(255,188,47,${Math.sqrt(v / max) * .48})`; quad((i % 10) * 10, Math.floor(i / 10) * 100 / 6, 10, 100 / 6); ctx.fill(); });
+                    // O mapa acumulado é relativo ao time. Exibir no sentido do quadro.
+                    heat.forEach((v, index) => {
+                        if (!v) return;
+                        const i=heatCell(index,period);
+                        ctx.fillStyle = `rgba(255,188,47,${Math.sqrt(v / max) * .48})`;
+                        quad((i % 10) * 10, Math.floor(i / 10) * 100 / 6, 10, 100 / 6);
+                        ctx.fill();
+                    });
                 }
                 else {
                     const map = new Map(pos.map(v => [v.playerId, v]));
@@ -191,7 +202,7 @@ export function SpatialPitch(props: Props) {
                     }
                 }
                 for (const side of ['home', 'away'] as const) {
-                    const ids = new Set((side === 'home' ? match.homeTactic : match.awayTactic).slots.filter(s => s.macroHint === 'DEF').map(s => s.playerId));
+                    const ids = new Set((side === 'home' ? homeTactic : awayTactic).slots.filter(s => s.macroHint === 'DEF').map(s => s.playerId));
                     const line = pos.filter(v => v.team === side && ids.has(v.playerId));
                     if (line.length < 2)
                         continue;
@@ -312,11 +323,8 @@ export function SpatialPitch(props: Props) {
                     ctx.fillText(dot.shortName, x, y + r + 7);
                 }
             }
-            const x0 = a?.ballX ?? match.ballX, y0 = a?.ballY ?? match.ballY;
-            const x1 = b?.ballX ?? x0, y1 = b?.ballY ?? y0;
-            const cut = !!b?.ballRestart && Math.hypot((x1 - x0) * 1.05, (y1 - y0) * .68) > 12;
-            const bf = cut ? 0 : f;
-            const x = X(mix(x0, x1, bf), mix(y0, y1, bf)), y = Y(mix(y0, y1, bf)), height = mix(a?.ballHeight ?? 0, b?.ballHeight ?? 0, bf);
+            const point = sampleBall(a,b,match,f);
+            const x = X(point.x,point.y), y = Y(point.y), height = point.height;
             const thrower=throwing && pos.find(v=>v.playerId===throwing.id);
             const ballY=thrower && throwing
                 ? y - Math.min(15,height*3.2)*(1-throwing.strength)
