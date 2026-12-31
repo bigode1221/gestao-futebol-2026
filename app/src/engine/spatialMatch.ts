@@ -40,7 +40,9 @@ type V = {
     x: number;
     y: number;
 };
+import {trick,feintOffset,finishMove,headed,scissors,type Gesture,type Feint} from './technique';
 type Agent = V & {
+    lastFeint?:Feint;
     id: string;
     side: Side;
     vx: number;
@@ -124,9 +126,11 @@ export interface SpatialState {
         side: Side;
         time: number;
         aerialHeight?: number;
+        falling?:boolean;
     } | null;
     seq: number;
     runOut?:import('./ballPlayback').RunOut;
+    trick?:Omit<Gesture,'age'> & {move:Feint;start:number};
     visualAt?: V;
     visualHeight?: number;
     impact?:MatchMicroStep['impact'];
@@ -1873,7 +1877,13 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
     if (local(b, side).x >= 84.29 && Math.abs(local(b, side).y - 50) <= 29.65) z.telemetry[side].shotsInBox++;
 
     const lastCross = z.lastPass?.to === q.p.id && z.time - z.lastPass.time <= STEP && (z.lastPass.aerialHeight ?? 0) >= .4;
-    const header=lastCross&&(z.lastPass?.aerialHeight??0)>=1.3;
+    const height=z.lastPass?.to===q.p.id&&z.lastPass.time===z.time?z.lastPass.aerialHeight:undefined;
+    const style=height===undefined?undefined:finishMove({
+        overall:q.p.overall,energy:q.stam,skill:attr(q,height>=1.3?'cabeceio':'finalizacao'),
+        balance:attr(q,'equilibrio'),wet:s.matchConditions?.wet?1:0
+    },height,Math.min(...all.filter(v=>v!==q).map(v=>d(v.a,at))),
+        q.a.vx*dir(side)/Math.max(.3,Math.hypot(q.a.vx,q.a.vy)),!!z.lastPass?.falling,rng());
+    const header=style?headed(style):lastCross&&(z.lastPass?.aerialHeight??0)>=1.3;
     const window = goalWindow(b,dir(side));
     const keeper=all.find(o=>o.a.side!==side&&o.slot.macroHint==='GOL');
     // A prioridade da decisão não concede bônus de precisão ou de xG
@@ -1946,6 +1956,7 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
         {label:'Ângulo fechado',deltaPct:open || penalty || directFreeKick ? 0 :
             -c((.55-window.angle)*14,0,6)},
         {label:'Equilíbrio',deltaPct:open?(attr(q,'equilibrio')-12)*.6:0},
+        ...(style?[{label:'Execução · '+style,deltaPct:scissors(style)?-17+(attr(q,'equilibrio')-12)*1.2:style==='peixinho'?-5:style==='chapa'?3:0}]:[]),
         {label:'Pé de apoio e finalização',deltaPct:open&&weak?-8*footGap(q.p):0},
         {label:'Energia direta',deltaPct:(q.stam-80)*.08},
         {label:'Moral direta',deltaPct:(q.p.morale-70)*.03},
@@ -1979,10 +1990,13 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
     const left=preferred==='Esquerdo' || preferred==='Ambidestro'&&localBForFoot(b,side)>50;
     f.foot=weak && !lastCross && view?.closing ? (left?1:-1) : (left?-1:1);
     const airHeight=z.lastPass?.to===q.p.id&&z.time-z.lastPass.time<=STEP?z.lastPass.aerialHeight:undefined;
-    f.finishType=classifyFinish({penalty,directFreeKick,airHeight,distance:d(at,{x:goalX,y:34}),crossingY:34+onTarget,keeperAdvanced:!!keeper&&Math.abs(keeper.a.x-goalX)>4});
+    f.finishType=style??classifyFinish({penalty,directFreeKick,airHeight,distance:d(at,{x:goalX,y:34}),crossingY:34+onTarget,keeperAdvanced:!!keeper&&Math.abs(keeper.a.x-goalX)>4});
     if (lastCross) {
         f.z = Math.min(2.1,airHeight!);
-        f.vz = f.finishType === 'cabeça' ? -.7 : 1.35;
+        f.vz = style==='testada no chão'?-5.7:header?-.7:scissors(style)?-.45:1.35;
+        if(scissors(style)||style==='peixinho')q.a.recoverUntil=z.time+1;
+        const pace=style==='desvio de cabeça'?.71:header?.84:style==='semivoleio'?1.04:1;
+        f.vx*=pace;f.vy*=pace;
     } else if(high){
         const t=Math.abs((goalX-b.x)/f.vx);
         f.vz=(2.37-f.z)/t+4.9*t;
@@ -2003,7 +2017,7 @@ function shoot(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], r
         f.keeperDive=keeperCommitment(rng(),Math.sign(aimOffset),!!studies?.includes(q.p.id));
     }
     f.goalRoll = rollD100(rng);
-    s.phaseLabel = f.finishType === 'cabeça' ? `${short(q.p)} cabeceia!` : `${short(q.p)} finaliza!`;
+    s.phaseLabel = style ? short(q.p)+' · '+style+'!' : f.finishType === 'cabeça' ? `${short(q.p)} cabeceia!` : `${short(q.p)} finaliza!`;
     s.lastTickHighlight = true;
     log(s, z, side, 'shot', `${short(q.p)}: ${f.finishType==='cabeça'?'cabeçada':'chute'} ${on ? 'no alvo' : 'fora'} (${Math.round(onPct)}% no alvo)`, onPct, roll, q.p.id, [], at, target, {}, {trace:shotTrace,outcome:on?'no alvo':'fora'});
 }
@@ -2327,7 +2341,30 @@ function decide(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], 
             {action:'Conduzir',actionTable:table,actionRoll:roll},
             {kind:'dribble',outcome:protect?'Proteção escolhida':dribble?'Drible escolhido':'Condução escolhida',
                 defenderIds:marker?[marker]:[],rule:reason+' Espaço previsto de '+free.toFixed(1)+' m.'});
-        b.carry={kind,target,marker,sprint,start:z.time,until:z.time+duration};
+        if(dribble){
+            const defender=all.find(o=>o.a.id===marker);
+            const closing=!!defender && ((q.a.vx-defender.a.vx)*(defender.a.x-q.a.x)+
+                (q.a.vy-defender.a.vy)*(defender.a.y-q.a.y)>0);
+            const move=trick({overall:q.p.overall,energy:q.stam,balance:attr(q,'equilibrio'),
+                skill:attr(q,'drible'),wet:s.matchConditions?.wet?1:0},free,closing,rng(),q.a.lastFeint);
+            q.a.lastFeint=move;
+            const foot=q.p.preferredFoot==='Esquerdo'?-1:1;
+            z.trick={move,id:q.a.id,start:z.time,duration:Math.max(.75,duration),foot};
+            s.phaseLabel=short(q.p)+' · '+move;
+            recordAudit(s,z,q.a.side,'dribble',s.phaseLabel,b,{actorId:q.p.id,outcome:move});
+            if(move==='lambreta'||move==='chapéu'){
+                const height=move==='lambreta'?2.14:1.82;
+                const len=Math.max(.1,d(q.a,target)),time=2*Math.sqrt(height/4.9);
+                const end={x:b.x+(target.x-q.a.x)*5.7/len,y:b.y+(target.y-q.a.y)*5.7/len};
+                launch(s,z,q,end,'loose',undefined,0,all);
+                const flight=b.flight!;
+                flight.vz=4.9*time;flight.vx=(end.x-b.x)/time;flight.vy=(end.y-b.y)/time;
+                z.trick.duration=time;
+                z.lastPass=null;
+                return;
+            }
+        }
+        b.carry={kind,target,marker,sprint,start:z.time,until:z.time+(dribble?z.trick!.duration:duration)};
         carrying.startCarry(z.telemetry,q.a.side,q.a.id,q.slot.macroHint,b.carry);
         b.adjustment=protect?{target,until:b.carry.until}:undefined;
         s.passTrailKind = 'dribble';
@@ -3101,7 +3138,7 @@ function advanceFlight(s: LiveMatchState, z: SpatialState, all: Context[], rng: 
                     m.switches++;markPlay(s,f.side,'switch',f.from,f.origin,q.a);
                 }
             }
-            z.lastPass = { routine:f.routine,from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?contact.height:undefined };
+            z.lastPass = { routine:f.routine,from: f.from, to: q.p.id, side: f.side, time: z.time, aerialHeight:f.kind==='cross'?contact.height:undefined,falling:motion.vz<0 };
         }
         else {
             if (!own) {
@@ -3486,6 +3523,13 @@ function duel(s: LiveMatchState, z: SpatialState, q: Context, all: Context[], rn
     const sumDef=(stage:'raw'|'mental'|'fitness'|'final',count:number)=>defenders.slice(0,count).reduce((a,o,i)=>a+(attrStages(o,'desarme')[stage]+attrStages(o,'antecipacao')[stage]*.6+attrStages(o,'forca')[stage]*.5+attrStages(o,'marcacao')[stage]*.2)*(i===0?1:i===1?.4:.22),0);
     const n=defenders.length;
     const duelTrace=traceStages(chance(sumAtk('raw'),sumDef('raw',1)),[{label:`Marcação ${n}×1`,value:chance(sumAtk('raw'),sumDef('raw',n))},{label:'Confiança / moral',value:chance(sumAtk('mental'),sumDef('mental',n))},{label:`Energia atacante ${Math.round(q.stam)}% / defensores`,value:chance(sumAtk('fitness'),sumDef('fitness',n))},{label:'Afinidade das funções',value:chance(atk,power)},{label:'Instrução de desarme',value:chance(atk,power*tackling)},{label:'Efeitos de coletiva',value:chance(atk*attackEffect,power*tackling*defEffect)},{label:'Gritos e ordens do banco',value:chance(atk*attackEffect,power*tackling*defEffect)+benchEffect(s,q.a.side)-benchEffect(s,def.a.side)},{label:'Bicho prometido',value:chance(atk*attackEffect,power*tackling*defEffect)+benchEffect(s,q.a.side)-benchEffect(s,def.a.side)+(s.bonusSide===q.a.side?(s.bonusPct??0):s.bonusSide===def.a.side?-(s.bonusPct??0):0)}],14,84);
+    if(z.trick?.id===q.a.id&&b.carry?.start===z.trick.start){
+        const skill=attr(q,'drible')*.65+attr(q,'equilibrio')*.35;
+        const bonus=c((skill-12)*1.6+(q.p.overall-65)*.06-(s.matchConditions?.wet?3:0),-9,9);
+        const value=c(duelTrace.finalPct+bonus,14,84);
+        duelTrace.modifiers.push({label:z.trick.move,deltaPct:value-duelTrace.finalPct});
+        duelTrace.finalPct=value;
+    }
     const pAtk=duelTrace.finalPct, roll=rollD100(rng), won=roll<=pAtk;
     const winner = won ? q : def;
     stats(s, winner.a.side).duelsWon++;
@@ -3567,8 +3611,8 @@ function ballAction(b: Ball): MatchMicroStep['ballAction'] {
     if (f.kind === 'cross' && f.z > 0) return { kind:'cross', playerId:f.from };
     if (f.age !== 0) return;
     if (f.thrown) return { kind:'throw', playerId:f.from };
-    if (f.finishType === 'cabeça') return { kind:'header', playerId:f.from };
-    if (f.finishType === 'voleio') return { kind:'volley', playerId:f.from };
+    if (headed(f.finishType)) return { kind:'header', playerId:f.from };
+    if (f.finishType === 'voleio'||f.finishType==='semivoleio'||scissors(f.finishType)) return { kind:'volley', playerId:f.from };
 }
 import {applyChanges,replaceDismissedKeeper} from './substitutions';
 import {matchSignal} from './matchAudio';
@@ -3582,6 +3626,13 @@ export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
     const visual=z.visualAt && fieldPercent(z.visualAt,turn);
     const extended=z.impact?.kind==='rebound'||z.impact?.kind==='catch';
     const ballMotion=f?{vx:sign*f.vx,vy:sign*f.vy,vz:f.vz,z:f.z,...ballSurface(s)}:undefined;
+    const move=z.trick;
+    const technique:Gesture|undefined=f?.kind==='shot' && f.age===0 && f.finishType &&
+        (headed(f.finishType)||scissors(f.finishType)||['voleio','semivoleio','chapa'].includes(f.finishType))
+        ?{id:f.from,move:f.finishType as Gesture['move'],age:0,foot:f.foot??1,duration:1}:
+        move && z.time-move.start<=move.duration && !b.restart &&
+        (b.carrier===move.id||f?.kind==='loose'&&f.from===move.id)?
+        {...move,age:z.time-move.start}:undefined;
     const kick=f?.age===0 ? {id:f.from,dx:sign*f.vx,dz:sign*f.vy,foot:f.foot} : undefined;
     return {
         restartKind:b.restart??undefined,restartSide:b.restart?b.restartSide:undefined,
@@ -3589,7 +3640,7 @@ export function spatialFrame(s:LiveMatchState,z:SpatialState):MatchMicroStep {
             age:z.time-z.advantage.start,wall:[],controlled:false,message:'Vantagem · siga o jogo'}:
             z.control?fieldSignal(z.control,z.time,turn):undefined,
         goalKick:f?.goalKick && kick ? {...kick,foot:f.foot??1,type:f.goalKick}:undefined,
-        aerialTouch:f?.age===0?f.aerialTouch:undefined, ballMotion,
+        technique,aerialTouch:f?.age===0?f.aerialTouch:undefined, ballMotion,
         clockAtFrame:s.clock?{...s.clock,period:pitchPeriod(s)}:undefined, minuteAtFrame:s.minute,
         scoreResponses:s.scoreResponses, autoChanges:s.autoChanges, changesDue:s.changesDue?.slice(),
         timedOrder:s.timedOrder?{...s.timedOrder}:undefined, bench:s.bench?{...s.bench}:undefined,
@@ -3793,6 +3844,15 @@ function simulateSpatialMinute(s:LiveMatchState,z:SpatialState,record:boolean,ed
                 if(b.carry&&!b.inHands){
                     const marker=b.carry.marker?z.agents.find(a=>a.id===b.carry?.marker):undefined;
                     Object.assign(b,carryTouch(q.a,b.carry,z.time,marker));
+                    const move=z.trick;
+                    if(move?.id===q.a.id && b.carry.kind==='drible' && move.start===b.carry.start){
+                        const phase=(z.time-move.start)/move.duration;
+                        const offset=feintOffset(move.move,phase,move.foot);
+                        const dx=b.carry.target.x-q.a.x,dy=b.carry.target.y-q.a.y;
+                        const length=Math.hypot(dx,dy)||1;
+                        b.x=c(b.x-offset*dy/length,.15,104.85);
+                        b.y=c(b.y+offset*dx/length,.15,67.85);
+                    }
                 }else{
                     b.x = c(q.a.x + dir(q.a.side) * .65, .15, 104.85);
                     b.y = q.a.y;
@@ -3968,7 +4028,7 @@ export function finishPeriod(s:LiveMatchState) {
 export function secondHalf(s:LiveMatchState) {
     const z=s.spatial??=initSpatial(s);
     restart(s,z,'kickoff','away',{x:52.5,y:34});
-    z.runOut=undefined;
+    z.trick=undefined;z.runOut=undefined;
     z.referee={x:48,y:42};
     z.throwMotion=undefined;
     s.ballFromX=s.ballFromY=50;

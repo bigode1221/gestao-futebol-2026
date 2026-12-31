@@ -150,7 +150,7 @@ export function interventionPose(current: Intervention | undefined, next: Interv
   const duration = action.kind === 'standing' ? .38 : .83;
   const t = clamp(age < 0 ? 1 + age/.25 : 1 - age/duration, 0, 1);
   if (!t) return;
-  return { ...action, strength:t*t*(3-2*t) };
+  return { ...action, age, strength:t*t*(3-2*t) };
 }
 
 // Primeiro contato do chute com a zona alcançada pelo defensor. No ponto

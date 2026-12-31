@@ -21,7 +21,9 @@ import { playerLook } from '../playerLook';
 import { Mesh, color, sub, type RGB, type V3 } from './mesh';
 
 type Playback = { frames: MatchMicroStep[]; cursor: number };
+import {scissors,type Gesture} from '../technique';
 export type Person = {
+  technique?:Gesture & {height?:number};
   id: string; x:number; z:number; dx:number; dz:number; speed:number; step:number;
   team: PitchDotState['team'] | 'official';
   carrier?:boolean; kick?:number; number?:number; flag?:boolean; flagRaised?:boolean;
@@ -72,7 +74,7 @@ function touchPosition(a:MatchMicroStep|undefined,b:MatchMicroStep|undefined,mat
   const x=a?.ballX??match.ballX,z=a?.ballY??match.ballY;
   // Never tween from a shot straight to the next dead-ball restart.
   const hit=a?.impact;
-  if(hit && ['out','net','corner'].includes(hit.kind)){
+  if(hit && !a?.runOut && ['out','net','corner'].includes(hit.kind)){
     const side=Math.sign(x-50), wing=Math.sign(z-50)||1, k=1-(1-f)**2;
     if(hit.kind==='corner'){
       // The parry must clear the post before crossing the goal line.
@@ -329,6 +331,32 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
       p.kick=p.volley;
     }
   }
+  // Contato e aterrissagem vêm do mesmo quadro tanto ao vivo como no replay.
+  if(a?.technique&&!a.strike){
+    const move=a.technique,player=people.find(p=>p.id===move.id);
+    if(player&&!player.action)player.technique={...move,age:move.age+f*.25};
+  }
+  for(let n=Math.max(0,i-4);n<=Math.min(i+2,frames.length-1);n++){
+    const hit=frames[n],move=hit.technique;
+    if(!move||!hit.strike||move.move==='chapa')continue;
+    const t=(cursor-n)*.25,acrobatic=scissors(move.move)||move.move==='peixinho';
+    if(t<-.5 || t>(acrobatic?1:.45))continue;
+    const player=people.find(p=>p.id===move.id);
+    if(!player||player.action||player.technique&&Math.abs(player.technique.age)<Math.abs(t))continue;
+    const size=statureScale(looks.get(player.id)??fallback);
+    const height=((hit.ballHeight??0)+ballRadius)/size;
+    const len=Math.hypot(hit.strike.dx,hit.strike.dz)||1;
+    const ux=hit.strike.dx/len,uz=hit.strike.dz/len;
+    const w=ease(1-Math.abs(t)/(t>0&&acrobatic?1:.46));
+    const reach=move.move==='peixinho'?1.14:scissors(move.move)?.41:hit.ballAction?.kind==='header'?.39:.71;
+    const side=hit.ballAction?.kind==='header'?0:move.foot*.133;
+    player.x=lerp(player.x,pitchX(hit.ballX)+size*(side*uz-ux*(reach-t*.54)),w);
+    player.z=lerp(player.z,pitchZ(hit.ballY)-size*(side*ux+uz*(reach-t*.54)),w);
+    player.dx=ux;player.dz=uz;player.speed*=1-w;
+    player.technique={...move,age:t,height};
+    player.contact=undefined;
+    if(acrobatic){player.jump=0;player.header=0;player.volley=0;player.kick=0;}
+  }
   const held=a?.ballAction?.kind==='hold'?a.ballAction.playerId:!a&&match.spatial?.ball.inHands?carrier:null;
   for(const p of people){
     if(!p.contact&&held!==p.id&&!(b?.ballAction?.kind==='hold'&&b.ballAction.playerId===p.id))continue;
@@ -424,7 +452,7 @@ export function readMatchScene(match:LiveMatchState, playback:Playback|null, loo
     const receiver=people.find(p=>p.id===b.keeperHands);
     if(receiver && Math.hypot(ball[0]-receiver.x,ball[2]-receiver.z)<1.2) receiver.grip=ball;
   }
-  if(!keeper&&owner&&!owner.shot&&!owner.action&&!b?.dots.some(v=>v.intervention?.time===0)&&!a?.ballRestart&&ball[1]<.4&&Math.hypot(ball[0]-owner.x,ball[2]-owner.z)<.45){
+  if(!keeper&&owner&&!owner.technique&&!owner.shot&&!owner.action&&!b?.dots.some(v=>v.intervention?.time===0)&&!a?.ballRestart&&ball[1]<.4&&Math.hypot(ball[0]-owner.x,ball[2]-owner.z)<.45){
     const scale=(.47+.13*Math.sin(owner.step)**2+.29*Math.max(0,owner.kick??0))/Math.max(.01,Math.hypot(owner.dx,owner.dz));
     ball[0]=owner.x+owner.dx*scale;ball[2]=owner.z+owner.dz*scale;
   }

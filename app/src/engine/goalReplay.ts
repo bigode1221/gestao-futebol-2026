@@ -1,6 +1,6 @@
 import type { LiveMatchState, MatchMicroStep } from './matchEngine';
 import type { MatchEvent } from './types';
-export type FinishType='gol contra'|'gol olímpico'|'cruzamento direto'|'desvio'|'chute colocado'|'cabeça'|'voleio'|'pênalti'|'falta direta'|'bomba de fora'|'toque na saída'|'chute na área'|'chute de fora';
+export type FinishType=import('./technique').Finish|'gol contra'|'gol olímpico'|'cruzamento direto'|'desvio'|'chute colocado'|'cabeça'|'voleio'|'pênalti'|'falta direta'|'bomba de fora'|'toque na saída'|'chute na área'|'chute de fora';
 export function classifyFinish(p:{penalty:boolean;directFreeKick:boolean;airHeight?:number;distance:number;crossingY:number;keeperAdvanced:boolean}):FinishType{
  if(p.penalty)return 'pênalti';if(p.directFreeKick)return 'falta direta';if((p.airHeight??0)>=1.3)return 'cabeça';if((p.airHeight??0)>=.4)return 'voleio';
  if(p.distance<=9&&p.keeperAdvanced)return 'toque na saída';if(p.distance>=22)return 'bomba de fora';if(Math.abs(p.crossingY-34)>=1.5)return 'chute colocado';return p.distance<=17?'chute na área':'chute de fora';
@@ -13,7 +13,7 @@ export interface GoalReplay {
 }
 export const validGoals=(events:readonly MatchEvent[])=>events.filter(e=>e.type==='goal'&&e.varOutcome!=='anulado');
 // Apenas propriedades usadas pelo renderizador de campo. Nunca guarda o LiveMatchState.
-function compact(f:MatchMicroStep):MatchMicroStep{return {runOut:f.runOut,officiating:f.officiating,restartKind:f.restartKind,restartSide:f.restartSide,signal:f.signal,clockAtFrame:f.clockAtFrame,minuteAtFrame:f.minuteAtFrame,impact:f.impact,strike:f.strike,goalKick:f.goalKick,aerialTouch:f.aerialTouch,keeperHands:f.keeperHands,throwMotion:f.throwMotion,referee:f.referee,ballFromX:f.ballFromX,ballFromY:f.ballFromY,ballX:f.ballX,ballY:f.ballY,ballCarrierId:f.ballCarrierId,ballCarrierName:f.ballCarrierName,passTrailKind:f.passTrailKind,phaseLabel:f.phaseLabel,dots:f.dots,ballHeight:f.ballHeight,ballMotion:f.ballMotion,ballAction:f.ballAction,ballFlight:f.ballFlight,ballRestart:f.ballRestart,homeGoals:f.homeGoals,awayGoals:f.awayGoals,eventCount:f.eventCount};}
+function compact(f:MatchMicroStep):MatchMicroStep{return {technique:f.technique,runOut:f.runOut,officiating:f.officiating,restartKind:f.restartKind,restartSide:f.restartSide,signal:f.signal,clockAtFrame:f.clockAtFrame,minuteAtFrame:f.minuteAtFrame,impact:f.impact,strike:f.strike,goalKick:f.goalKick,aerialTouch:f.aerialTouch,keeperHands:f.keeperHands,throwMotion:f.throwMotion,referee:f.referee,ballFromX:f.ballFromX,ballFromY:f.ballFromY,ballX:f.ballX,ballY:f.ballY,ballCarrierId:f.ballCarrierId,ballCarrierName:f.ballCarrierName,passTrailKind:f.passTrailKind,phaseLabel:f.phaseLabel,dots:f.dots,ballHeight:f.ballHeight,ballMotion:f.ballMotion,ballAction:f.ballAction,ballFlight:f.ballFlight,ballRestart:f.ballRestart,homeGoals:f.homeGoals,awayGoals:f.awayGoals,eventCount:f.eventCount};}
 /** Arquivo transitório de uma partida do usuário. Frames são snapshots imutáveis já produzidos pelo motor. */
 export class GoalReplayArchive {
  private ring:MatchMicroStep[]=[];

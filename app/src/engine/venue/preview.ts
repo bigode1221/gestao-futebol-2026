@@ -10,7 +10,7 @@ export async function previewPlays(){
   const home=save.clubs.find(c=>c.id===fixture.homeClubId)!;
   const away=save.clubs.find(c=>c.id===fixture.awayClubId)!;
   const match=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
-  match.rngSeed=4;
+  match.rngSeed=29;
   match.phaseLabel='Escanteio · bola na área';
   // Exercício de escanteio iniciado durante o voo. O motor decide quem chega,
   // a altura do contato, a finalização e a reação do goleiro.
@@ -77,22 +77,26 @@ export async function previewPlays(){
       }
     }
   }
-  if(!tackles.has('slide')){
-    // Exercício separado da carreira. O marcador pede o carrinho ao motor,
-    // que calcula deslocamento, resultado da disputa e recuperação.
+  // Montar a aproximação em vez de depender de um adversário a 2 m no
+  // minuto sorteado. O motor decide contato, bola solta, falta ou domínio.
+  for(const slide of [true,false]){
+    if(tackles.has(slide?'slide':'standing'))continue;
     const drill=createLiveMatch(fixture,home,away,{userClubId:save.userClubId});
-    drill.rngSeed=4;
+    drill.rngSeed=739;
     drill.minute=1;
-    playSpatialMinute(drill,true,[{frame:24,apply:s=>{
-      const z=s.spatial!,owner=z.agents.find(a=>a.id===z.ball.carrier);
-      if(!owner||z.challenge)return s;
-      const defender=z.agents.find(a=>{
-        const distance=Math.hypot(a.x-z.ball.x,a.y-z.ball.y);
-        return a.side!==owner.side&&distance>1.5&&distance<2.45;
-      });
-      if(defender)z.challenge={defender:defender.id,carrier:owner.id,slide:true};
+    playSpatialMinute(drill,true,Array.from({length:5},(_,i)=>({frame:10+i*12,apply:(s:typeof match)=>{
+      const z=s.spatial!,owner=z.agents.find(a=>a.side==='home'&&a.slot===10)!;
+      const marker=z.agents.find(a=>a.side==='away'&&a.slot===2)!;
+      for(const a of z.agents){
+        Object.assign(a,{x:a===owner?71.35:a===marker?slide?73.6:72.88:35+a.slot*2,
+          y:a===owner||a===marker?34:a.side==='home'?17:53,vx:0,vy:0,recoverUntil:undefined,intervention:undefined});
+      }
+      z.yellow[marker.id]=0;
+      z.ball={x:72,y:34,carrier:owner.id,flight:null,restart:null,restartSide:'home',wait:0};
+      z.hold=.25;z.lastSide='home';z.lastPass=null;
+      z.challenge={defender:marker.id,carrier:owner.id,slide};
       return s;
-    }}]);
+    }})));
     collectTackles(drill);
   }
   const goal=archive.goals.find(g=>g.finishType==='cabeça')??archive.goals[0]??archive.tactical[0];

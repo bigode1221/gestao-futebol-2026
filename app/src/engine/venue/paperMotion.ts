@@ -1,3 +1,4 @@
+import {scissors,feintOffset,type Feint} from '../technique';
 import type { Person } from './actors';
 import { statureScale,type PlayerLook } from './athlete';
 import type { CampusLight } from '../fixtureTime';
@@ -55,6 +56,9 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const effort=p.action?.strength??0;
   const slide=p.action?.kind==='slide'?effort:0,stand=p.action?.kind==='standing'?effort:0;
   const save=p.action?.kind==='save'?effort:0,smother=p.action?.kind==='smother'?effort:0;
+  const tackleAge=p.action?.age??0;
+  const pushOff=slide*ease(tackleAge/.34);
+  const missed=p.action?.result==='miss'?stand+slide:0;
   const dive=save+smother;
   const high=save*ease((ball[1]-turf-.35)/1.24);
   const official=p.team==='official';
@@ -63,16 +67,31 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const miss=p.gesture?.kind==='miss'?p.gesture.amount:0;
   const reach=p.action?hypot(p.action.at.x-52.5-p.x,p.action.at.y-34-p.z)/s:0;
   const weight=shot?.weight??min(1,abs(kick)*1.9);
-  const freedom=(1-weight)*(1-effort)*(1-header)*(1-overhead)*(1-.8*miss)*(handling?.17:1);
+  const move=p.technique,kind=move?.move,foot=move?.foot??1;
+  const t=move?.age??0,u=clamp(t/(move?.duration??1));
+  const feint=move&&move.height===undefined?sin(PI*u):0;
+  const bike=scissors(kind),fish=kind==='peixinho';
+  const air=bike||fish;
+  const flight=air?ease((t+.48)/.47)*(1-ease(t/.44)):0;
+  const landing=air?ease((t-.02)/.33)*(1-ease((t-.46)/.54)):0;
+  const poseWeight=max(landing,flight);
+  const stepOver=kind==='pedalada'||kind==='dupla pedalada';
+  const swing=sin(PI*u*(kind==='dupla pedalada'?4:2));
+  const fake=(stepOver||kind==='elástico'?swing:kind==='finta de corpo'?1.4*swing:feint)*feint*foot;
+  const freedom=(1-poseWeight)*(1-.7*feint)*(1-weight)*(1-effort)*(1-header)*(1-overhead)*(1-.8*miss)*(handling?.17:1);
   const g=paperStride(p.speed,p.step,s,freedom);
-  const sway=g.roll*.43;
+  const sway=g.roll*.43+.094*fake-.085*pushOff+.055*missed;
   const dip=.302*slide+.122*stand+.255*dive-.635*high+.091*ready+.089*volley;
-  const hipH=.478+g.bounce+jump-dip-(shot?.crouch??0)*weight;
-  const lunge=stand*min(.195,reach*.28)+slide*min(.16,reach*.21);
+  const strikeHeight=move?.height??1.2;
+  const hipH=mix(.478+g.bounce+jump-dip-(shot?.crouch??0)*weight-.07*feint,
+    bike?max(.54,strikeHeight-.45):max(.28,strikeHeight-.27),flight)*(1-.68*landing);
+  const lunge=stand*min(.195,reach*.28)+slide*min(.16,reach*.21)+.18*pushOff+.05*missed;
   const hip=local(sway,hipH,lunge-.35*dive);
-  const lean=g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-.78*slide+1.19*dive-.83*high
-    +(shot?.tilt??0)*weight-.18*kick-.132*lift+.104*ready-.23*miss+.148*header;
-  const yaw=-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide;
+  const lean=g.moving*(.046+.089*g.jog+.121*g.run)+.142*stand-(.76+.25*sin(PI*slide))*slide+1.19*dive-.83*high
+    +(shot?.tilt??0)*weight-.18*kick-.132*lift+.104*ready-.23*miss+(kind==='testada no chão'?.36:.148)*header
+    +(bike?-1:1)*(1.32*flight+1.47*landing)+feint*.09;
+  const yaw=-g.swing*(.135+.047*g.jog+.065*g.run)+(shot?.twist??0)*weight-.27*slide+.32*pushOff+.21*stand+.4*fake+(kind==='meia-bicicleta'?foot*.73:0)*flight
+    +(kind==='desvio de cabeça'?.56*foot*header:0);
   // Inclinação, rotação dos ombros e balanço lateral independentes.
   const right:V3=[-fz,0,fx],ahead:V3=[fx,0,fz];
   const axis=add(mul(ahead,cos(yaw)),mul(right,sin(yaw)));
@@ -98,16 +117,20 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   const crown:V3=[gaze[0]*sin(nod),cos(nod),gaze[2]*sin(nod)];
   const head=body(-.12*dive,.851,.016-.057*g.run*g.moving);
   head[1]=max(head[1],turf+s*.435);
+  if(fish){
+    const meet=local(0,strikeHeight-.11,.798);
+    for(let i=0;i<3;i++)head[i]=mix(head[i],meet[i],flight);
+  }
   if(header){
     // A testa encosta na bola que já foi posicionada pelo motor do cabeceio.
-    const meet=local(0,1.367+jump,.147);
+    const meet=local(0,move?.height?max(.98,strikeHeight-.31):1.367+jump,.147);
     for(let i=0;i<3;i++)head[i]=mix(head[i],meet[i],header);
   }
   if(handling||p.grip||overhead){
     const pull=p.grip?1:overhead||ease(1.2-(p.handPhase??0));
     head[0]-=.105*s*fx*pull;head[2]-=.105*s*fz*pull;
   }
-  const tilt=g.roll*.62+.19*slide+.18*miss;
+  const tilt=g.roll*.62+.19*slide+.18*miss-.26*fake+(kind==='meia-bicicleta'?.55*flight:0);
   const headUp=add(mul(crown,cos(tilt)),mul(ear,sin(tilt)));
   const headSide=add(mul(ear,cos(tilt)),mul(crown,-sin(tilt)));
   const x=mul(face,s),y=mul(headUp,s),z=mul(headSide,s);
@@ -122,7 +145,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
   castPart(shadow,light,head,add(head,mul(gaze,.018*s)),.389*s);
   for(const l of limbs){
     const sign=l.side,leg=paperFoot(g,sign);
-    const striking=shot?shot.foot===sign:sign===1;
+    const striking=shot?shot.foot===sign:sign===foot;
     const strike=striking?kick:0;
     let forward=mix(leg.reach,striking?strike*.605:.013,weight);
     let rise=mix(leg.rise,abs(strike)*.278,weight);
@@ -136,17 +159,44 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       width=mix(width,sign*.128*.91,weight);
     }
     if(volley&&striking){
-      forward=mix(forward,.653,volley);
-      rise=mix(rise,.58,volley);toe=mix(toe,.14,volley);
+      forward=mix(forward,.54+.16*sin(t*8),volley);
+      rise=mix(rise,move?.height?max(.03,strikeHeight-.126):.58,volley);
+      toe=mix(toe,.14,volley);
     }
     if(header){
       forward=mix(forward,sign*.182-.08,header);
       rise+=header*(sign>0?.11:.023);toe-=.38*header;
     }
+    if(feint){
+      const lead=(kind==='dupla pedalada'&&u>.5)?-foot:foot;
+      if(stepOver&&sign===lead){
+        const a=PI*(kind==='dupla pedalada'?u*2%1:u);
+        forward=mix(forward,.25+.32*sin(a),feint);
+        width=mix(width,-sign*.31*cos(a),feint);
+        rise+=.24*sin(a)*feint;
+      }else if(striking){
+        const flick=kind==='lambreta'||kind==='chapéu';
+        width=mix(width,.12*foot+feintOffset(kind as Feint,u,foot),feint);
+        forward=mix(forward,kind==='lambreta'?-.31+.83*u:kind==='caneta'?.52:.36,feint);
+        rise+=(flick?.37:.084)*feint;
+        toe+=(flick?.87:-.22)*feint;
+      }
+    }
+    if(air){
+      const scissor=clamp((t+.32)/.56);
+      const arc=sin(scissor*PI);
+      const travel=fish?-.39: striking?.18+.34*(scissor-.5):-.37+.42*(1-scissor);
+      forward=mix(forward,travel,flight);
+      forward=mix(forward,fish?-.51:.51,landing);
+      width=mix(width,sign*.13,poseWeight);
+      rise=mix(rise,fish?.32+.17*arc:striking?max(.18,strikeHeight-.165)*arc:.21+.61*(1-scissor),flight);
+      rise=mix(rise,.045,landing);
+      toe=mix(toe,striking?.46:-.35,poseWeight);
+    }
     if(effort){
       const missBy=p.action?.result==='miss'?.22:0;
       const target=max(.06,min(1.03,reach-.218-missBy));
-      const attack=dive?-.55-sign*.096:sign===1?target:slide?.26:-.186;
+      const attack=dive?-.55-sign*.096:sign===1?target+.12*pushOff:slide?.26-.34*pushOff:-.186;
       forward=mix(forward,attack,effort);
       width=mix(width,sign===1&&!dive?.02:sign*(slide?.235:.196),effort);
       rise=mix(rise,dive&&sign===1?.13:slide&&sign<0?.068:.013,effort);
@@ -185,6 +235,11 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
       const outward=striking?.48:.571;
       aim(body(sign*outward,.24,.15*sin(swing)),body(sign*(outward+.136),.177+.22*abs(swing),.352*sin(swing)),weight);
     }
+    if(air){
+      const dir=fish?1:-1;
+      aim(local(sign*.41,.64,dir*.45),local(sign*.53,.42,dir*.77),flight);
+      aim(local(sign*.42,.28,dir*.32),local(sign*.52,.06,dir*.58),landing);
+    }
     if(header)aim(body(sign*.485,.29,0),body(sign*.599,.178,-.138),header);
     if(ready)aim(body(sign*.455,.181,.098),body(sign*.513,.239,.279),ready);
     if(effort){
@@ -196,7 +251,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
         const elbowAt=add(blend(shoulder,handAt,.52),mul(right,sign*.153*s));
         aim(elbowAt,handAt,dive);
       }else if(slide){
-        aim(local(sign*.398,.314,-.143),local(sign*.45,sign>0?.108:.215,sign>0?-.345:.18),slide);
+        aim(local(sign*.398,.314,-.143),local(sign*.45,sign>0?.108:.215,sign>0?-.345+.27*pushOff:.18),slide);
       }else{
         aim(local(sign*.459,.496,-.088),local(sign*.578,.439,sign>0?-.238:.251),stand);
       }
