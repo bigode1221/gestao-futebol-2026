@@ -1,3 +1,4 @@
+import {nextFootLevel} from '../engine/footwork';
 import {marketClub} from '../engine/marketClubs';
 import {hasRoom} from '../engine/transferMarket';
 import { ambitious } from '../engine/transferMarket';
@@ -531,7 +532,7 @@ export const SquadView: React.FC<SquadViewProps> = ({ save, club, subTab, onProm
                 {positionLabel(selectedPlayer)} • {selectedPlayer.age} anos • {selectedPlayer.nationality}{' '}
                 ({REGION_LABELS[selectedPlayer.region]})
               </div>
-              <div className="text-[10px] text-cyan-200">{footLabel(selectedPlayer)}</div>
+              <div className="text-[10px] text-cyan-200">{footLabel(selectedPlayer)} · {nextFootLevel(selectedPlayer)}</div>
               {currentSlot && <div className="text-[10px] mt-1 text-slate-300">
                 <strong className="text-emerald-300">{currentSlot.label} · {ROLES[currentSlot.roleId].shortName} · {calculateRoleAffinity(selectedPlayer,currentSlot.roleId,currentSlot.x)}%</strong>
                 <p>{roleReason(selectedPlayer,currentSlot.roleId,currentSlot.x)}</p>

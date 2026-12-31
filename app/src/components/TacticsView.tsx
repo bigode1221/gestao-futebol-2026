@@ -1,3 +1,4 @@
+import {fitAdvice,footScout} from '../engine/footwork';
 import {resolveOnPitchCaptain} from '../engine/mentoring';
 import { Link2 } from 'lucide-react';
 import { describePair, nearbyPairs } from '../engine/partnerships';
@@ -526,10 +527,17 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
 
             {selectedPlayer && <div className="mt-1 text-[10px] leading-snug" data-role-preview>
               <div className="text-slate-300">{footLabel(selectedPlayer)}</div>
+              <p className="text-sky-200">{fitAdvice(selectedPlayer,selectedSlot)}</p>
               <div className="font-bold text-emerald-300">{ROLES[selectedSlot.roleId].name}</div>
               {profile&&<div className="text-slate-200">Geral {profile.overall} · Atributos da função {profile.ability} · Prontidão {profile.readiness}% · Experiência {profile.experience}%</div>}
               <div className="text-slate-300">{roleReason(selectedPlayer, selectedSlot.roleId, selectedSlot.x)}</div>
             </div>}
+            {selectedSlot.macroHint!=='GOL'&&<label className="flex items-center gap-2 text-xs mt-2">Com bola
+              <select className="flex-1 min-w-0 rounded p-1 bg-slate-900 text-white" aria-label="Saída com bola"
+               value={selectedSlot.carrySide??'auto'} onChange={e=>onUpdateTactic({...tactic,slots:tactic.slots.map((s,i)=>i===selectedSlotIdx?{...s,carrySide:e.target.value as typeof s.carrySide}:s)})}>
+                <option value="auto">Automático</option><option value="line">Buscar a linha</option><option value="inside">Cortar para dentro</option>
+              </select>
+            </label>}
             {selectedSlot.macroHint!=='GOL'&&<label className="flex items-center gap-2 text-xs mt-2">Tarefa
               <select className="rounded bg-slate-900 text-white p-1 flex-1" value={selectedSlot.duty??''} onChange={e=>{
                 const duty=e.target.value as 'defender'|'apoiar'|'atacar'|'';
@@ -1282,6 +1290,29 @@ export const TacticsView: React.FC<TacticsViewProps> = ({
               </div>}
             </div>;
           })}
+          <details className="border-t border-slate-800 pt-2 text-xs">
+            <summary className="cursor-pointer text-emerald-300 font-bold">Escanteios por lado e efeito</summary>
+            {(['left','right'] as const).map(side=>{
+              const config=sp.cornerFeet?.[side]??{};
+              const label=side==='left'?'Esquerda':'Direita';
+              const set=(key:string,id:string)=>updateSetPieces({cornerFeet:{...sp.cornerFeet,[side]:{...config,[key]:id||undefined}}});
+              const taker=onField.find(p=>p.id===config.first)??onField.find(p=>p.id===config.backup)??onField.find(p=>p.id===sp.cornerTakerId);
+              return <div key={side} className="space-y-1.5 mt-3"><b>{label}</b>
+                {(['first','backup'] as const).map(k=><label key={k} className="flex gap-1 items-center">{k==='first'?'Cobrador':'Reserva'}
+                  <select value={config[k]??''} aria-label={label+(k==='first'?' cobrador':' reserva')} onChange={e=>set(k,e.target.value)} className="bg-slate-900 p-1.5 rounded text-white flex-1 min-w-0">
+                    <option value="">Usar geral</option>
+                    {(live?onField:club.players).filter(p=>p.id!==config[k==='first'?'backup':'first']).map(p=><option key={p.id} value={p.id}>{p.name} · {footScout(p,false)}</option>)}
+                  </select>
+                </label>)}
+                <label className="flex gap-2 items-center">Curva
+                  <select aria-label={label+' curva'} value={config.swing??'auto'} onChange={e=>set('swing',e.target.value)} className="flex-1 bg-slate-900 p-1.5 rounded text-white">
+                    <option value="auto">Natural</option><option value="in">Fechada</option><option value="out">Aberta</option>
+                  </select>
+                </label>
+                {taker&&<p className="text-slate-400 text-[10px]">{taker.name} · {taker.preferredFoot==='Ambidestro'?'usa os dois pés':(side==='left')===(taker.preferredFoot==='Direito')?'fecha de chapa':'abre de chapa'}. A curva oposta exige a parte externa ou a outra perna.</p>}
+              </div>
+            })}
+          </details>
           <div className="border-t border-slate-800 pt-2.5 space-y-2">
             <div className="text-[10px] font-bold uppercase text-sky-400">Ordem da Braçadeira (2º e 3º Capitães)</div>
             {[0, 1].map((idx) => {

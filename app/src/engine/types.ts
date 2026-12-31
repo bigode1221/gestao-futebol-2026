@@ -228,6 +228,7 @@ export interface Player {
   region: FaceRegion;
   macroPosition: MacroPosition;
   weakFoot?: number; // 1–20
+  footPractice?:number;
   preferredSide?: 'Esquerda' | 'Direita' | 'Centro' | 'Ambos';
   preferredFoot: 'Direito' | 'Esquerdo' | 'Ambidestro';
   naturalRole: RoleId;
@@ -298,6 +299,7 @@ export type IndividualInstruction =
   | 'chutar_menos';
 
 export interface TacticSlot {
+  carrySide?:'auto'|'inside'|'line';
   duty?:'defender'|'apoiar'|'atacar';
   slotIndex: number;
   label: string;
@@ -352,6 +354,7 @@ export interface SetPiecesConfig {
   penaltyTakerId: string | null;
   freeKickTakerId: string | null;
   cornerTakerId: string | null;
+  cornerFeet?:Partial<Record<'left'|'right',{first?:string;backup?:string;swing?:'auto'|'in'|'out'}>>;
   cornerRoutine?: 'primeira_trave' | 'segunda_trave' | 'curto';
   cornerCover?: 2 | 3;
   planFrom?:number;
@@ -363,7 +366,7 @@ export interface SetPiecesConfig {
   gamePlanChaseGoal: boolean;
 }
 
-export type MarkingOrder = { kind: "nearest" } | { kind: "specific"; targetId: string; fixtureKey: string };
+export type MarkingOrder = { kind: "nearest" } | { kind: "specific"; targetId: string; fixtureKey: string; show?:import('./footwork').ForceSide };
 
 export interface TeamTactic {
   markingOrders?: Record<string, MarkingOrder>;

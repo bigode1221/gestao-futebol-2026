@@ -107,7 +107,11 @@ function exercise(s:LiveMatchState,period:Period){
     const cue=(frame:number,x:number,y:number,change:(b:Ball,from:string)=>void)=>{
         edits.push({frame,apply:state=>{
             const z=state.spatial!;
-            z.visualAt=undefined; z.impact=undefined;z.throwMotion=undefined;
+            if(frame===13||frame===18){
+                const placed=frame===13?point(104.75,.25):point(65,0);
+                near(z.ball.x,placed.x);near(z.ball.y,placed.y);
+            }
+            z.runOut=undefined;z.visualAt=undefined; z.impact=undefined;z.throwMotion=undefined;
             const b:Ball={...point(x,y),restart:null,restartSide:'home',carrier:null,wait:0,flight:null};
             z.ball=b;
             const from=z.agents.find(p=>p.side==='home'&&p.slot===9)!.id;
@@ -142,7 +146,10 @@ function exercise(s:LiveMatchState,period:Period){
         near(frames[i].ballX*1.05,pos.x);near(frames[i].ballY*.68,pos.y);
         assert(frames[i].ballRestart);
     };
-    at(0,77,19);at(4,94,34);at(10,104.75,.25);at(15,65,0);
+    at(0,77,19);at(4,94,34);// Durante o primeiro segundo a câmera acompanha a bola além da linha (0.42).
+    assert(frames[10].runOut && frames[10].restartKind==='corner' && (frames[10].ballX-50)*sign>50);
+    assert(frames[15].runOut && frames[15].restartKind==='throw' && (frames[15].ballY-50)*sign< -50);
+
     assert.equal(frames[19].homeStats?.offsides,period);
     const linesman=readMatchScene(s,{frames,cursor:19}).people.find(p=>p.flagRaised);
     assert.equal(linesman?.id,period===1?'assistant-north':'assistant-south');

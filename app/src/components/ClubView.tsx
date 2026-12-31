@@ -1,3 +1,4 @@
+import {footScout,trainingNames,nextFootLevel} from '../engine/footwork';
 import {OpenTraining} from './OpenTraining';
 import {marketClubs,divisionOf} from '../engine/marketClubs';
 import {exitBlock,exitCapacity} from '../engine/transferMarket';
@@ -143,6 +144,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
   const matchesOrigin=(c:Club)=>(!country||country===c.country)&&(!division||division===divisionOf(save,c));
   const [marketPage,setMarketPage]=useState(0);
   const [contractFilter,setContractFilter]=useState('Todos');const [selectedContracts,setSelectedContracts]=useState<string[]>([]);const [renewMonths,setRenewMonths]=useState(12);const [contractSort,setContractSort]=useState('Prazo');
+  const [footFilter,setFootFilter]=useState('');
   const [roleFilter,setRoleFilter]=useState('');const [statusFilter,setStatusFilter]=useState('Todos');const [ageFilter,setAgeFilter]=useState('Todos');const [minOvr,setMinOvr]=useState(0);const [cashOnly,setCashOnly]=useState(false);const [marketSort,setMarketSort]=useState('OVR');
   const [negotiation,setNegotiation]=useState<{kind:DealKind;clubId:string;player:Club['players'][number]}|null>(null);
   const [reportModal,setReportModal]=useState<{club:Club;player:Club['players'][number];full:boolean}|null>(null);
@@ -309,6 +311,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
     for (const c of catalogue) {
       if (c.id===userClub.id||!matchesOrigin(c)||origin&&origin!==c.id)continue;
       for (const p of c.players) {
+        if(footFilter&&p.preferredFoot!==footFilter)continue;
         if(observing&&!watched.has(p.id))continue;
         if(roleFilter&&p.naturalRole!==roleFilter||cashOnly&&p.marketValue>availableCash(save,userClub)||p.overall<minOvr)continue;
         if(ageFilter==='≤23'&&p.age>23||ageFilter==='24–29'&&(p.age<24||p.age>29)||ageFilter==='30+'&&p.age<30)continue;
@@ -320,7 +323,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
     }
     if(observing)return list.sort((a,b)=>Number(priority.has(b.player.id))-Number(priority.has(a.player.id))||a.player.name.localeCompare(b.player.name));
     return list.sort((a,b)=>marketSort==='Potencial'?b.player.potential-a.player.potential:marketSort==='Idade'?a.player.age-b.player.age:marketSort==='Valor'?a.player.marketValue-b.player.marketValue:marketSort==='Contrato'?contractMonths(a.player,save)-contractMonths(b.player,save):b.player.overall-a.player.overall);
-  }, [save,userClub,catalogue,observing,country,division,origin,marketMacro,marketSearch,roleFilter,statusFilter,ageFilter,minOvr,cashOnly,marketSort]);
+  }, [save,userClub,catalogue,observing,country,division,origin,marketMacro,marketSearch,footFilter,roleFilter,statusFilter,ageFilter,minOvr,cashOnly,marketSort]);
 
 
   if(subTab==='propostas')return <div className="h-full overflow-auto">
@@ -396,8 +399,15 @@ export const ClubView: React.FC<ClubViewProps> = ({
           </div>
         )}
 
+        {marketMode!=='sell'&&<label className="flex items-center gap-2 text-[11px] font-semibold text-emerald-300 shrink-0">
+          Pé preferido
+          <select aria-label="Filtrar pé preferido" value={footFilter} className="bg-slate-800 text-white p-1 rounded" onChange={e=>{setFootFilter(e.target.value);setMarketPage(0)}}>
+            <option value="">Todos</option><option value="Direito">Destro</option><option value="Esquerdo">Canhoto</option><option value="Ambidestro">Ambidestro</option>
+          </select>
+          {footFilter&&<button onClick={()=>{setMarketPage(0);setFootFilter('')}}>Limpar</button>}
+        </label>}
         {marketMode==='buy'&&advanced&&(()=>{const weak=squadWeakestSector(userClub);return <div className="flex flex-wrap gap-1 text-[10px] shrink-0 items-center"><select className="bg-slate-800 rounded p-1" value={roleFilter} onChange={e=>{setRoleFilter(e.target.value);setMarketPage(0);}}><option value="">Todas funções</option>{ROLE_LIST.map(r=><option key={r.id} value={r.id}>{r.shortName}</option>)}</select><select className="bg-slate-800 rounded p-1" value={statusFilter} onChange={e=>{setStatusFilter(e.target.value);setMarketPage(0);}}>{['Todos','Até 6m','Venda','Empréstimo'].map(x=><option key={x}>{x}</option>)}</select><select className="bg-slate-800 rounded p-1" value={ageFilter} onChange={e=>{setAgeFilter(e.target.value);setMarketPage(0);}}>{['Todos','≤23','24–29','30+'].map(x=><option key={x}>{x}</option>)}</select><label>OVR ≥ <input type="number" min={0} max={99} className="w-12 bg-slate-800 rounded p-1" value={minOvr} onChange={e=>setMinOvr(Number(e.target.value))}/></label><label><input type="checkbox" checked={cashOnly} onChange={e=>setCashOnly(e.target.checked)}/> Cabe no caixa</label><select className="bg-slate-800 rounded p-1" value={marketSort} onChange={e=>setMarketSort(e.target.value)}>{['OVR','Potencial','Idade','Valor','Contrato'].map(x=><option key={x}>{x}</option>)}</select><button type="button" className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-500/40 text-sky-300 font-bold" onClick={()=>{setMarketMacro(weak.macro);setCashOnly(true);setMarketSort('OVR');setMarketPage(0);}}>Carência: {weak.macro} (méd {weak.avgOvr})</button><span>Olheiros {(save.scoutAssignments??[]).filter(x=>!x.ready).length}/{scoutCapacity(userClub)}</span></div>;})()}
-        {reportModal&&(()=>{const {club:rc,player:rp,full}=reportModal;const v=buildScoutVerdict(rp,userClub,save);return <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Relatório de olheiro"><div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-[#111929] p-3 space-y-2 text-xs"><div className="flex items-center justify-between border-b border-slate-800 pb-2"><div className="flex items-center gap-2"><PlayerAvatar player={rp} jerseyColor={rc.primaryColor} size={32} facepackEnabled={save.facepackEnabled}/><div><b className="text-sm text-white">{rp.name}</b>{full&&ambitious(rp)&&<p>Super Ambicioso · Pode pedir saída em caso de salto esportivo.</p>}<p className="text-[10px] text-slate-400">{rc.name} · {rp.macroPosition} ({ROLES[rp.naturalRole].shortName}) · {rp.age} anos · Pé {rp.preferredFoot}</p></div></div><div className="flex items-center gap-2"><span className="px-2 py-1 rounded bg-emerald-500/20 border border-emerald-400 text-emerald-300 font-black">Nota {v.grade}</span><button type="button" className="rounded bg-slate-800 px-2 py-1" onClick={()=>setReportModal(null)}>Fechar</button></div></div><div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]"><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">OVR / POT</span><b>{full?`${rp.overall} / ${rp.potential}`:`${Math.max(1,rp.overall-3)}–${Math.min(99,rp.overall+3)} / ${scoutRange(rp,scoutLv,false)}`}</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Risco lesão</span><b className={v.injuryRisk==='Elevado'?'text-rose-300':'text-emerald-300'}>{v.injuryRisk}</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Contrato</span><b>{v.months} meses</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Salário est.</span><b>R$ {v.wageMonthlyK}K/mês</b></div></div><div className="rounded bg-[#090D16] p-2"><span className="text-slate-400 text-[10px] block">Pontos fortes identificados</span><b className="text-emerald-300">{v.strengths.join(' · ')}</b>{full&&<p className="text-[10px] text-slate-300 mt-1">Personalidade: <b>{rp.personality}</b> (Profissionalismo {rp.hidden.profissionalismo}/20 · Pressão {rp.hidden.pressao}/20)</p>}</div>{full?<div className="grid grid-cols-3 gap-1 text-[10px]">{Object.entries(rp.attributes).map(([k,val])=><div key={k} className="flex justify-between rounded bg-[#090D16] px-2 py-1"><span className="text-slate-400 capitalize">{k}</span><b className="text-white">{val}</b></div>)}</div>:<p className="text-[11px] text-amber-200">Relatório simples (7 dias). Solicite Observação Completa (30 dias) para revelar todos os atributos exatos e a personalidade.</p>}</div></div>;})()}
+        {reportModal&&(()=>{const {club:rc,player:rp,full}=reportModal;const v=buildScoutVerdict(rp,userClub,save);return <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="Relatório de olheiro"><div className="w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-xl border border-slate-700 bg-[#111929] p-3 space-y-2 text-xs"><div className="flex items-center justify-between border-b border-slate-800 pb-2"><div className="flex items-center gap-2"><PlayerAvatar player={rp} jerseyColor={rc.primaryColor} size={32} facepackEnabled={save.facepackEnabled}/><div><b className="text-sm text-white">{rp.name}</b>{full&&ambitious(rp)&&<p>Super Ambicioso · Pode pedir saída em caso de salto esportivo.</p>}<p className="text-[10px] text-slate-400">{rc.name} · {rp.macroPosition} ({ROLES[rp.naturalRole].shortName}) · {rp.age} anos · {footScout(rp,full)}</p></div></div><div className="flex items-center gap-2"><span className="px-2 py-1 rounded bg-emerald-500/20 border border-emerald-400 text-emerald-300 font-black">Nota {v.grade}</span><button type="button" className="rounded bg-slate-800 px-2 py-1" onClick={()=>setReportModal(null)}>Fechar</button></div></div><div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[11px]"><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">OVR / POT</span><b>{full?`${rp.overall} / ${rp.potential}`:`${Math.max(1,rp.overall-3)}–${Math.min(99,rp.overall+3)} / ${scoutRange(rp,scoutLv,false)}`}</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Risco lesão</span><b className={v.injuryRisk==='Elevado'?'text-rose-300':'text-emerald-300'}>{v.injuryRisk}</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Contrato</span><b>{v.months} meses</b></div><div className="rounded bg-[#090D16] p-1.5"><span className="text-slate-400 block">Salário est.</span><b>R$ {v.wageMonthlyK}K/mês</b></div></div><div className="rounded bg-[#090D16] p-2"><span className="text-slate-400 text-[10px] block">Pontos fortes identificados</span><b className="text-emerald-300">{v.strengths.join(' · ')}</b>{full&&<p className="text-[10px] text-slate-300 mt-1">Personalidade: <b>{rp.personality}</b> (Profissionalismo {rp.hidden.profissionalismo}/20 · Pressão {rp.hidden.pressao}/20)</p>}</div>{full?<div className="grid grid-cols-3 gap-1 text-[10px]">{Object.entries(rp.attributes).map(([k,val])=><div key={k} className="flex justify-between rounded bg-[#090D16] px-2 py-1"><span className="text-slate-400 capitalize">{k}</span><b className="text-white">{val}</b></div>)}</div>:<p className="text-[11px] text-amber-200">Relatório simples (7 dias). Solicite Observação Completa (30 dias) para revelar todos os atributos exatos e a personalidade.</p>}</div></div>;})()}
         {marketMode==='sell'&&<><div className="flex gap-1 flex-wrap shrink-0 text-xs">{['Vencidos','Até 6m','Até 1a','Até 2a','Todos'].map(f=><button key={f} className={`px-2 py-1 rounded ${f===contractFilter?'bg-emerald-600':'bg-slate-800'}`} onClick={()=>{setContractFilter(f);setSelectedContracts([]);}}>{f} ({userClub.players.filter(p=>filterContract(p,f)).length})</button>)}<label><input type="checkbox" checked={userClub.autoRenew??false} onChange={e=>{const n=structuredClone(save);n.clubs.find(c=>c.id===userClub.id)!.autoRenew=e.target.checked;onUpdateSave(n);}}/> Auto-renovar (custo salarial)</label></div><div className="flex gap-1 items-center text-xs shrink-0"><button className="bg-slate-800 p-1 rounded" onClick={()=>setSelectedContracts(contracts.filter(p=>!p.loan).map(p=>p.id))}>Marcar todos</button><select className="bg-slate-800" value={contractSort} onChange={e=>setContractSort(e.target.value)}>{['Prazo','Força','Salário'].map(x=><option key={x}>{x}</option>)}</select><select className="bg-slate-800" value={renewMonths} onChange={e=>setRenewMonths(Number(e.target.value))}>{[6,12,24,36,48,60].map(x=><option key={x} value={x}>{x} meses</option>)}</select><button disabled={!selectedContracts.length} className="bg-emerald-700 p-1 rounded disabled:opacity-40" onClick={()=>{if(!window.confirm(`Renovar ${selectedContracts.length} contratos?`))return;const r=renewBatch(save,selectedContracts,renewMonths);onUpdateSave(r.save);setFeedback(r.messages.join(' · '));setSelectedContracts([]);}}>Renovar {selectedContracts.length}</button><span>Folha mensal R$ {(weeklyPayroll(userClub,save)*4.33).toFixed(2)} mi</span></div></>}
         {negotiation&&<MarketNegotiation key={negotiation.kind+negotiation.player.id} save={save} {...negotiation} onClose={()=>setNegotiation(null)} onCommit={(next,msg)=>{onUpdateSave(next);setFeedback(msg);setNegotiation(null);}}/>}
         {marketMode==='buy'&&<div className="flex justify-between items-center text-[11px] shrink-0"><button disabled={page===0} onClick={()=>setMarketPage(Math.max(0,page-1))} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Anterior</button><span>{marketPlayers.length} atletas · página {page+1}/{Math.max(1,Math.ceil(marketPlayers.length/30))}</span><button disabled={(page+1)*30>=marketPlayers.length} onClick={()=>setMarketPage(page+1)} className="bg-slate-800 rounded px-3 py-1 disabled:opacity-40">Próxima</button></div>}
@@ -426,7 +436,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
             const filteredForeign=foreignClubs.filter(fc=>intlRegion==='Todos'||fc.marketRegion===intlRegion);
             const q=marketSearch.trim().toLowerCase();
             const rows=filteredForeign.flatMap(fc=>fc.players.map(fp=>({fc,fp}))).filter(({fc,fp})=>
-              (marketMacro==='ALL'||fp.macroPosition===marketMacro)&&
+              (!footFilter||fp.preferredFoot===footFilter)&&(marketMacro==='ALL'||fp.macroPosition===marketMacro)&&
               (!q||fp.name.toLowerCase().includes(q)||fc.name.toLowerCase().includes(q)||fc.country.toLowerCase().includes(q))
             ).sort((a,b)=>b.fp.overall-a.fp.overall).slice(0,45);
             return <div className="space-y-2 text-xs">
@@ -452,7 +462,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
                     const ask=foreignAskingPrice(save,fc.id,fp.id,fp.marketValue);
                     const canAfford=availableCash(save,userClub)>=ask;
                     return <tr key={fp.id} className="border-b border-slate-800/60">
-                      <td className="py-1.5 font-bold text-white">{fp.name}<span className="block text-[9px] text-slate-400 font-normal">{ROLES[fp.naturalRole].shortName} · {fp.nationality}</span></td>
+                      <td className="py-1.5 font-bold text-white">{fp.name}<span className="block text-[9px] text-slate-400 font-normal">{ROLES[fp.naturalRole].shortName} · {fp.nationality} · {footScout({...fp,weakFoot:fp.weakFoot??7+Math.abs(fp.faceSeed)%9},!!fp.scouted)}</span></td>
                       <td className="py-1.5 text-slate-300">{fc.name}<span className="block text-[9px] text-slate-500">{fc.country} · Rep {fc.reputation}</span></td>
                       <td className="py-1.5 text-center"><span className={`text-[9px] px-1.5 py-0.5 rounded border font-bold ${getMacroColor(fp.macroPosition)}`}>{fp.macroPosition}</span></td>
                       <td className="py-1.5 text-center text-slate-400">{fp.age}</td>
@@ -468,7 +478,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 </tbody>
               </table>
             </div>;
-          })():marketMode==='free'?<div className="space-y-1.5">{!(save.freeAgents?.length)&&<p className="text-xs text-slate-400">Nenhum agente livre disponível.</p>}{(save.freeAgents??[]).map(player=><div key={player.id} className="flex justify-between items-center p-2 bg-slate-900 rounded text-xs"><span>{player.name} · {player.age} anos · {player.overall} OVR</span><button className="bg-emerald-600 rounded px-2 py-1" onClick={()=>setNegotiation({kind:'free',clubId:'',player})}>Negociar</button></div>)}</div>:marketMode === 'buy' ? (
+          })():marketMode==='free'?<div className="space-y-1.5">{!(save.freeAgents?.length)&&<p className="text-xs text-slate-400">Nenhum agente livre disponível.</p>}{(save.freeAgents??[]).filter(p=>!footFilter||p.preferredFoot===footFilter).map(player=><div key={player.id} className="flex justify-between items-center p-2 bg-slate-900 rounded text-xs"><span>{player.name} · {footScout(player,!!player.scouted)} · {player.age} anos · {player.overall} OVR</span><button className="bg-emerald-600 rounded px-2 py-1" onClick={()=>setNegotiation({kind:'free',clubId:'',player})}>Negociar</button></div>)}</div>:marketMode === 'buy' ? (
             <table className="market-table">
               <thead>
                 <tr>
@@ -498,7 +508,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
                             facepackEnabled={save.facepackEnabled}
                           />
                           <div>
-                            <div>{player.name}</div>
+                            <div>{player.name}</div><div className="text-emerald-300 text-[10px]">{footScout(player,revealed)}</div>
                             <button className="text-amber-300 text-[10px]" aria-pressed={!!watched} onClick={()=>onUpdateSave(watchPlayer(save,club.id,player.id,'toggle'))}>{watched?'★ Favorito':'☆ Favoritar'}</button>
                             {observing&&<button className="block text-sky-300 text-[10px]" aria-pressed={!!watched?.priority} onClick={()=>onUpdateSave(watchPlayer(save,club.id,player.id,'priority'))}>{watched?.priority?'Prioritário':'Priorizar'}</button>}
                             <div className="text-[9px] text-slate-400">{ROLES[player.naturalRole].shortName}</div>
@@ -681,7 +691,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
             </div>
             {userClub.extraSpecialistSession && (
               <p className="text-[10px] text-emerald-300">
-                ✓ Ativo para o próximo jogo: {userClub.extraSpecialistSession.focus} ({userClub.extraSpecialistSession.playerIds.map(id => userClub.players.find(p => p.id === id)?.name).filter(Boolean).join(', ')})
+                ✓ Sessão · {trainingNames[userClub.extraSpecialistSession.focus as keyof typeof trainingNames]??userClub.extraSpecialistSession.focus} ({userClub.extraSpecialistSession.playerIds.map(id => userClub.players.find(p => p.id === id)?.name).filter(Boolean).join(', ')})
               </p>
             )}
             <div className="flex gap-1.5">
@@ -690,6 +700,7 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 <option value="escanteios">Escanteios</option>
                 <option value="penaltis">Pênaltis</option>
                 <option value="finalizacao">Finalização</option>
+                {Object.entries(trainingNames).map(([key,label])=><option key={key} value={key}>{label}</option>)}
               </select>
               <select className="flex-1 bg-[#090D16] border border-slate-700 rounded px-2 py-1 text-[11px] text-white" value="" onChange={e => { const id = e.target.value; if (!id) return; setExtraPlayers(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id].slice(-2)); }}>
                 <option value="">Selecionar atleta ({extraPlayers.length}/2)...</option>
@@ -698,6 +709,9 @@ export const ClubView: React.FC<ClubViewProps> = ({
                 ))}
               </select>
             </div>
+            {extraFocus.startsWith('pe_')&&<div className="text-[11px] text-sky-200">Treino do pé secundário · 10 de carga e 4 de energia. A evolução é gradual.
+              {userClub.players.filter(p=>extraPlayers.includes(p.id)).map(p=><p key={p.id}>{p.name} · {footScout(p,true)} · {nextFootLevel(p)}</p>)}
+            </div>}
             {userClub.players.filter(p=>extraPlayers.includes(p.id) && (p.stamina<72 || (p.trainingLoad??28)>60)).map(p=><p key={p.id} className="text-amber-200">{p.name} está perto do limite físico. O preparador recomenda adiar.</p>)}<button
               type="button"
               disabled={!extraPlayers.length || !nextFx || userClub.extraSpecialistSession?.fixtureId===nextFx.id}

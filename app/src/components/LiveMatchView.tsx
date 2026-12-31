@@ -1,3 +1,4 @@
+import {FootPanel} from './FootPanel';
 import {PossessionPanel} from './PossessionPanel';
 import {OpportunityPanel} from './OpportunityPanel';
 import {pauseAtRestart,visibleEdit} from './pausedEdit';
@@ -1112,6 +1113,7 @@ export const LiveMatchView: React.FC<LiveMatchViewProps> = ({
             {[
             ['Posse',`${match.homeStats.possession}%`,`${match.awayStats.possession}%`],['Finalizações',match.homeStats.shots,match.awayStats.shots],['No alvo',match.homeStats.shotsOnTarget,match.awayStats.shotsOnTarget],['xG',match.homeStats.xg.toFixed(2),match.awayStats.xg.toFixed(2)],['Passes certos',`${homePassPct}%`,`${awayPassPct}%`],['Desarmes',match.homeStats.tacklesWon,match.awayStats.tacklesWon],['Faltas',match.homeStats.fouls,match.awayStats.fouls],['Escanteios',match.homeStats.corners,match.awayStats.corners],['Laterais cobrados',match.homeStats.throwIns??0,match.awayStats.throwIns??0],['Amarelos',match.homeStats.yellowCards,match.awayStats.yellowCards],['Vermelhos',match.homeStats.redCards,match.awayStats.redCards]
           ].map(([label,h,a])=><div key={label}><b>{h}</b><span>{label}</span><b>{a}</b></div>)}
+            <FootPanel match={base} live userClubId={userClubId}/>
             <OpportunityPanel live counts={frame?frame.finishing:base.spatial?.telemetry.finishing?.counts}
               home={match.homeShort} away={match.awayShort}/>
             <PossessionPanel live counts={frame?frame.possessions:base.spatial?.telemetry.possessions?.counts}

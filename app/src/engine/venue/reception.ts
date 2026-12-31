@@ -22,7 +22,7 @@ export function receiveBall(a:MatchMicroStep,b:MatchMicroStep,f:number,people:Pe
   const height=Math.min(1.34,touch.height/size),high=height>.62;
   // Abre o corpo de lado para receber de costas, sem girar 180° em um passo.
   const lateral=Math.sin(touch.angle);
-  const foot=Math.abs(lateral)<.16?touch.foot:lateral<0?-1:1;
+  const foot=touch.fixed||Math.abs(lateral)<.16?touch.foot:lateral<0?-1:1;
   const facing=attackDirection(dot.team,period)===1?0:Math.PI;
   const yaw=facing+foot*Math.min(1.22,Math.max(0,Math.abs(touch.angle)-.28));
   const forward=high?.37:.485, width=high?0:foot*.15;

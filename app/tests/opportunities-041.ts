@@ -180,7 +180,7 @@ playSpatialMinute(m,true,[{frame:1,apply:s=>{
     const y=34+3.72;
     const g=z.agents.find(a=>a.side==='away'&&a.slot===0)!;
     Object.assign(g,{x:91,y:25});
-    Object.assign(b.flight!,{vx:29,vy:(y-b.y)/(105.11-b.x)*29,vz:0,z:0});
+    Object.assign(b.flight!,{bend:undefined,vx:29,vy:(y-b.y)/(105.11-b.x)*29,vz:0,z:0});
     return s;
 }},{frame:3,apply:s=>{
     const b=z.ball;

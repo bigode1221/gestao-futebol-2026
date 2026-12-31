@@ -1,3 +1,4 @@
+import {footScout,type ForceSide} from '../engine/footwork';
 import type { Player, TeamTactic } from '../engine/types';
 import { currentOrders } from '../engine/marking';
 
@@ -24,7 +25,7 @@ export function MarkingControl({ marker, tactic, opponent, live, sentOff, onUpda
   const targets = opponent?.tactic.slots.flatMap(slot => {
     const p = opponent.players.find(q => q.id === slot.playerId);
     if (!p || slot.macroHint === 'GOL' || opponent.unavailable?.includes(p.id)) return [];
-    return [{ id: p.id, label: `#${p.shirtNumber ?? '—'} · ${slot.label} · ${p.name}` }];
+    return [{ id: p.id, label: `#${p.shirtNumber ?? '—'} · ${slot.label} · ${p.name} · ${footScout(p,false)}` }];
   }) ?? [];
   const missing = order?.kind === 'specific' && !targets.some(p => p.id === order.targetId);
   const value = !order ? 'plan' : order.kind === 'nearest' || missing ? 'nearest' : 'target:' + order.targetId;
@@ -57,6 +58,16 @@ export function MarkingControl({ marker, tactic, opponent, live, sentOff, onUpda
       </select>
     </label>
     {missing && <p role="status" className="mt-1 text-amber-300">Alvo indisponível. Marcar o mais próximo.</p>}
+    {!missing&&order?.kind==='specific'&&<div className="mt-2">
+      <label className="flex items-center justify-between gap-2">Orientar o rival
+        <select aria-label="Orientar o rival" className="min-w-0 rounded p-1.5 bg-slate-900 text-white border border-slate-700" value={order.show??'auto'}
+          onChange={e=>onUpdate({...tactic,markingOrders:{...orders,[marker.id]:{...order,show:e.target.value as ForceSide}}})}>
+          <option value="auto">Automático</option><option value="weak">Induzir pé fraco</option>
+          <option value="inside">Fechar o centro</option><option value="line">Fechar a linha</option>
+        </select>
+      </label>
+      {order.show==='weak'&&<p className="mt-1 text-amber-200">{opponent?.players.find(p=>p.id===order.targetId)?.preferredFoot==='Ambidestro'?'Ambidestro. Priorize proteger o gol.':'Sem cobertura, o marcador evita abrir o centro.'}</p>}
+    </div>}
     {!missing && order?.kind === 'specific' && <p className="mt-1 text-emerald-200">
       {targets.find(p => p.id === order.targetId)?.label} · só nesta partida
     </p>}

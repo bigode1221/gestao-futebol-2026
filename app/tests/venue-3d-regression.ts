@@ -8,6 +8,7 @@ import { actorMesh, matchLooks, readMatchScene } from '../src/engine/venue/actor
 import { cameraMatrix, color, project } from '../src/engine/venue/mesh';
 import { cityMotion } from '../src/engine/venue/city';
 import { Mesh } from '../src/engine/venue/mesh';
+import { statureScale } from '../src/engine/venue/athlete';
 import { playerLook } from '../src/engine/playerLook';
 
 const save=createNewGameSave({managerName:'Teste 3D',managerNationality:'Brasil',userClubId:''});
@@ -74,7 +75,22 @@ for(const dot of frames[26].dots){
   assert.equal(isolated.z,(dot.y-50)*.68);
   assert.equal(p.number,dot.shirtNumber);
 }
-assert.equal(at.ball[0],(frames[26].ballX-50)*1.05);
+// Em voo a amostra é exata. No domínio a referência é a chuteira (desde a 0.42).
+const flight=frames.findIndex(f=>f.ballFlight&&!f.strike&&!f.passKick&&!f.goalKick&&!f.impact);
+assert(flight>=0);
+assert.equal(readMatchScene(match,{frames,cursor:flight}).ball[0],(frames[flight].ballX-50)*1.05);
+const touch=frames[26].reception;
+if(touch){
+  const receiver=at.people.find(p=>p.carrier)!;
+  const scale=statureScale(matchLooks(match).get(receiver.id)!);
+  const foot=receiver.receive!.foot;
+  assert.equal(foot,touch.foot);
+  const dot=frames[26].dots.find(p=>p.playerId===receiver.id)!;
+  const yaw=(dot.team==='home'?0:Math.PI)+foot*Math.min(1.22,Math.max(0,Math.abs(touch.angle)-.28));
+  const dx=(at.ball[0]-(dot.x-50)*1.05)/scale,dz=(at.ball[2]-(dot.y-50)*.68)/scale;
+  assert(Math.abs(dx*Math.cos(yaw)+dz*Math.sin(yaw)-.485)<1e-8);
+  assert(Math.abs(dz*Math.cos(yaw)-dx*Math.sin(yaw)-.15*foot)<1e-8);
+}else assert.equal(at.ball[0],(frames[26].ballX-50)*1.05);
 assert(frames.some((f,i)=>i>0&&f.ballFlight&&!f.ballCarrierId&&frames[i-1].ballCarrierId));
 const review=readMatchScene(match,{frames:[{...frames[26],banner:{id:1,kind:'goal',title:'VAR · Revisão',subtitle:'',accentColor:'#ff0'}}],cursor:0});
 assert(review.reviewing);

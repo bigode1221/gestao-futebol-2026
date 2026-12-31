@@ -1,3 +1,4 @@
+import {generateFoot} from './footwork';
 import { ensureFootProfile } from './roles';
 import { stadiumCapacity, projectState } from './clubCampus';
 import { resolvePersonality } from './personalities';
@@ -329,7 +330,7 @@ export function generateYouthIntakePlayers(club: Club, seasonYear: number): Play
       nationality: region === 'brasil' ? 'Brasil' : region === 'cone_sul' ? 'Uruguai' : 'Angola',
       region,
       macroPosition: slot.macro,
-      preferredFoot: Math.random() < 0.25 ? 'Esquerdo' : 'Direito',
+      preferredFoot: generateFoot(Math.random()),
       naturalRole: slot.role,
       attributes,
       hidden,

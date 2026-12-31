@@ -192,6 +192,12 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
         rise+=(flick?.37:.084)*feint;
         toe+=(flick?.87:-.22)*feint;
       }
+      if(move?.exitFoot===sign && (stepOver||kind==='finta de corpo')){
+        const push=ease((u-.56)/.25)*(1-ease((u-.81)/.19));
+        forward=mix(forward,.41,push);
+        width=mix(width,.19*sign,push);
+        rise+=.048*push;
+      }
     }
     if(air){
       const scissor=clamp((t+.32)/.56);
@@ -207,10 +213,11 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
     if(effort){
       const missBy=p.action?.result==='miss'?.22:0;
       const target=max(.06,min(1.03,reach-.218-missBy));
-      const attack=dive?-.55-sign*.096:sign===1?target+.12*pushOff:slide?.26-.34*pushOff:-.186;
+      const active=sign===(p.action?.foot??1);
+      const attack=dive?-.55-sign*.096:active?target+.12*pushOff:slide?.26-.34*pushOff:-.186;
       forward=mix(forward,attack,effort);
-      width=mix(width,sign===1&&!dive?.02:sign*(slide?.235:.196),effort);
-      rise=mix(rise,dive&&sign===1?.13:slide&&sign<0?.068:.013,effort);
+      width=mix(width,active&&!dive?sign*.02:sign*(slide?.235:.196),effort);
+      rise=mix(rise,dive&&sign===1?.13:slide&&!active?.068:.013,effort);
       toe=mix(toe,dive?-.41:slide?.28:.077,effort);
     }
     const top=body(sign*.129,0,0);
@@ -223,7 +230,7 @@ export function posePaper(p:Person,look:PlayerLook,ball:V3,pose:Float32Array,sha
     const bend=Math.sqrt(max(0,.232**2-length*length*.25))*(1-.75*effort);
     const knee=add(blend(top,ankle,.5),mul(ahead,s*verticalGap*bend/length));
     knee[1]=max(turf+.092*s,knee[1]+s*horizontal*bend/length);
-    if(slide&&sign<0)knee[1]+=.097*s*slide;
+    if(slide&&sign!==(p.action?.foot??1))knee[1]+=.097*s*slide;
     segment(pose,l.thigh,top,knee,s,fx,fz);
     joint(pose,l.knee,knee,s);segment(pose,l.shin,knee,ankle,s,fx,fz);
     segment(pose,l.boot,ankle,end,s,fx,fz);joint(pose,l.toe,end,s);

@@ -1,6 +1,7 @@
 // Coordinates are in metres. A positive direction always points towards the opponent.
 export type Point = { x: number; y: number };
 export type Intervention = {
+  foot?:-1|1;
   kind: 'standing' | 'slide' | 'smother' | 'save';
   result: 'control' | 'loose' | 'miss' | 'foul';
   at: Point;

@@ -290,7 +290,7 @@ function attributeFit(p:Player, role:RoleId) {
 }
 const experience = (p:Player, role:RoleId) => Math.min(4,(p.roleExperience?.[role] ?? 0)*.04);
 
-export function calculateRoleAffinity(p:Player, role:RoleId, x?:number):number {
+export function calculateRoleAffinity(p:Player, role:RoleId, x?:number,live=false):number {
   const macro=ROLES[role].macroPosition;
   const ability=attributeFit(p,role);
   let score:number;
@@ -310,7 +310,7 @@ export function calculateRoleAffinity(p:Player, role:RoleId, x?:number):number {
     score=ability*((neighbour ? .86 : .65) + suitability*(neighbour ? .11 : .17));
   }
   const side=wingFor(p,role,x);
-  return Math.max(15,Math.min(99,Math.round(Math.min(99,score+experience(p,role)) + (side ? sideFit(p,role,side).change : 0))));
+  return Math.max(15,Math.min(99,Math.round(Math.min(99,score+experience(p,role)) + (side ? (live ? (sideFit(p,role,side).familiar?1:-1) : sideFit(p,role,side).change) : 0))));
 }
 
 const skills:Partial<Record<keyof PlayerAttributes,string>> = {

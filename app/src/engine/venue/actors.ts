@@ -520,7 +520,7 @@ function poseAthlete(mesh:Mesh,p:Person,look:PlayerLook,light:CampusLight,pose:F
     const gaitReach=lerp(path.reach,side===1?strike*.74:.04,weight)-header*(.19+.13*side);
     const miss=action?.result==='miss' ? .25 : 0;
     const bootReach=Math.max(0,Math.min(.83,target-.18-shift-miss));
-    let reach=lerp(gaitReach,hands ? -.5 : side===1 ? bootReach : slide ? .23 : -.4,effort);
+    let reach=lerp(gaitReach,hands ? -.5 : side===(action?.foot??1) ? bootReach : slide ? .23 : -.4,effort);
     let rise=lerp(path.rise,Math.abs(strike)**2*.48,weight)+header*(.11+.06*side)+(side===1?.14*(p.volley??0):0);
     let angle=lerp(path.toe,-.09*rise+.5*Math.max(0,strike),weight)-.07;
     if(shot){

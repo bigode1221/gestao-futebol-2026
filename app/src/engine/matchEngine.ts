@@ -1,3 +1,4 @@
+import {penaltyFoot,footName} from './footwork';
 import {chooseResponse,currentResponse,responseText,type ScoreResponses} from './scoreResponse';
 import {planFor} from './conditionalPlan';
 import {readBuildUp,type PressingReads} from './touchlineRead';
@@ -31,7 +32,7 @@ import {
   resolveDuelAndAction,
   type DiceLog,
 } from './playChain';
-import { calculateRoleAffinity, ROLES } from './roles';
+import { calculateRoleAffinity, footGap, ROLES } from './roles';
 import type {
   AssistantCoach,
   Club,
@@ -66,7 +67,8 @@ export interface MatchMicroStep {
   runOut?:boolean;
   technique?:import('./technique').Gesture;
   // Direção da origem do passe em relação ao ataque, em radianos.
-  reception?:{angle:number;foot:-1|1;height:number};
+  reception?:{angle:number;foot:-1|1;height:number;fixed?:boolean};
+  contactFoot?:import('./footwork').Contact & {id:string;kind:import('./footwork').Work};
   officiating?:import('./officiating').FieldSignal;
   restartSide?:'home'|'away';
   restartKind?:'throw'|'corner'|'goal_kick'|'kickoff'|'drop_ball'|'indirect'|'free_kick'|'penalty';
@@ -154,6 +156,7 @@ import {finishPeriod} from './spatialMatch';
 import {applyPlan} from './conditionalPlan';
 import {awardCorner,type Corner} from './cornerLedger';
 export interface LiveMatchState {
+  feet?:import('./footwork').FootReport;
   cornerLog?:Corner[];
   summaryCorner?:'home'|'away';
   scoreResponses?:ScoreResponses;
@@ -200,7 +203,7 @@ export interface LiveMatchState {
   finished: boolean;
   isHalftime: boolean;
   needsPenalties: boolean;
-  shootoutKicks?: {side:'home'|'away';playerId:string;scored:boolean}[];
+  shootoutKicks?: {foot?:1|-1;side:'home'|'away';playerId:string;scored:boolean}[];
   penaltyHome?: number;
   penaltyAway?: number;
   attendance: number;
@@ -392,6 +395,12 @@ function computeTeamStrengths(
     const indAtk = ind === 'subir_mais' ? 1.09 : ind === 'ficar_atras' ? 0.9 : 1.0;
     const indDef = ind === 'ficar_atras' || ind === 'marcar_forte' ? 1.1 : ind === 'subir_mais' ? 0.92 : 1.0;
     const indBuild = ind === 'arriscar_passes' ? 1.08 : 1.0;
+    // Na aproximação de CPU não há geometria de um contato individual.
+    const flank=slot.x<50?-1:1;
+    const outside=(p.preferredFoot==='Esquerdo'?-1:1)===flank;
+    const cut=slot.carrySide==='inside'||slot.carrySide!=='line'&&['ifb_inverted','wg_inverted'].includes(slot.roleId);
+    const pressure=tactic.inPossession.tempo==='altissimo'?1:.55;
+    const outlet=1-footGap(p)*pressure*(Math.abs(slot.x-50)<12?.009:outside===cut?.036:.003);
 
     const executionSkill=slot.macroHint==='GOL'
       ? (p.attributes.reflexos*.6+p.attributes.posicionamento*.4)
@@ -403,11 +412,11 @@ function computeTeamStrengths(
     execution += eff;
     if (slot.macroHint === 'GOL' || role.macroPosition === 'GOL') {
       goalkeeping = eff * (1 + role.modifiers.defense * 0.35);
-      buildup += eff * Math.max(0, 0.35 + role.modifiers.buildup);
+      buildup += eff * outlet * Math.max(0, 0.35 + role.modifiers.buildup);
     } else {
       attack += eff * indAtk * Math.max(0.05, (slot.y < 42 ? 0.95 : slot.y < 65 ? 0.45 : 0.15) + role.modifiers.attack);
       midfield += eff * Math.max(0.1, (slot.y >= 32 && slot.y <= 68 ? 0.95 : 0.4) + role.modifiers.buildup * 0.5);
-      buildup += eff * indBuild * Math.max(0.1, 0.45 + role.modifiers.buildup);
+      buildup += eff * outlet * indBuild * Math.max(0.1, 0.45 + role.modifiers.buildup);
       defense += eff * indDef * Math.max(0.05, (slot.y > 55 ? 0.95 : slot.y > 35 ? 0.45 : 0.12) + role.modifiers.defense);
       pressing += eff * Math.max(0.1, 0.4 + role.modifiers.pressing);
     }
@@ -2177,9 +2186,10 @@ export function resolvePenaltyKick(taker: Player, goalkeeper: Player, stamina: n
   const trained=audit?.side==='home'
     ? prep?.homeExtraFocus==='penaltis' && prep.homeExtraSpecialists.includes(taker.id)
     : prep?.awayExtraFocus==='penaltis' && prep.awayExtraSpecialists.includes(taker.id);
-  const modifiers=[{label:'Treino extra de pênaltis',deltaPct:trained?3.2:0},{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
+  const foot=penaltyFoot(taker,audit?.state.feet?.[taker.id]);
+  const modifiers=[{label:'Pé na cobrança · '+footName(foot),deltaPct:0},{label:'Treino extra de pênaltis',deltaPct:trained?3.2:0},{label:'Finalização',deltaPct:(taker.attributes.finalizacao-12)*1.8},{label:'Decisões',deltaPct:(taker.attributes.decisoes-12)},{label:'Personalidade',deltaPct:(pers.bigMatchBonus-1)*55},{label:'Reflexos do goleiro',deltaPct:-(goalkeeper.attributes.reflexos-12)*1.5},{label:'Goleiro estudou cobranças anteriores',deltaPct:studied?-5.5:0},{label:'Fadiga',deltaPct:stamina<60?-6:0}];
   const trace=probabilityTrace(72,modifiers,42,94), roll=rng()*100, scored=roll<trace.finalPct;
-  if(audit?.state) (audit.state.shootoutKicks??=[]).push({side:audit.side,playerId:taker.id,scored});
+  if(audit?.state) (audit.state.shootoutKicks??=[]).push({foot,side:audit.side,playerId:taker.id,scored});
   if(audit)penaltyAudit(audit.state,audit.side,trace,roll,scored,taker,goalkeeper);
   return scored;
 }

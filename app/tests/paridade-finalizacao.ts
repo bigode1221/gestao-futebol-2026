@@ -21,7 +21,15 @@ while(!live.finished&&!live.needsPenalties){
   const log=choices(live);
   assert.deepEqual(log,choices(fast));
   assert.equal(live.auditEntries!.length,fast.auditEntries!.length);
+  assert.deepEqual(live.feet,fast.feet,'Mesmos contatos, acertos e ajustes ao pular o minuto');
   decisions+=log.length;
+}
+for(const row of Object.values(live.feet??{})){
+  for(const k of [0,1]){
+    const total=Object.values(row.uses).reduce((n,p)=>n+p[k],0);
+    assert.equal(row.zones?.reduce((n,p)=>n+p[k],0)??0,total);
+    assert(row.accurate[k]<=row.passes[k]);
+  }
 }
 assert(decisions>0 && fast.finished===live.finished);
 console.log('OK',live.homeGoals+' × '+live.awayGoals,decisions,'decisões e finalizações iguais.');

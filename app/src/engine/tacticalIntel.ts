@@ -1,3 +1,5 @@
+import {publish} from './clubLife';
+import {routeTip,developFoot,trainingNames} from './footwork';
 import { carriesByPosition } from './carryMetrics';
 import {knowsScheme} from './legacyStories';
 import type {
@@ -113,10 +115,11 @@ export interface ExtraSpecialistSession {
   fixtureId?: string;
   dateIso: string;
   playerIds: string[];
-  focus: 'faltas' | 'escanteios' | 'penaltis' | 'finalizacao';
+  focus: 'faltas' | 'escanteios' | 'penaltis' | 'finalizacao' | keyof typeof trainingNames;
 }
 
 export interface ObservedMatchPattern {
+  routeTip?:string;
   coverage?:'video'|'resumo';
   exits?: [number,number,number];
   fixtureId: string;
@@ -450,7 +453,12 @@ export function recordPostMatchTacticalMemory(
     const buildUpLosses = state.marks?.filter(m=>m.side===side&&m.kind==='loss').length??0;
     const chancesCreated = st.shots;
     // Infer only recurring, observable behaviour. A short summary has no tactical settings.
-    const observed:Partial<ObservedMatchPattern>={};
+    for(const p of side==='home'?state.homePlayers:state.awayPlayers){
+      const goals=state.feet?.[p.id]?.goals;
+      if(goals?.[0] && goals[1])publish(save,'dois-pes-'+fixture.id+'-'+p.id,'Liga',club.id,
+        p.name+' marcou com os dois pés',club.name+' · '+goals[0]+' de esquerda e '+goals[1]+' de direita na mesma partida.');
+    }
+    const observed:Partial<ObservedMatchPattern>={routeTip:routeTip(state.feet,side==='home'?state.homePlayers:state.awayPlayers)};
     if(tel){
       if(tel.passCount>=15)observed.passingDirectness=avgPassMetres<12?'muito_curto':avgPassMetres<16?'curto':avgPassMetres<20?'normal':avgPassMetres<25?'direto':'muito_direto';
       if(tel.lineSamples>=10)observed.defensiveLine=lineHeightPct<30?'baixa':lineHeightPct>=42?'alta':'media';
@@ -557,6 +565,7 @@ export function buildOpponentDossier(save: GameSave, userClub: Club, oppClub: Cl
 
   if (patterns.length > 0) {
     const last = patterns[patterns.length - 1];
+    if(last.routeTip&&confidencePct>=55)observed.push(last.routeTip);
     if(last.coverage==='resumo'){
       observed.push('Resumo da partida · '+last.formation+' e '+last.chancesCreated+' finalizações.'+(last.exits?' Saídas estimadas (esquerda, centro, direita) · '+last.exits.join(' / '):' Sem vídeo dos corredores.'));
     }else{
@@ -704,6 +713,11 @@ export function scheduleExtraSpecialistTraining(
     }
     p.trainingLoad = clamp((p.trainingLoad ?? 28) + 10, 0, 100);
     p.stamina = clamp(p.stamina - 4, 0, 100);
+    if(focus.startsWith('pe_')){
+      if(p.preferredFoot==='Ambidestro'||(p.weakFoot??11)>=20)return {save,ok:false,message:p.name+' já domina os dois pés.'};
+      if(focus==='pe_goleiro'&&p.macroPosition!=='GOL')return {save,ok:false,message:'Selecione um goleiro para treinar reposições.'};
+      developFoot(p);
+    }
     const gainRoll = (hashSeed(`${save.id}|extra|${targetDate}|${p.id}|${focus}`) % 100) / 100;
     if (focus === 'faltas' && gainRoll < 0.35) p.attributes.faltas = Math.min(20, (p.attributes.faltas ?? 12) + 1);
     if (focus === 'escanteios' && gainRoll < 0.35) p.attributes.escanteios = Math.min(20, (p.attributes.escanteios ?? 12) + 1);
@@ -719,7 +733,7 @@ export function scheduleExtraSpecialistTraining(
     save: next,
     ok: true,
     warning: warnings.join(' '),
-    message: `Treino extra de ${focus} agendado para ${uniqueIds.length} atleta(s) (+bônus técnico no próximo jogo, +10 carga).`,
+    message: focus.startsWith('pe_')?'Treino bilateral realizado · +10 carga e −4 energia. Confira a evolução no plantel.':`Treino extra de ${focus} agendado para ${uniqueIds.length} atleta(s) (+bônus técnico no próximo jogo, +10 carga).`,
   };
 }
 

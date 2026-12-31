@@ -1,3 +1,4 @@
+import {FootPanel} from './FootPanel';
 import {PitchSummary} from './MatchWeather';
 import {CarryBreakdown} from './CarryBreakdown';
 import {PossessionPanel} from './PossessionPanel';
@@ -54,6 +55,7 @@ export function PostMatchSummary({clips,save,onScout,match,home,away,userClubId,
  <section className="phase3-post-card"><h3>CARTÕES E LANCES</h3>{decisive.length?decisive.map((e,i)=>{const p=players.get(e.playerId??'');const club=e.teamId===home.id?home:e.teamId===away.id?away:undefined;return <div key={i} className="phase3-event-row"><b>{e.minute}{e.extra?'+'+e.extra:''}′</b>{club&&<ClubBadge club={club} size={20}/>}<span>{eventIcon(e)}</span>{avatar(e)}<div><b>{p?.name??club?.shortName??'Arbitragem'}</b><small>{e.text}{e.reason?` · ${e.reason}`:''}</small></div></div>}):<p className="text-xs text-slate-400">Nenhum lance disciplinar registrado.</p>}</section></div>
  :tab==='tactical'?<div className="phase3-post-scroll space-y-2.5 text-xs">
   <PeriodReview match={match}/>
+  <FootPanel match={match} userClubId={userClubId}/>
   <OpportunityPanel counts={report.finishing} home={match.homeShort} away={match.awayShort}/>
   <PossessionPanel counts={report.possessions} home={match.homeShort} away={match.awayShort}/>
   {report.carriesByPosition && <CarryBreakdown rows={report.carriesByPosition} home={match.homeShort} away={match.awayShort}/>}

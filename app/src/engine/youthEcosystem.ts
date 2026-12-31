@@ -1,3 +1,5 @@
+import {ensureFootProfile} from './roles';
+import {generateFoot} from './footwork';
 import {retirement} from './clubLife';
 import type { Club, GameSave, MacroPosition, Player, PlayerAttributes, RoleId } from './types';
 import { hashSeed } from './cutscene/scenes';
@@ -192,14 +194,14 @@ export function generateBalancedYouthIntake(
     const first = FIRST_NAMES[Math.floor(rand() * FIRST_NAMES.length)];
     const last = LAST_NAMES[Math.floor(rand() * LAST_NAMES.length)];
 
-    return {
+    return ensureFootProfile({
       id: `${club.id}-ng-${seasonYear}-${idx + 1}-${Math.floor(rand() * 900 + 100)}`,
       name: `${first} ${last}`,
       age: 16 + Math.floor(rand() * 2),
       nationality: region === 'brasil' ? 'Brasil' : region === 'cone_sul' ? 'Uruguai' : 'Angola',
       region,
       macroPosition: macro,
-      preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+      preferredFoot: generateFoot(rand()),
       naturalRole: role,
       attributes,
       hidden,
@@ -219,7 +221,7 @@ export function generateBalancedYouthIntake(
       contract: { until: seasonYear + 3, status: 'promessa' },
       marketValue: Number((0.9 + lv * 0.5 + (isGem ? 1.4 : 0)).toFixed(1)),
       stats: { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 },
-    };
+    });
   });
 }
 

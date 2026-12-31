@@ -56,9 +56,18 @@ function check3D(m:LiveMatchState,frames:MatchMicroStep[],i:number) {
         const j=Math.floor(cursor);
         if (!frames[j].ballFlight) break;
         const point=sampleBall(frames[j],frames[j+1],m,cursor-j);
-        near(ball[0],point.x*1.05-52.5);
-        near(ball[1],point.height+BALL_REST_Y);
-        near(ball[2],point.y*.68-34);
+        // Durante o amortecimento o 3D encontra a chuteira (também ver reception-042).
+        const incoming=frames[j+1].reception&&cursor>j;
+        if(incoming){
+            const arrival=scene(j+1).ball;
+            const diff=Math.hypot(ball[0]-point.x*1.05+52.5,ball[2]-point.y*.68+34);
+            const expected=Math.hypot(arrival[0]-frames[j+1].ballX*1.05+52.5,arrival[2]-frames[j+1].ballY*.68+34);
+            near(diff,expected*(cursor-j));
+        }else{
+            near(ball[0],point.x*1.05-52.5);
+            near(ball[1],point.height+BALL_REST_Y);
+            near(ball[2],point.y*.68-34);
+        }
         near(gap(ball,readMatchScene(m,{frames:replay,cursor},looks).ball),0);
         const camera=broadcastCamera(ball,1.8,cursor*STEP,tracking);
         tracking=camera.state;

@@ -1,16 +1,17 @@
 // A escolha acontece no motor. Nenhuma câmera ou replay sorteia outra técnica.
 export type Feint='pedalada'|'dupla pedalada'|'elástico'|'lambreta'|'chapéu'|'caneta'|'corte seco'|'finta de corpo';
 export type Finish='chapa'|'voleio'|'semivoleio'|'peixinho'|'bicicleta'|'meia-bicicleta'|'cabeça'|'testada no chão'|'desvio de cabeça';
-export type Gesture={move:Feint|Finish;foot:1|-1;id:string;age:number;duration:number};
+export type Gesture={exitFoot?:1|-1;move:Feint|Finish;foot:1|-1;id:string;age:number;duration:number};
 type Skill={overall:number;balance:number;energy:number;skill:number;wet:number};
 function mastery(p:Skill){
   return .33*p.overall+.45*p.skill*5+.22*p.balance*5-Math.max(0,75-p.energy)*.32-p.wet*9;
 }
-export function trick(p:Skill,space:number,closing:boolean,roll:number,last?:Feint):Feint{
+export function trick(p:Skill,space:number,closing:boolean,roll:number,last?:Feint,openLegs=true):Feint{
   const grade=mastery(p);
   const choices:Feint[]=['corte seco','finta de corpo'];
   if(grade>=48)choices.push('pedalada');
-  if(grade>=59)choices.push('caneta','dupla pedalada');
+  if(grade>=59&&openLegs)choices.push('caneta');
+  if(grade>=59)choices.push('dupla pedalada');
   if(grade>=66)choices.push('elástico');
   if(closing&&space>=5&&grade>=68)choices.push('chapéu');
   if(closing&&space>=6&&grade>=75&&roll>.946&&last!=='lambreta')return 'lambreta';

@@ -54,8 +54,10 @@ function placement(c:Club,p:Player){
   const improves=p.overall>(peers[depth-1]?.overall??0);
   const fit=role==='Titular'?p.overall>first||missing:improves&&p.overall>=first-12;
   const reason=role==='Titular'?'Disputa a vaga entre os titulares':'Reforço para o banco';
-  const score=(missing?9:0)+Math.min(10,p.overall-first)+(role==='Titular'?4:0);
-  return {role,fit,missing,reason:reason+' · '+group+' · '+peers.length+' disponíveis',score};
+  const fillsSide=group!=='GOL'&&c.tactic.slots.some(slot=>slot.macroHint===group&&Math.abs(slot.x-50)>19&&
+    calculateRoleAffinity(p,slot.roleId,slot.x)>Math.max(60,...peers.map(r=>calculateRoleAffinity(r,slot.roleId,slot.x)))+3);
+  const score=(fillsSide?1.5:0)+(missing?9:0)+Math.min(10,p.overall-first)+(role==='Titular'?4:0);
+  return {role,fit,missing,reason:reason+(fillsSide?' · encaixe no corredor':'')+' · '+group+' · '+peers.length+' disponíveis',score};
 }
 export function destinations(s:GameSave,seller:Club,p:Player,loan=false,immediate=true){
   const blocked=exitBlock(s,seller,p,immediate);
@@ -347,6 +349,7 @@ export function settleSales(s:GameSave) {
       foreignBuyer.players.push({
         id:p.id, name:p.name, age:p.age, nationality:p.nationality, region:p.region,
         macroPosition:p.macroPosition, naturalRole:p.naturalRole, preferredFoot:p.preferredFoot,
+        weakFoot:p.weakFoot,preferredSide:p.preferredSide,footPractice:p.footPractice,
         overall:p.overall, potential:p.potential, marketValue:a.fee, wageWeekly:Math.round(p.wageWeekly*1.35),
         faceSeed:p.faceSeed, originClubId:seller.id,
       });

@@ -1,6 +1,8 @@
-# Gestão de Futebol 26 · Web 0.42.0 · Android 0.39.0
+# Gestão de Futebol 26 · Web 0.43.0 · Android 0.39.0
 
 [Jogar no navegador](https://bigode1221.github.io/gestao-futebol-2026/) · [APK de teste 0.39.0](https://bigode1221.github.io/gestao-futebol-2026/GestaoDeFutebol-latest.apk)
+
+Na **0.43.0 para navegador**, compare os pés em [um duelo de treino](https://bigode1221.github.io/gestao-futebol-2026/?teste=pes). Troque o apoio do zagueiro, o corredor, a cobertura e a chuva. A carreira fica intacta. No jogo, abra **Desempenho por pé** nas estatísticas ou no relatório tático.
 
 Na **0.42.0 para navegador**, acompanhe os jogos com chuva, novos dribles e finalizações. Experimente **Vista próxima** para ver o domínio da bola e **Tela limpa** para jogar em tela cheia.
 

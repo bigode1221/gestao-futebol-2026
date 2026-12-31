@@ -1,5 +1,5 @@
 // Metros e segundos. O ponto de mira nunca é uma condição de parada.
-export type BallVelocity = { vx:number; vy:number; vz:number; z:number };
+export type BallVelocity = { bend?:number; vx:number; vy:number; vz:number; z:number };
 export type BallSurface = { drag:number; wet:boolean; water?:number; wind?:number };
 export const GRAVITY = 9.8;
 export const AIR_DRAG = .35;
@@ -60,6 +60,15 @@ export function travelBall(initial:BallVelocity, surface:BallSurface, seconds:nu
     const factor = initialSpeed ? speed / initialSpeed : 0;
     // Vento lateral em km/h. Só há impulso durante o voo.
     const impulse=(surface.wind??0)*.025*airborne;
+    // Integra o arco em metros. O mesmo sinal acompanha a rotação do intervalo.
+    if(initial.bend && distance>0){
+        const turn=initial.bend*distance,cos=Math.cos(turn),sin=Math.sin(turn);
+        const along=scale*sin/turn,across=scale*(1-cos)/turn;
+        const vx=(initial.vx*cos-initial.vy*sin)*factor;
+        const vy=(initial.vy*cos+initial.vx*sin)*factor+(speed?impulse:0);
+        return {dx:initial.vx*along-initial.vy*across,dy:initial.vy*along+initial.vx*across+impulse*(time-airborne*.5),
+            vx,vy,z,vz,distance,time,speed:Math.hypot(vx,vy)};
+    }
     const vx=initial.vx*factor,vy=initial.vy*factor+(speed?impulse:0);
     return {dx:initial.vx*scale,dy:initial.vy*scale+impulse*(time-airborne*.5),vx,vy,
         z,vz,distance,time,speed:impulse?Math.hypot(vx,vy):speed};

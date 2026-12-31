@@ -91,7 +91,9 @@ console.log('lance,tempo,escolha,peso_conduzir_pct,desfecho,segundos,avanço_tot
 // A escolha da finta também usa a sequência aleatória. Cobrir o drible
 // bem-sucedido e o desarme na mesma posição, além do rival no contrapé.
 const [open,reverse,draw,one,turn,double,less,run,tired,hold]=scenarios.map(v=>exercise(v,v==='contrapé'?2:1));
-const tackled=exercise('isolado',38);
+// A semente 38 agora pode acabar em passe. A 80 mantém o caso de perda
+// por desarme após o primeiro toque, contra o mesmo marcador.
+const tackled=exercise('isolado',80);
 assert.equal(tackled.choice,'drible');
 assert.equal(tackled.totals.takeOns,1);
 assert.equal(tackled.totals.losses,1);

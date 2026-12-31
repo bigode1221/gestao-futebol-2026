@@ -60,7 +60,8 @@ async function check(){
       const d=gap(joint(pose,HEAD),ball);
       assert(d>.33&&d<.59,'Contato da testa');
     }else{
-      assert(gap(joint(pose,limbs[1].toe),ball)<.22,'Contato da chuteira');
+      const foot=frames[index].dots.find(d=>d.playerId===player)!.intervention!.foot??1;
+      assert(gap(joint(pose,limbs.find(l=>l.side===foot)!.toe),ball)<.22,'Contato da chuteira');
       const down=joint(pose,0)[1];
       assert(clip.id==='slide'?down<.3:down>.3);
       assert(joint(read(index+4).pose,0)[1]>down);

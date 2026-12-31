@@ -70,6 +70,7 @@ export function orientSpatial(z:SpatialState, period:Period) {
         if(a.intervention)a.intervention={...a.intervention,at:turn(a.intervention.at)};
         Object.assign(a,turn(a));
         reverse(a);
+        if(a.facing!==undefined)a.facing=a.facing>0?a.facing-Math.PI:a.facing+Math.PI;
     }
     Object.assign(b,turn(b));
     z.pitchPeriod=period;

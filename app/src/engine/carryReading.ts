@@ -2,10 +2,10 @@ import type { InPossessionInstructions, TacticSlot } from './types';
 import type { Point } from './boxPlay';
 
 type Moving=Point & {vx:number;vy:number};
-type Defender=Moving & {id:string;drive:number;read:number;unavailable:number};
+type Defender=Moving & {strong?:number;loaded?:number;facing?:number;id:string;drive:number;read:number;unavailable:number};
 type Lane={x:number;y:number;free:number;score:number};
 type Situation={
-    player:Moving;sign:number;speed:number;drive:number;dribble:number;balance:number;
+    strong?:number;gap?:number;player:Moving;sign:number;speed:number;drive:number;dribble:number;balance:number;
     decisions:number;energy:number;slot:TacticSlot;ip:InPossessionInstructions;
     opponents:Defender[];friends:Moving[];hasCover:boolean;
 };
@@ -13,7 +13,7 @@ export type CarryRoute={
     kind:'avanço'|'drible'|'proteção'; target:Point; marker?:string;
     free:number;covered:boolean;sprint:boolean;duration:number;weight:number;
 };
-export type CarryPlan=Pick<CarryRoute,'kind'|'target'|'marker'|'sprint'> & {start:number;until:number};
+export type CarryPlan=Pick<CarryRoute,'kind'|'target'|'marker'|'sprint'> & {start:number;until:number;foot?:1|-1};
 const clamp=(v:number,a:number,b:number)=>Math.max(a,Math.min(b,v));
 const gap=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.y-b.y);
 
@@ -54,7 +54,14 @@ function lane(p:Situation,slope:number,marker?:Defender):Lane|undefined {
     const wide=p.slot.roleId==='wg_classic'||p.slot.roleId==='wb_attack';
     const inside=Math.abs(a.y-34)-Math.abs(a.y+dy*free-34);
     score+=inside*(cutsInside ? .45 : wide ? .015 : .13)*(marker ? .45 : 1);
+    const order=p.slot.carrySide;
+    if(order==='line'||order==='inside')score+=(order==='inside'?1:-1)*inside*.38;
+    if(p.strong && Math.abs(slope)>.1) score+=Math.sign(slope)*p.strong*(p.gap??0)*.42;
     if(marker){
+        const yaw=marker.facing??(p.sign>0?Math.PI:0);
+        const side=Math.sign(Math.cos(yaw)*(a.y+dy*3-marker.y)-Math.sin(yaw)*(a.x+dx*3-marker.x));
+        if(side&&side===marker.loaded)score+=.36;
+        else if(side&&side===marker.strong)score-=.22;
         // Dar o toque para o lado oposto ao apoio e à velocidade do marcador.
         // Distância perpendicular à trajetória. Uma diagonal muito aberta
         // ainda pode passar perto do adversário antes de chegar à sua linha.
@@ -102,7 +109,7 @@ export function readCarry(p:Situation):CarryRoute {
     const free=first&&!contest?Math.min(path.free,pressure-1.5):path.free;
     const role=slot.roleId;
     const positive=/^(wg_|wb_attack|cm_box_to_box|cm_mezzala)/.test(role);
-    const ambition=hold?.32:slot.duty==='atacar'||slot.individualInstruction==='subir_mais'?1.18:1;
+    const ambition=hold?.26:slot.duty==='atacar'||slot.individualInstruction==='subir_mais'?1.18:1;
     const style=positive?1.12:role==='cb_classic'||role==='dm_destroyer'?.75:1;
     const risk=exposed?.36:depth<36?.68:depth>83?.74:1;
     const willingness=ip.dribbling==='menos'?(contest?.16:.78):ip.dribbling==='enfrentar'?(contest?1.48:1.08):1;
@@ -140,5 +147,6 @@ export function carryTouch(a:Moving,plan:CarryPlan,time:number,marker?:Point):Po
     const step=.5-.5*Math.cos((time-plan.start)*Math.PI*3);
     const reach=shield?.38:takeOn?.45+.18*step:.48+Math.min(.58,speed*.085)*step;
     const ratio=reach/(Math.hypot(vx,vy)||1);
-    return {x:clamp(a.x+vx*ratio,.15,104.85),y:clamp(a.y+vy*ratio,.15,67.85)};
+    const lateral=(plan.foot??0)*(shield?.16:.095)/length;
+    return {x:clamp(a.x+vx*ratio-dy*lateral,.15,104.85),y:clamp(a.y+vy*ratio+dx*lateral,.15,67.85)};
 }

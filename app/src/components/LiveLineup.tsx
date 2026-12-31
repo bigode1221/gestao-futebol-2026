@@ -1,6 +1,7 @@
 import {kitStyle} from '../engine/kitContrast';
 import type {LiveMatchState} from '../engine/matchEngine';
 import type {Player, TeamTactic} from '../engine/types';
+import {footScout,fitAdvice} from '../engine/footwork';
 import {ROLES} from '../engine/roles';
 import {STARTING_RATING} from '../engine/playerRatings';
 import './LiveLineup.css';
@@ -33,7 +34,7 @@ export function LiveLineup({match,tactic,players,stamina,sent,selected,pick,colo
       const role=ROLES[slot.roleId]?.shortName??slot.macroHint;
       const energy=Math.round(stamina[id]??0);
       const score=match.liveDisplayedRatings?.values[id]??STARTING_RATING;
-      const label=p?'#'+p.shirtNumber+' '+p.name+' · '+role+(out?' · Expulso':' · Nota '+score.toFixed(1)+' · Fôlego '+energy+'%'+(cautions.has(id)?' · Amarelo':'')):'Vaga · '+role;
+      const label=p?'#'+p.shirtNumber+' '+p.name+' · '+role+' · '+footScout(p,true)+' · '+fitAdvice(p,slot)+(out?' · Expulso':' · Nota '+score.toFixed(1)+' · Fôlego '+energy+'%'+(cautions.has(id)?' · Amarelo':'')):'Vaga · '+role;
       return <button key={slot.slotIndex} type="button" title={label} aria-label={label} aria-pressed={!!id&&selected===id}
         disabled={!p||out||!dot} onClick={()=>pick(selected===id?'':id)}>
         <b>{name}</b>

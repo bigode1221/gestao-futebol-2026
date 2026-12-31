@@ -4,6 +4,11 @@
  */
 export type ReleaseNote={version:string;date:string;title:string;changes:readonly string[]};
 export const CHANGELOG:readonly ReleaseNote[] = [
+  {version:'0.43.0',date:'2026-12-31',title:'O pé certo para cada lance',changes:[
+    'Canhotos, destros e ambidestros escolhem a perna conforme o ângulo, a pressão e o apoio. No drible, atacar o lado do pé forte do zagueiro pode funcionar se ele estiver apoiado nessa perna.',
+    'Na prancheta, peça a diagonal ou a linha de fundo. Na marcação, induza o rival a usar o pé menos hábil. Escolha cobradores e curvas de escanteio por lado.',
+    'Treine o outro pé, filtre atletas no mercado e abra Desempenho por pé nas estatísticas da partida ou no relatório tático.'
+  ]},
   {version:'0.42.0',date:'2026-12-31',title:'Chuva e novos movimentos no 3D',changes:[
     'A Vista próxima acompanha os passes com mais suavidade. Os jogadores amortecem a bola no domínio e ganharam novas animações de drible, desarme e finalização.',
     'A chuva aparece no 3D. O gramado molhado desacelera a bola e aumenta o risco de lesões.',

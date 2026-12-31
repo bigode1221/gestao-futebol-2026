@@ -1,3 +1,5 @@
+import {ensureFootProfile} from './roles';
+import {generateFoot} from './footwork';
 import {trackWatch} from './press/events';
 import {publish} from './clubLife';
 import { settlePayroll } from './payroll';
@@ -15,6 +17,7 @@ import { logCareerDecision } from './careerMemory';
 export type ForeignRegion = 'Europa' | 'América do Sul' | 'Mercados Emergentes';
 
 export interface ForeignPlayer {
+  weakFoot?:number; preferredSide?:Player['preferredSide']; footPractice?:number;
   id: string;
   name: string;
   age: number;
@@ -188,7 +191,7 @@ function buildForeignClubFromSeed(
             region: mp.region ?? region,
             macroPosition: mp.macroPosition,
             naturalRole: roleId,
-            preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+            preferredFoot: generateFoot(rand()),
             overall,
             potential,
             marketValue,
@@ -211,7 +214,7 @@ function buildForeignClubFromSeed(
             region,
             macroPosition: slot.macro,
             naturalRole: slot.role,
-            preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+            preferredFoot: generateFoot(rand()),
             overall,
             potential,
             marketValue,
@@ -322,14 +325,14 @@ export function hydrateForeignPlayer(fp: ForeignPlayer, seasonYear: number): Pla
     temperamento: Math.max(6, Math.min(18, Math.round(9 + rand() * 8))),
   };
   const personality = resolvePersonality(hidden, attributes.determinacao, attributes.lideranca, false);
-  return {
+  return ensureFootProfile({
     id: fp.id,
     name: fp.name,
     age: fp.age,
     nationality: fp.nationality,
     region: fp.region,
     macroPosition: fp.macroPosition,
-    preferredFoot: fp.preferredFoot,
+    preferredFoot: fp.preferredFoot,weakFoot:fp.weakFoot,preferredSide:fp.preferredSide,footPractice:fp.footPractice,
     naturalRole: fp.naturalRole,
     attributes,
     hidden,
@@ -348,7 +351,7 @@ export function hydrateForeignPlayer(fp: ForeignPlayer, seasonYear: number): Pla
     marketValue: fp.marketValue,
     scouted: Boolean(fp.scouted),
     stats: { jogos: 0, gols: 0, assistencias: 0, cartoesAmarelos: 0, cartoesVermelhos: 0, notaAcumulada: 0 },
-  };
+  });
 }
 
 const FOREIGN_MATCH_CACHE = new Map<string, Club>();
@@ -641,7 +644,7 @@ export function rolloverForeignClubs(save: GameSave): void {
         region,
         macroPosition: slot.macro,
         naturalRole: slot.role,
-        preferredFoot: rand() < 0.25 ? 'Esquerdo' : 'Direito',
+        preferredFoot: generateFoot(rand()),
         overall,
         potential: Math.min(94, overall + Math.round(6 + rand() * 8)),
         marketValue: Number((Math.max(1.2, (overall - 58) * 0.65)).toFixed(1)),
@@ -675,7 +678,7 @@ export function rolloverForeignClubs(save: GameSave): void {
       region: star.region,
       macroPosition: star.macroPosition,
       naturalRole: star.naturalRole,
-      preferredFoot: star.preferredFoot,
+      preferredFoot: star.preferredFoot,weakFoot:star.weakFoot,preferredSide:star.preferredSide,footPractice:star.footPractice,
       overall: star.overall,
       potential: star.potential,
       marketValue: fee,

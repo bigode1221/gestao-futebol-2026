@@ -75,7 +75,7 @@ for(const x of [14,86]) for(const role of ['fb_classic','ifb_inverted'] as const
   const audit=state.auditEntries!.find(e=>e.actorId===player.id && e.kind==='cross');
   assert(audit);
   const delta=audit.modifiers.find(m=>m.label==='Afinidade da função direta')!.deltaPct;
-  assert.equal(delta,(fit(player,role,x)-65)*.045);
+  assert.equal(delta,(fit(player,role,x,true)-65)*.045);
   assert.equal(positionLabel(player),'DEF · LD');
 }
 const cb=sample('cb_stopper');
